@@ -5,8 +5,8 @@
 ---
 
 ### 1. Створення С# класів моделей (Entities) у проєкті `ERP.Core`
-* [ ] В `ERP.Core` створити папку `Entities/`.
-* [ ] Створити клас `User.cs` для користувачів системи:
+* [x] В `ERP.Core` створити папку `Entities/`.
+* [x] Створити клас `User.cs` для користувачів системи:
   ```csharp
   public class User
   {
@@ -18,7 +18,7 @@
       public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
   }
   ```
-* [ ] Створити перерахування (Enum) `UserRole.cs` у папку `Enums/` для ролей:
+* [x] Створити перерахування (Enum) `UserRole.cs` у папку `Enums/` для ролей:
   ```csharp
   public enum UserRole
   {
@@ -27,7 +27,7 @@
       WarehouseWorker
   }
   ```
-* [ ] Створити клас `CoreItem.cs` для універсального каталогу (товарів/послуг):
+* [x] Створити клас `CoreItem.cs` для універсального каталогу (товарів/послуг):
   ```csharp
   public class CoreItem
   {
