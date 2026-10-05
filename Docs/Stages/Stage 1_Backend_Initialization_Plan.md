@@ -66,7 +66,7 @@
   ```
 
 ### 4. Налаштування Connection String
-* [ ] У проєкті `ERP.API` відкрити файл `appsettings.json` та додати секцію підключення до Docker-контейнера БД:
+* [x] У проєкті `ERP.API` відкрити файл `appsettings.json` та додати секцію підключення до Docker-контейнера БД:
   ```json
   "ConnectionStrings": {
     "DefaultConnection": "Host=localhost;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password=erp_secure_password123"
@@ -74,12 +74,12 @@
   ```
 
 ### 5. Проектування модульних контекстів БД (DbContext)
-* [ ] В `ERP.Core` створити `CoreDbContext` для загальних таблиць (користувачі, аутентифікація).
-* [ ] В `ERP.Modules.Inventory` створити `InventoryDbContext` для сутностей складу (склади, залишки).
-* [ ] В `ERP.Modules.Sales` створити `SalesDbContext` для сутностей замовлень (чеки, позиції замовлень).
+* [x] В `ERP.Core` створити `CoreDbContext` для загальних таблиць (користувачі, аутентифікація).
+* [x] В `ERP.Modules.Inventory` створити `InventoryDbContext` для сутностей складу (склади, залишки).
+* [x] В `ERP.Modules.Sales` створити `SalesDbContext` для сутностей замовлень (чеки, позиції замовлень).
 
 ### 6. Розділення бази даних на фізичні схеми (PostgreSQL Schemas)
-* [ ] Перевизначити метод `OnModelCreating` у кожному контексті, щоб розділити таблиці за схемами в PostgreSQL:
+* [x] Перевизначити метод `OnModelCreating` у кожному контексті, щоб розділити таблиці за схемами в PostgreSQL:
   * Для `CoreDbContext`:
     ```csharp
     modelBuilder.HasDefaultSchema("core");
