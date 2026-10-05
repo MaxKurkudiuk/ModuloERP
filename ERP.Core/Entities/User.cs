@@ -1,4 +1,6 @@
-﻿namespace ERP.Core.Entities;
+﻿using ERP.Core.Enums;
+
+namespace ERP.Core.Entities;
 
 public class User
 {

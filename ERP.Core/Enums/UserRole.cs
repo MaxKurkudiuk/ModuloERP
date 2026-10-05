@@ -1,4 +1,4 @@
-﻿namespace ERP.Core.Entities;
+namespace ERP.Core.Enums;
 
 public enum UserRole
 {
