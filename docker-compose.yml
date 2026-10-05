@@ -1,0 +1,15 @@
+services:
+  erp_db:
+    image: postgres:17-alpine
+    container_name: erp_postgres_db
+    environment:
+      POSTGRES_USER: erp_admin
+      POSTGRES_PASSWORD: erp_secure_password123
+      POSTGRES_DB: modulo_erp_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
