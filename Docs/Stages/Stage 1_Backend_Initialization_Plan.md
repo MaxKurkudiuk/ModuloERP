@@ -94,7 +94,7 @@
     ```
 
 ### 7. Реєстрація сервісів та DbContext у Dependency Injection
-* [ ] У файлі `Program.cs` проєкту `ERP.API` зчитати рядок підключення та зареєструвати всі контексти баз даних:
+* [x] У файлі `Program.cs` проєкту `ERP.API` зчитати рядок підключення та зареєструвати всі контексти баз даних:
   ```csharp
   var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
@@ -102,4 +102,4 @@
   builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connectionString));
   builder.Services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(connectionString));
   ```
-* [ ] Запустити проєкт `ERP.API` через `dotnet run` або Visual Studio / Rider та переконатися, що сторінка Swagger відкривається без помилок.
+* [x] Запустити проєкт `ERP.API` через `dotnet run` або Visual Studio / Rider та переконатися, що сторінка Swagger відкривається без помилок.

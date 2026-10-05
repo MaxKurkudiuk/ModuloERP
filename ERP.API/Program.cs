@@ -1,4 +1,29 @@
+using ERP.Core.Data;
+using ERP.Modules.Inventory.Data;
+using ERP.Modules.Sales.Data;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Compose the connection string: base template from appsettings.json
+// + password from User Secrets ("DatabaseSettings:Password").
+var dbPassword = builder.Configuration["DatabaseSettings:Password"];
+if (string.IsNullOrEmpty(dbPassword))
+{
+    throw new InvalidOperationException(
+        "Database password is not configured. Set 'DatabaseSettings:Password' via User Secrets.");
+}
+
+var connectionString = new NpgsqlConnectionStringBuilder(
+    builder.Configuration.GetConnectionString("DefaultConnection"))
+{
+    Password = dbPassword
+}.ConnectionString;
+
+builder.Services.AddDbContext<CoreDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(connectionString));
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
