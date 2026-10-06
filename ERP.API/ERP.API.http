@@ -42,7 +42,7 @@ Content-Type: application/json
 }
 
 ### WeatherForecast (any authenticated user, 401 without token)
-GET {{ERP.API_HostAddress}}/weatherforecast/
+GET {{ERP.API_HostAddress}}/user-test/
 Accept: application/json
 Authorization: Bearer {{token}}
 
