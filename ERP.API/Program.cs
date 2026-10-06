@@ -1,4 +1,5 @@
 using ERP.API.Extensions;
+using ERP.Core.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,6 +8,9 @@ builder.ConfigureDbContext();
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+builder.ConfigureIdentity();
 
 var app = builder.Build();
 
@@ -17,6 +21,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 var summaries = new[]
 {

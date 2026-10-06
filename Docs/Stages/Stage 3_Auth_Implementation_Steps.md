@@ -66,14 +66,24 @@
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
   ```
+  * Реєстрація сервісу у Program.cs
+  ```csharp
+  builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
+  ```
 
 ### 4. Налаштування Middleware автентифікації в `Program.cs`
-* [ ] У файлі `Program.cs` проєкту `ERP.API` зареєструвати сервіси автентифікації та авторизації:
+* [x] У файлі `Program.cs` проєкту `ERP.API` зареєструвати сервіси автентифікації та авторизації:
   ```csharp
   using Microsoft.AspNetCore.Authentication.JwtBearer;
   using Microsoft.IdentityModel.Tokens;
   using System.Text;
 
+  var jwtSecret = builder.Configuration["JwtSettings:Secret"];
+  if (string.IsNullOrWhiteSpace(jwtSecret))
+  {
+      throw new InvalidOperationException(
+          "JWT secret is not configured. Set 'JwtSettings:Secret' via User Secrets.");
+  }
   builder.Services.AddAuthentication(options =>
   {
       options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -89,13 +99,13 @@
           ValidateIssuerSigningKey = true,
           ValidIssuer = builder.Configuration["JwtSettings:Issuer"],
           ValidAudience = builder.Configuration["JwtSettings:Audience"],
-          IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["JwtSettings:Secret"]!))
+          IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration[jwtSecret]))
       };
   });
 
   builder.Services.AddAuthorization();
   ```
-* [ ] У тому ж файлі `Program.cs` обов'язково викликати конвеєри обробки запитів (після `UseRouting()`, але перед `MapControllers()`):
+* [x] У тому ж файлі `Program.cs` обов'язково викликати конвеєри обробки запитів (після `UseRouting()`, але перед `MapControllers()`):
   ```csharp
   app.UseAuthentication(); // Хто ти? (перевірка токена)
   app.UseAuthorization();  // Що тобі дозволено? (перевірка ролей)
