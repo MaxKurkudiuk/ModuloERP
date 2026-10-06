@@ -18,5 +18,5 @@ public class RegisterRequestDto
     [MinLength(8)]
     public string Password { get; set; } = string.Empty;
 
-    public UserRole Role { get; set; }
+    public UserRole Role { get; set; } = UserRole.WarehouseWorker;
 }

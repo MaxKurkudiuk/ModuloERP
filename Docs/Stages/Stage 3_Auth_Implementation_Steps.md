@@ -118,12 +118,12 @@
   * `AuthResponseDto.cs` (Token, Username, Role).
 
 ### 6. Створення AuthController та логіки входу/реєстрації
-* [ ] У проєкті `ERP.API` створити новий контролер `AuthController.cs`.
-* [ ] Реалізувати ендпоінт `POST api/auth/register`:
+* [x] У проєкті `ERP.API` створити новий контролер `AuthController.cs`.
+* [x] Реалізувати ендпоінт `POST api/auth/register`:
   * Перевірити, чи Email вже не зайнятий.
   * Захешувати пароль за допомогою `BCrypt.Net.BCrypt.HashPassword(request.Password)`.
   * Зберегти користувача в `CoreDbContext`.
-* [ ] Реалізувати ендпоінт `POST api/auth/login`:
+* [x] Реалізувати ендпоінт `POST api/auth/login`:
   * Знайти користувача за Email у базі.
   * Перевірити пароль за допомогою `BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash)`.
   * Якщо пароль вірний — згенерувати токен через `IJwtTokenService` і повернути `AuthResponseDto`.

@@ -1,0 +1,61 @@
+using ERP.Core.Data;
+using ERP.Core.DTOs;
+using ERP.Core.Entities;
+using ERP.Core.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ERP.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class AuthController(CoreDbContext db, IJwtTokenService tokens) : ControllerBase
+{
+    private readonly CoreDbContext _db = db;
+    private readonly IJwtTokenService _tokens = tokens;
+
+    [HttpPost("register")]
+    public async Task<ActionResult<AuthResponseDto>> Register(RegisterRequestDto request)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        if (await _db.Users.AnyAsync(u => u.Email == email))
+        {
+            return Conflict("Email is already registered.");
+        }
+
+        var user = new User
+        {
+            Username = request.Username.Trim(),
+            Email = email,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            Role = request.Role
+        };
+
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        return Ok(ToResponse(user));
+    }
+
+    [HttpPost("login")]
+    public async Task<ActionResult<AuthResponseDto>> Login(LoginRequestDto request)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await _db.Users.SingleOrDefaultAsync(u => u.Email == email);
+
+        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        {
+            return Unauthorized("Invalid email or password.");
+        }
+
+        return Ok(ToResponse(user));
+    }
+
+    private AuthResponseDto ToResponse(User user) => new()
+    {
+        Token = _tokens.GenerateToken(user),
+        Username = user.Username,
+        Role = user.Role.ToString()
+    };
+}

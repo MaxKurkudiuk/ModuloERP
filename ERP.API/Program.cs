@@ -9,6 +9,8 @@ builder.ConfigureDbContext();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
+builder.Services.AddControllers();
+
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.ConfigureIdentity();
 
@@ -24,6 +26,8 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapControllers();
 
 var summaries = new[]
 {
