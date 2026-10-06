@@ -1,6 +1,52 @@
 @ERP.API_HostAddress = http://localhost:5001
+# Paste the "token" value from a login response here
+@token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwiZW1haWwiOiJ3b3JrZXJAdGVzdC5sb2NhbCIsImh0dHA6Ly9zY2hlbWFzLnhtbHNvYXAub3JnL3dzLzIwMDUvMDUvaWRlbnRpdHkvY2xhaW1zL25hbWUiOiJ3b3JrZXIxIiwiaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS93cy8yMDA4LzA2L2lkZW50aXR5L2NsYWltcy9yb2xlIjoiV2FyZWhvdXNlV29ya2VyIiwiZXhwIjoxNzkxMjg1NTE2LCJpc3MiOiJNb2R1bG9FUlAuQVBJIiwiYXVkIjoiTW9kdWxvRVJQLkFuZ3VsYXIifQ.OJDv7OUavpajtC7frIKxYZpqNpykcHdoLkCb4RknsV0"
 
+### Register Admin (role 0 = Admin)
+POST {{ERP.API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "email": "admin@test.local",
+  "password": "Admin123!",
+  "role": 0
+}
+
+### Register Worker (role omitted -> defaults to WarehouseWorker)
+POST {{ERP.API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "worker1",
+  "email": "worker@test.local",
+  "password": "Worker123!"
+}
+
+### Login Admin -> copy "token" from the response into @token above
+POST {{ERP.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@test.local",
+  "password": "Admin123!"
+}
+
+### Login Worker -> copy "token" from the response into @token above
+POST {{ERP.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "worker@test.local",
+  "password": "Worker123!"
+}
+
+### WeatherForecast (any authenticated user, 401 without token)
 GET {{ERP.API_HostAddress}}/weatherforecast/
 Accept: application/json
+Authorization: Bearer {{token}}
 
-###
+### Admin-only (Admin role required, 403 for Worker)
+GET {{ERP.API_HostAddress}}/admin-only/
+Accept: application/json
+Authorization: Bearer {{token}}

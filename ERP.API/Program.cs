@@ -1,5 +1,5 @@
 using ERP.API.Extensions;
-using ERP.Core.Services;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,7 +11,6 @@ builder.Services.AddOpenApi();
 
 builder.Services.AddControllers();
 
-builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 builder.ConfigureIdentity();
 
 var app = builder.Build();
@@ -34,7 +33,7 @@ var summaries = new[]
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
 };
 
-app.MapGet("/weatherforecast", () =>
+app.MapGet("/weatherforecast", [Authorize] () =>
 {
     var forecast =  Enumerable.Range(1, 5).Select(index =>
         new WeatherForecast
@@ -47,6 +46,10 @@ app.MapGet("/weatherforecast", () =>
     return forecast;
 })
 .WithName("GetWeatherForecast");
+
+// Test-only endpoint to verify role-based access control (Stage 3.7).
+app.MapGet("/admin-only", [Authorize(Roles = "Admin")] () => "Hello, Admin!")
+.WithName("GetAdminOnly");
 
 app.Run();
 

@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using ERP.Core.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
@@ -14,6 +15,8 @@ public static class IdentityExtension
             throw new InvalidOperationException(
                 "JWT secret is not configured. Set 'JwtSettings:Secret' via User Secrets.");
         }
+
+        builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
 
         builder.Services.AddAuthentication(options =>
         {
