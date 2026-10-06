@@ -1,0 +1,32 @@
+﻿using ERP.Core.Data;
+using ERP.Modules.Inventory.Data;
+using ERP.Modules.Sales.Data;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace ERP.API.Extensions;
+
+public static class DbContextExtension
+{
+    public static void ConfigureDbContext(this WebApplicationBuilder builder)
+    {
+        // Compose the connection string: base template from appsettings.json
+        // + password from User Secrets ("DatabaseSettings:Password").
+        var dbPassword = builder.Configuration["DatabaseSettings:Password"];
+        if (string.IsNullOrEmpty(dbPassword))
+        {
+            throw new InvalidOperationException(
+                "Database password is not configured. Set 'DatabaseSettings:Password' via User Secrets.");
+        }
+
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            builder.Configuration.GetConnectionString("DefaultConnection"))
+        {
+            Password = dbPassword
+        }.ConnectionString;
+
+        builder.Services.AddDbContext<CoreDbContext>(options => options.UseNpgsql(connectionString));
+        builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connectionString));
+        builder.Services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(connectionString));
+    }
+}
