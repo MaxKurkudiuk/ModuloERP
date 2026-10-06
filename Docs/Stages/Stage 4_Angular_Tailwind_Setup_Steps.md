@@ -62,9 +62,9 @@
   ```
 
 ### 5. Верстка компонентів каркаса за допомогою Tailwind
-* [ ] **Sidebar Component (`sidebar.component.html`):** Створити фіксовану ліву панель (`w-64 h-screen bg-slate-900 text-white`), додати логотип системи, ім'я проєкту та список посилань для навігації за допомогою `routerLink` та `routerLinkActive` (наприклад: Дашборд, Склад, Продажі).
-* [ ] **Header Component (`header.component.html`):** Верстка верхньої панелі (`h-16 bg-white border-b flex items-center justify-between px-6`), де відображатиметься поточний розділ, ім'я залогіненого користувача (із зазначенням його ролі) та кнопка «Вийти».
-* [ ] **App Layout Component (`app-layout.component.html`):** Об'єднати все в єдину сітку. Сайдбар ліворуч, а праворуч — робоча зона, яка містить Хедер та динамічний тег `<router-outlet></router-outlet>` для завантаження сторінок:
+* [x] **Sidebar Component (`sidebar.component.html`):** Створити фіксовану ліву панель (`w-64 h-screen bg-slate-900 text-white`), додати логотип системи, ім'я проєкту та список посилань для навігації за допомогою `routerLink` та `routerLinkActive` (наприклад: Дашборд, Склад, Продажі).
+* [x] **Header Component (`header.component.html`):** Верстка верхньої панелі (`h-16 bg-white border-b flex items-center justify-between px-6`), де відображатиметься поточний розділ, ім'я залогіненого користувача (із зазначенням його ролі) та кнопка «Вийти».
+* [x] **App Layout Component (`app-layout.component.html`):** Об'єднати все в єдину сітку. Сайдбар ліворуч, а праворуч — робоча зона, яка містить Хедер та динамічний тег `<router-outlet></router-outlet>` для завантаження сторінок:
   ```html
   <div class="flex h-screen bg-slate-100">
     <app-sidebar></app-sidebar>
