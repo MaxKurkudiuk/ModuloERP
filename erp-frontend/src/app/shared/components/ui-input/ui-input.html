@@ -1,0 +1,14 @@
+<div>
+  @if (label) {
+    <label class="block text-sm font-medium text-slate-700 mb-1">{{ label }}</label>
+  }
+  <input
+    [formControl]="control"
+    [type]="type"
+    [placeholder]="placeholder"
+    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+  />
+  @if (errorMessage) {
+    <p class="text-red-500 text-sm mt-1">{{ errorMessage }}</p>
+  }
+</div>

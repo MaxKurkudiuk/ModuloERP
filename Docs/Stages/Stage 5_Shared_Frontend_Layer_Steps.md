@@ -47,12 +47,12 @@
 * [x] Реалізувати механізм відкриття/закриття за допомогою двостороннього зв'язку (`@Input() isOpen` та `@Output() isOpenChange`).
 
 ### 6. Створення універсальних UI-компонентів для Форм (Inputs)
-* [ ] Згенерувати спільний компонент для текстових полів введення:
+* [x] Згенерувати спільний компонент для текстових полів введення:
   ```bash
   ng g c shared/components/ui-input
   ```
-* [ ] Інтегрувати підтримку Angular Reactive Forms за допомогою реалізації інтерфейсу `ControlValueAccessor` (або спростити через передачу `FormControl` як `@Input()`).
-* [ ] Застилізувати поле за допомогою Tailwind (`w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500`). Додати блок для виведення помилок валідації червоним кольором (`text-red-500 text-sm mt-1`).
+* [x] Інтегрувати підтримку Angular Reactive Forms за допомогою реалізації інтерфейсу `ControlValueAccessor` (або спростити через передачу `FormControl` як `@Input()`).
+* [x] Застилізувати поле за допомогою Tailwind (`w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500`). Додати блок для виведення помилок валідації червоним кольором (`text-red-500 text-sm mt-1`).
 
 ### 7. Експорт та тестування спільного шару
 * [ ] Переконатися, що всі створені компоненти позначені як `standalone: true`.

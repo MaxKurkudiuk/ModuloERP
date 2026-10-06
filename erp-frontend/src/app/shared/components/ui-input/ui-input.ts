@@ -1,0 +1,35 @@
+import { Component, Input } from '@angular/core';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+
+@Component({
+  selector: 'app-ui-input',
+  imports: [ReactiveFormsModule],
+  templateUrl: './ui-input.html',
+  styleUrl: './ui-input.css',
+})
+export class UiInput {
+  @Input() control = new FormControl();
+  @Input() label = '';
+  @Input() type = 'text';
+  @Input() placeholder = '';
+
+  get errorMessage(): string | null {
+    const control = this.control;
+    if (!control.touched || !control.errors) {
+      return null;
+    }
+    if (control.errors['required']) {
+      return "Це поле обов'язкове";
+    }
+    if (control.errors['email']) {
+      return 'Введіть коректний email';
+    }
+    if (control.errors['minlength']) {
+      return `Мінімум ${control.errors['minlength'].requiredLength} символів`;
+    }
+    if (control.errors['maxlength']) {
+      return `Максимум ${control.errors['maxlength'].requiredLength} символів`;
+    }
+    return 'Некоректне значення';
+  }
+}
