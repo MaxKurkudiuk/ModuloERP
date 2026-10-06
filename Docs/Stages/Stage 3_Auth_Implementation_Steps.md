@@ -5,17 +5,17 @@
 ---
 
 ### 1. Встановлення пакетів для безпеки та JWT
-* [ ] У проєкт `ERP.Core` встановити пакет для хешування паролів:
+* [x] У проєкт `ERP.Core` встановити пакет для хешування паролів:
   ```bash
   dotnet add ERP.Core/ERP.Core.csproj package BCrypt.Net-Next
   ```
-* [ ] У головний проєкт `ERP.API` встановити пакети для підтримки JWT Bearer автентифікації:
+* [x] У головний проєкт `ERP.API` встановити пакети для підтримки JWT Bearer автентифікації:
   ```bash
   dotnet add ERP.API/ERP.API.csproj package Microsoft.AspNetCore.Authentication.JwtBearer
   ```
 
 ### 2. Конфігурація налаштувань JWT в `appsettings.json`
-* [ ] Відкрити файл `appsettings.json` у проєкті `ERP.API` та додати секцію з налаштуваннями токена (ключ повинен бути довгим і секретним):
+* [x] Відкрити файл `appsettings.json` у проєкті `ERP.API` та додати секцію з налаштуваннями токена (ключ повинен бути довгим і секретним):
   ```json
   "JwtSettings": {
     "Secret": "A_Very_Long_And_Super_Secret_Key_For_Modulo_ERP_2026!",
@@ -26,11 +26,46 @@
   ```
 
 ### 3. Створення сервісу токенів (Token Service)
-* [ ] В `ERP.Core` створити інтерфейс `IJwtTokenService.cs` та його реалізацію `JwtTokenService.cs`.
-* [ ] Написати метод `GenerateToken(User user)`, який:
+* [x] В `ERP.Core` створити інтерфейс `IJwtTokenService.cs` та його реалізацію `JwtTokenService.cs`.
+* [x] Написати метод `GenerateToken(User user)`, який:
   * Зчитує налаштування `JwtSettings`.
   * Формує список **Claims** (ідентифікатор користувача, його Email та роль: `ClaimTypes.Role`).
   * Створює та підписує токен за допомогою алгоритму `HmacSha256`.
+  ```csharp
+  public string GenerateToken(User user)
+    {
+        var secret = _configuration["JwtSettings:Secret"];
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            throw new InvalidOperationException(
+                "JWT secret is not configured. Set 'JwtSettings:Secret' via User Secrets.");
+        }
+
+        var issuer = _configuration["JwtSettings:Issuer"];
+        var audience = _configuration["JwtSettings:Audience"];
+        var expiryMinutes = _configuration.GetValue<int>("JwtSettings:ExpiryInMinutes", 60);
+
+        var claims = new[]
+        {
+            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new Claim(JwtRegisteredClaimNames.Email, user.Email),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim(ClaimTypes.Role, user.Role.ToString())
+        };
+
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(expiryMinutes),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+  ```
 
 ### 4. Налаштування Middleware автентифікації в `Program.cs`
 * [ ] У файлі `Program.cs` проєкту `ERP.API` зареєструвати сервіси автентифікації та авторизації:
