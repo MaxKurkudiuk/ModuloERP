@@ -5,11 +5,12 @@
 ---
 
 ### 1. Налаштування HttpClient та Глобального API Сервісу
-* [ ] У файлі `src/app/app.config.ts` підключити провайдер для роботи з HTTP-запитами:
+* [x] У файлі `src/app/app.config.ts` підключити провайдер для роботи з HTTP-запитами:
   ```typescript
   provideHttpClient(withInterceptors([authInterceptor]))
   ```
-* [ ] У папці `src/app/core/services/` створити базовий сервіс для зв'язку з бекендом (`api.service.ts`), який міститиме універсальні методи-обгортки для `get`, `post`, `put`, `delete` з автоматичним підставленням базового URL (`http://localhost:5000/api/`).
+  *(інтерцептор додається в кроці 5.2; наразі підключено базовий `provideHttpClient()`)*
+* [x] У папці `src/app/core/services/` створити базовий сервіс для зв'язку з бекендом (`api.service.ts`), який міститиме універсальні методи-обгортки для `get`, `post`, `put`, `delete` з автоматичним підставленням базового URL (`http://localhost:5000/api/`).
 
 ### 2. Створення JWT HttpInterceptor (Перехоплювач запитів)
 * [ ] У папці `src/app/core/interceptors/` створити функціональний інтерцептор `auth.interceptor.ts`.
