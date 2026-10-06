@@ -1,0 +1,38 @@
+<div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+  <table class="min-w-full divide-y divide-gray-200">
+    <thead class="bg-slate-50">
+      <tr>
+        @for (col of columns; track col.key) {
+          <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            {{ col.label }}
+          </th>
+        }
+        @if (showActions) {
+          <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+        }
+      </tr>
+    </thead>
+    <tbody class="bg-white divide-y divide-gray-200">
+      @for (row of data; track $index) {
+        <tr class="hover:bg-slate-50">
+          @for (col of columns; track col.key) {
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              {{ formatCell(row[col.key], col.type) }}
+            </td>
+          }
+          @if (showActions) {
+            <td class="px-6 py-4 whitespace-nowrap text-sm">
+              <ng-content></ng-content>
+            </td>
+          }
+        </tr>
+      } @empty {
+        <tr>
+          <td [attr.colspan]="columnCount" class="px-6 py-8 text-center text-sm text-slate-500">
+            Немає даних для відображення
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
