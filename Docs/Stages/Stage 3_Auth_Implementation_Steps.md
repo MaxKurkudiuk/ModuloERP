@@ -112,7 +112,7 @@
   ```
 
 ### 5. Створення DTO (Data Transfer Objects) для Auth
-* [ ] В `ERP.Core` створити папку `DTOs/` та описати моделі для запитів та відповідей:
+* [x] В `ERP.Core` створити папку `DTOs/` та описати моделі для запитів та відповідей:
   * `RegisterRequestDto.cs` (Username, Email, Password, Role).
   * `LoginRequestDto.cs` (Email, Password).
   * `AuthResponseDto.cs` (Token, Username, Role).
