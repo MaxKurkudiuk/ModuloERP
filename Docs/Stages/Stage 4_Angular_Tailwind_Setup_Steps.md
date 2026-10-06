@@ -78,11 +78,11 @@
   ```
 
 ### 6. Налаштування базового роутингу (App Routing)
-* [ ] Згенерувати пустий компонент-заглушку для головної сторінки:
+* [x] Згенерувати пустий компонент-заглушку для головної сторінки:
   ```bash
   ng g c features/dashboard
   ```
-* [ ] Відкрити файл `src/app/app.routes.ts` та налаштувати відображення дашборду всередині нашого каркаса `AppLayoutComponent`:
+* [x] Відкрити файл `src/app/app.routes.ts` та налаштувати відображення дашборду всередині нашого каркаса `AppLayoutComponent`:
   ```typescript
   import { Routes } from '@angular/router';
   import { AppLayoutComponent } from './layout/app-layout/app-layout.component';
