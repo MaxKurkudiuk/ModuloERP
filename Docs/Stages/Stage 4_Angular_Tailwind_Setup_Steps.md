@@ -17,15 +17,16 @@
   ```
 
 ### 2. Встановлення та налаштування Tailwind CSS
-* [ ] Встановити Tailwind CSS, PostCSS та Autoprefixer через npm:
+> ℹ️ Реалізовано на **Tailwind CSS v4** (CSS-first конфігурація): замість `tailwind.config.js` + `@tailwind` директив використовується `@import "tailwindcss"` у `styles.css` та плагін `@tailwindcss/postcss` у `.postcssrc.json`. Детекція класів автоматична — окремий config-файл не потрібен.
+* [x] Встановити Tailwind CSS, PostCSS та Autoprefixer через npm:
   ```bash
   npm install -D tailwindcss postcss autoprefixer
   ```
-* [ ] Ініціалізувати конфігураційний файл Tailwind:
+* [x] Ініціалізувати конфігураційний файл Tailwind:
   ```bash
   npx tailwindcss init
   ```
-* [ ] Відкрити створений файл `tailwind.config.js` та вказати шляхи до всіх файлів Angular, де будуть використовуватися класи Tailwind:
+* [x] Відкрити створений файл `tailwind.config.js` та вказати шляхи до всіх файлів Angular, де будуть використовуватися класи Tailwind:
   ```javascript
   /** @type {import('tailwindcss').Config} */
   module.exports = {
@@ -38,7 +39,7 @@
     plugins: [],
   }
   ```
-* [ ] Відкрити глобальний файл стилів `src/styles.css` та додати директиви Tailwind на самий початок файлу:
+* [x] Відкрити глобальний файл стилів `src/styles.css` та додати директиви Tailwind на самий початок файлу:
   ```css
   @tailwind base;
   @tailwind components;
