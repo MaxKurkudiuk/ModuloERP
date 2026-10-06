@@ -20,12 +20,12 @@
   ```
 
 ### 3. Розробка універсальної UI-компоненти Кнопки (Button)
-* [ ] Згенерувати компонент кнопки у спільному шарі:
+* [x] Згенерувати компонент кнопки у спільному шарі:
   ```bash
   ng g c shared/components/ui-button
   ```
-* [ ] Описати вхідні параметри через `@Input()`: `variant` ('primary' | 'secondary' | 'danger'), `isLoading` (boolean) та `disabled` (boolean).
-* [ ] Написати шаблони стилів Tailwind у `ui-button.component.html`, які динамічно змінюють класи (наприклад, `bg-blue-600 hover:bg-blue-700` для primary або `bg-red-600` для danger) та відображають іконку завантаження (spinner), якщо `isLoading === true`.
+* [x] Описати вхідні параметри через `@Input()`: `variant` ('primary' | 'secondary' | 'danger'), `isLoading` (boolean) та `disabled` (boolean).
+* [x] Написати шаблони стилів Tailwind у `ui-button.component.html`, які динамічно змінюють класи (наприклад, `bg-blue-600 hover:bg-blue-700` для primary або `bg-red-600` для danger) та відображають іконку завантаження (spinner), якщо `isLoading === true`.
 
 ### 4. Розробка універсальної Дата-Таблиці (Data Table)
 * [ ] Згенерувати компонент таблиці (головний елемент інтерфейсу будь-якої ERP):
