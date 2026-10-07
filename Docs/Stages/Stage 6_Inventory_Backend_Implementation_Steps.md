@@ -32,12 +32,12 @@
   ```
 
 ### 2. Валідація даних модуля за допомогою FluentValidation
-* [ ] Встановити пакет валідації у проєкт модуля:
+* [x] Встановити пакет валідації у проєкт модуля:
   ```bash
   dotnet add ERP.Modules.Inventory/ERP.Modules.Inventory.csproj package FluentValidation.DependencyInjectionExtensions
   ```
-* [ ] Створити папку `Validators/` та написати `CreateWarehouseValidator.cs`, який перевірятиме, щоб назва складу не була порожньою та мала довжину від 3 до 100 символів.
-* [ ] Створити `UpdateStockValidator.cs`, який гарантуватиме, що кількість товару (`Quantity`) під час оновлення не є від'ємною (`>= 0`).
+* [x] Створити папку `Validators/` та написати `CreateWarehouseValidator.cs`, який перевірятиме, щоб назва складу не була порожньою та мала довжину від 3 до 100 символів.
+* [x] Створити `UpdateStockValidator.cs`, який гарантуватиме, що кількість товару (`Quantity`) під час оновлення не є від'ємною (`>= 0`).
 
 ### 3. Створення DTO (Data Transfer Objects) для Складу
 * [ ] Створити папку `DTOs/` для обміну даними з фронтендом:
