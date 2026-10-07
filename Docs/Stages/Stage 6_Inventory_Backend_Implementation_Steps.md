@@ -57,10 +57,10 @@
 * [x] Перевірити через pgAdmin/DBeaver, що в базі з'явилася фізична схема `inventory` з таблицями `warehouses` та `stocks`.
 
 ### 5. Реалізація Складського Сервісу (Business Logic)
-* [ ] Створити папку `Services/` та описати інтерфейс `IInventoryService.cs` та клас `InventoryService.cs`.
-* [ ] Реалізувати методи:
-  * `GetStocksByWarehouseAsync(int warehouseId)` — завантажує залишки. Оскільки нам потрібні назви товарів, сервіс може робити логічний `JOIN` через LINQ, використовуючи `InventoryDbContext` та `CoreDbContext` (тільки для читання назви товару за `ItemId`).
-  * `AdjustStockAsync(AdjustStockDto dto)` — знаходить запис у таблиці `stocks`. Якщо товару на складі ще немає — створює рядок, якщо є — додає/віднімає кількість та зберігає зміни.
+* [x] Створити папку `Services/` та описати інтерфейс `IInventoryService.cs` та клас `InventoryService.cs`.
+* [x] Реалізувати методи:
+  * `GetStocksByWarehouseAsync(int warehouseId)` — завантажує залишки. Оскільки нам потрібні назви товарів, сервіс може робити логічний `JOIN` через LINQ, використовуючи `InventoryDbContext` та `CoreDbContext` (тільки для читання назви товару за `ItemId`). [x]
+  * `AdjustStockAsync(AdjustStockDto dto)` — знаходить запис у таблиці `stocks`. Якщо товару на складі ще немає — створює рядок, якщо є — додає/віднімає кількість та зберігає зміни. [x]
 
 ### 6. Створення WarehousesController та StocksController
 * [ ] У проєкті `ERP.Modules.Inventory` (або напряму в `ERP.API` у папці `Controllers/`) створити два контролери.
