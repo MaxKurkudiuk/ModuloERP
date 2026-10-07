@@ -40,7 +40,7 @@
 * [x] Створити `UpdateStockValidator.cs`, який гарантуватиме, що кількість товару (`Quantity`) під час оновлення не є від'ємною (`>= 0`).
 
 ### 3. Створення DTO (Data Transfer Objects) для Складу
-* [ ] Створити папку `DTOs/` для обміну даними з фронтендом:
+* [x] Створити папку `DTOs/` для обміну даними з фронтендом:
   * `WarehouseDto.cs` (Id, Name, Location) — для виведення списку складів.
   * `StockDto.cs` (Id, WarehouseName, ItemId, ItemName, ItemCode, Quantity) — плоска модель для виведення залишків у таблицю Angular.
   * `AdjustStockDto.cs` (WarehouseId, ItemId, Quantity) — для запиту на додавання або списання товару.
