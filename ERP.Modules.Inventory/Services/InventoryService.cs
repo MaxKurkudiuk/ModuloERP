@@ -11,6 +11,34 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
     private readonly CoreDbContext _coreDb = coreDb;
 
+    public async Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync() 
+        => await _inventoryDb.Warehouses
+            .AsNoTracking()
+            .OrderBy(w => w.Id)
+            .Select(w => new WarehouseDto
+            {
+                Id = w.Id,
+                Name = w.Name,
+                Location = w.Location,
+            })
+            .ToListAsync();
+
+    public async Task<WarehouseDto> GetWarehouseAsync(int id)
+    {
+        var warehouse = await _inventoryDb.Warehouses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == id)
+            ?? throw new KeyNotFoundException($"Склад з Id={id} не знайдено.");
+        return ToDto(warehouse);
+    }
+
+    public async Task<WarehouseDto> CreateWarehouseAsync(Warehouse warehouse)
+    {
+        _inventoryDb.Warehouses.Add(warehouse);
+        await _inventoryDb.SaveChangesAsync();
+        return ToDto(warehouse);
+    }
+
     public async Task<IReadOnlyList<StockDto>> GetStocksByWarehouseAsync(int warehouseId)
     {
         var warehouse = await _inventoryDb.Warehouses
@@ -96,4 +124,11 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
             Quantity = stock.Quantity,
         };
     }
+
+    private static WarehouseDto ToDto(Warehouse warehouse) => new()
+    {
+        Id = warehouse.Id,
+        Name = warehouse.Name,
+        Location = warehouse.Location,
+    };
 }

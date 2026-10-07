@@ -1,9 +1,13 @@
 using ERP.Modules.Inventory.DTOs;
+using ERP.Modules.Inventory.Entities;
 
 namespace ERP.Modules.Inventory.Services;
 
 public interface IInventoryService
 {
+    Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync();
+    Task<WarehouseDto> GetWarehouseAsync(int id);
+    Task<WarehouseDto> CreateWarehouseAsync(Warehouse warehouse);
     Task<IReadOnlyList<StockDto>> GetStocksByWarehouseAsync(int warehouseId);
     Task<StockDto> AdjustStockAsync(AdjustStockDto dto);
 }
