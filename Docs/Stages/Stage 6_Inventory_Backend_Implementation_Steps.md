@@ -46,15 +46,15 @@
   * `AdjustStockDto.cs` (WarehouseId, ItemId, Quantity) — для запиту на додавання або списання товару.
 
 ### 4. Генерація та застосування міграцій для схеми `inventory`
-* [ ] На основі конфігурації у `InventoryDbContext` (яку ми заклали на етапі 5 детального дизайну), згенерувати окрему міграцію для складу:
+* [x] На основі конфігурації у `InventoryDbContext` (яку ми заклали на етапі 5 детального дизайну), згенерувати окрему міграцію для складу:
   ```bash
   dotnet ef migrations add InitialInventory --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API --output-dir Data/Migrations
   ```
-* [ ] Застосувати міграцію до бази даних PostgreSQL у Docker:
+* [x] Застосувати міграцію до бази даних PostgreSQL у Docker:
   ```bash
   dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
   ```
-* [ ] Перевірити через pgAdmin/DBeaver, що в базі з'явилася фізична схема `inventory` з таблицями `warehouses` та `stocks`.
+* [x] Перевірити через pgAdmin/DBeaver, що в базі з'явилася фізична схема `inventory` з таблицями `warehouses` та `stocks`.
 
 ### 5. Реалізація Складського Сервісу (Business Logic)
 * [ ] Створити папку `Services/` та описати інтерфейс `IInventoryService.cs` та клас `InventoryService.cs`.

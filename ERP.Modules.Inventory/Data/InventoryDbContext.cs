@@ -1,10 +1,11 @@
+using ERP.Modules.Inventory.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Inventory.Data;
 
 /// <summary>
 /// Database context for the Inventory module (warehouses, stocks).
-/// Entities will be added in the Inventory module stage.
+/// Entity mappings live in <c>ERP.Modules.Inventory.Data.Configurations</c>.
 /// </summary>
 public class InventoryDbContext : DbContext
 {
@@ -13,9 +14,13 @@ public class InventoryDbContext : DbContext
     {
     }
 
+    public DbSet<Warehouse> Warehouses { get; set; }
+    public DbSet<Stock> Stocks { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("inventory");
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(InventoryDbContext).Assembly);
     }
 }
