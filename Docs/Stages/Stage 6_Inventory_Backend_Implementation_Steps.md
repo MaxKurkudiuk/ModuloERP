@@ -5,8 +5,8 @@
 ---
 
 ### 1. Створення C# моделей (Entities) модуля Складу
-* [ ] У проєкті `ERP.Modules.Inventory` створити папку `Entities/`.
-* [ ] Створити клас `Warehouse.cs` (Склади):
+* [x] У проєкті `ERP.Modules.Inventory` створити папку `Entities/`.
+* [x] Створити клас `Warehouse.cs` (Склади):
   ```csharp
   public class Warehouse
   {
@@ -16,7 +16,7 @@
       public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
   }
   ```
-* [ ] Створити клас `Stock.cs` (Фактичні залишки товарів на складах):
+* [x] Створити клас `Stock.cs` (Фактичні залишки товарів на складах):
   ```csharp
   public class Stock
   {
