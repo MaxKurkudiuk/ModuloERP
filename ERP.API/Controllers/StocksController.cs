@@ -1,0 +1,22 @@
+using ERP.Modules.Inventory.DTOs;
+using ERP.Modules.Inventory.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ERP.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize(Roles = "Admin,Manager,WarehouseWorker")]
+public class StocksController(IInventoryService inventory) : ControllerBase
+{
+    private readonly IInventoryService _inventory = inventory;
+
+    [HttpGet("{warehouseId:int}")]
+    public async Task<ActionResult<IReadOnlyList<StockDto>>> GetStocks(int warehouseId)
+        => Ok(await _inventory.GetStocksByWarehouseAsync(warehouseId));
+
+    [HttpPost("adjust")]
+    public async Task<ActionResult<StockDto>> AdjustStock(AdjustStockDto request)
+        => Ok(await _inventory.AdjustStockAsync(request));
+}

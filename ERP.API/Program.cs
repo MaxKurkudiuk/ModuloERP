@@ -1,4 +1,5 @@
 using ERP.API.Extensions;
+using ERP.API.Middleware;
 using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,7 +14,11 @@ builder.Services.AddControllers();
 
 builder.ConfigureIdentity();
 
+builder.ConfigureInventory();
+
 var app = builder.Build();
+
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

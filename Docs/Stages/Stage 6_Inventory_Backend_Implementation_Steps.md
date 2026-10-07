@@ -63,9 +63,9 @@
   * `AdjustStockAsync(AdjustStockDto dto)` — знаходить запис у таблиці `stocks`. Якщо товару на складі ще немає — створює рядок, якщо є — додає/віднімає кількість та зберігає зміни. [x]
 
 ### 6. Створення WarehousesController та StocksController
-* [ ] У проєкті `ERP.Modules.Inventory` (або напряму в `ERP.API` у папці `Controllers/`) створити два контролери.
-* [ ] `WarehousesController.cs` — реалізувати `GET api/warehouses` (список) та `POST api/warehouses` (створення нового складу). Захистити за допомогою атрибута `[Authorize(Roles = "Admin,Manager")]`.
-* [ ] `StocksController.cs` — реалізувати `GET api/stocks/{warehouseId}` (перегляд залишків) та `POST api/stocks/adjust` (прийом/списання товару). Дозволити доступ для ролі `WarehouseWorker`.
+* [x] У проєкті `ERP.Modules.Inventory` (або напряму в `ERP.API` у папці `Controllers/`) створити два контролери.
+* [x] `WarehousesController.cs` — реалізувати `GET api/warehouses` (список) та `POST api/warehouses` (створення нового складу). Захистити за допомогою атрибута `[Authorize(Roles = "Admin,Manager")]`.
+* [x] `StocksController.cs` — реалізувати `GET api/stocks/{warehouseId}` (перегляд залишків) та `POST api/stocks/adjust` (прийом/списання товару). Дозволити доступ для ролі `WarehouseWorker`.
 
 ### 7. Тестування API Складу через Swagger
 * [ ] Запустити проєкт `ERP.API`.
