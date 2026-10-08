@@ -1,43 +1,18 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
-
-// Mirrors ERP.Modules.Inventory.DTOs.WarehouseDto (ASP.NET serializes to camelCase).
-export interface Warehouse {
-  id: number;
-  name: string;
-  location: string;
-}
-
-export interface CreateWarehouseRequest {
-  name: string;
-  location: string;
-}
-
-// Mirrors ERP.Modules.Inventory.DTOs.StockDto.
-export interface StockRow {
-  id: number;
-  warehouseName: string;
-  itemId: number;
-  itemName: string;
-  itemCode: string;
-  quantity: number;
-}
-
-// Mirrors ERP.Modules.Inventory.DTOs.AdjustStockDto.
-// Quantity is a signed delta: positive = receive, negative = write-off
-// (backend floors the resulting stock at 0).
-export interface AdjustStockRequest {
-  warehouseId: number;
-  itemId: number;
-  quantity: number;
-}
+import {
+  AdjustStockRequest,
+  CreateWarehouseRequest,
+  StockRow,
+  Warehouse,
+} from '../models/inventory.models';
 
 @Injectable({
   providedIn: 'root',
 })
 export class InventoryService {
-  constructor(private api: ApiService) {}
+  private readonly api = inject(ApiService);
 
   getWarehouses(): Observable<Warehouse[]> {
     return this.api.get<Warehouse[]>('warehouses');
