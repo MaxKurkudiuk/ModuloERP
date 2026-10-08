@@ -8,7 +8,12 @@ export const routes: Routes = [
     component: AppLayout,
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
-      { path: 'dashboard', component: Dashboard }
+      { path: 'dashboard', component: Dashboard },
+      {
+        path: 'inventory',
+        loadChildren: () =>
+          import('./features/inventory/inventory.routes').then((m) => m.INVENTORY_ROUTES),
+      }
     ]
   }
 ];
