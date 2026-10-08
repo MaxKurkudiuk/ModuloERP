@@ -5,8 +5,8 @@
 ---
 
 ### 1. Створення структури та генерація компонентів модуля
-* [ ] У папці `src/app/features/inventory/` створити базову структуру для сторінок складу.
-* [ ] За допомогою Angular CLI згенерувати компоненти сторінок та сервіс:
+* [x] У папці `src/app/features/inventory/` створити базову структуру для сторінок складу.
+* [x] За допомогою Angular CLI згенерувати компоненти сторінок та сервіс:
   ```bash
   ng g c features/inventory/pages/warehouse-list --standalone
   ng g c features/inventory/pages/stock-management --standalone
