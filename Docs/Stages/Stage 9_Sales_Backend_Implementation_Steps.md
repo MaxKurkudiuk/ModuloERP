@@ -5,8 +5,8 @@
 ---
 
 ### 1. Створення C# моделей (Entities) модуля Продажів
-* [ ] У проєкті `ERP.Modules.Sales` створити папку `Entities/`.
-* [ ] Створити клас `Order.cs` (Заголовки замовлень):
+* [x] У проєкті `ERP.Modules.Sales` створити папку `Entities/`.
+* [x] Створити клас `Order.cs` (Заголовки замовлень):
   ```csharp
   public class Order
   {
@@ -21,7 +21,7 @@
       public List<OrderItem> Items { get; set; } = new();
   }
   ```
-* [ ] Створити перерахування (Enum) `OrderStatus.cs` у папку `Enums/` для статусів замовлення:
+* [x] Створити перерахування (Enum) `OrderStatus.cs` у папку `Enums/` для статусів замовлення:
   ```csharp
   public enum OrderStatus
   {
@@ -31,7 +31,7 @@
       Cancelled // Скасовано
   }
   ```
-* [ ] Створити клас `OrderItem.cs` (Позиції всередині замовлення):
+* [x] Створити клас `OrderItem.cs` (Позиції всередині замовлення):
   ```csharp
   public class OrderItem
   {
