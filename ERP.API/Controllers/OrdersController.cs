@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Services;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,9 +11,11 @@ namespace ERP.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class OrdersController(ISalesService sales) : ControllerBase
+public class OrdersController(ISalesService sales, IValidator<CreateOrderDto> orderValidator)
+    : ControllerBase
 {
     private readonly ISalesService _sales = sales;
+    private readonly IValidator<CreateOrderDto> _orderValidator = orderValidator;
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<OrderDetailsDto>>> GetOrders()
@@ -29,6 +32,16 @@ public class OrdersController(ISalesService sales) : ControllerBase
         if (userId is null)
         {
             return Unauthorized("JWT token does not contain a valid user id.");
+        }
+
+        var validation = await _orderValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+            return ValidationProblem(ModelState);
         }
 
         var created = await _sales.CreateOrderAsync(request, userId.Value);
