@@ -30,6 +30,8 @@ builder.ConfigureIdentity();
 
 builder.ConfigureInventory();
 
+builder.ConfigureSales();
+
 // CORS for the Angular dev server. Without this, browsers block all
 // cross-origin API calls from http://localhost:4200 (different port = different origin).
 builder.Services.AddCors(options =>

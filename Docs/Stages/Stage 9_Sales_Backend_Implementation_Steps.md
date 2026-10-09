@@ -71,9 +71,9 @@
   * Зберегти зміни в `SalesDbContext`.
 
 ### 5. Створення OrdersController
-* [ ] У проєкті `ERP.Modules.Sales` (або в `ERP.API` у папці `Controllers/`) створити `OrdersController.cs`.
-* [ ] Захистити його атрибутом `[Authorize]`.
-* [ ] Реалізувати ендпоінти:
+* [x] У проєкті `ERP.Modules.Sales` (або в `ERP.API` у папці `Controllers/`) створити `OrdersController.cs`.
+* [x] Захистити його атрибутом `[Authorize]`.
+* [x] Реалізувати ендпоінти:
   * `POST api/orders` — приймає `CreateOrderDto`, витягує ID поточного користувача з JWT Claims (`User.FindFirst(ClaimTypes.NameIdentifier)`) та викликає метод сервісу для створення замовлення.
   * `GET api/orders` — повертає список усіх замовлень для менеджерів.
   * `GET api/orders/{id}` — повертає детальну інформацію про конкретний чек.

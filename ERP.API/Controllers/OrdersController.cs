@@ -1,0 +1,46 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using ERP.Modules.Sales.DTOs;
+using ERP.Modules.Sales.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ERP.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+[Authorize]
+public class OrdersController(ISalesService sales) : ControllerBase
+{
+    private readonly ISalesService _sales = sales;
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<OrderDetailsDto>>> GetOrders()
+        => Ok(await _sales.GetOrdersAsync());
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<OrderDetailsDto>> GetOrder(int id)
+        => Ok(await _sales.GetOrderAsync(id));
+
+    [HttpPost]
+    public async Task<ActionResult<OrderDetailsDto>> CreateOrder(CreateOrderDto request)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return Unauthorized("JWT token does not contain a valid user id.");
+        }
+
+        var created = await _sales.CreateOrderAsync(request, userId.Value);
+        return CreatedAtAction(nameof(GetOrder), new { id = created.Id }, created);
+    }
+
+    private int? CurrentUserId()
+    {
+        // JwtTokenService stores the id in the "sub" claim, which ASP.NET Core maps
+        // to ClaimTypes.NameIdentifier by default; check both to be version-proof.
+        var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        return int.TryParse(raw, out var userId) ? userId : null;
+    }
+}
