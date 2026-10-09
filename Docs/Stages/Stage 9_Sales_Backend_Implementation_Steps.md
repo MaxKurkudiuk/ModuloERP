@@ -46,7 +46,7 @@
   ```
 
 ### 2. Створення DTO (Data Transfer Objects) для Продажів
-* [ ] Створити папку `DTOs/` для структурування запитів та відповідей:
+* [x] Створити папку `DTOs/` для структурування запитів та відповідей:
   * `CreateOrderDto.cs` — містить `CustomerInfo` (як об'єкт або словник) та масив позицій `List<CreateOrderItemDto>`.
   * `CreateOrderItemDto.cs` — містить `ItemId` та `Quantity`.
   * `OrderDetailsDto.cs` — розгорнута модель замовлення, яка повертає `Id`, `CustomerInfo`, `Status`, `TotalAmount`, `CreatedAt` та масив розшифрованих позицій з назвами товарів із Ядра.
