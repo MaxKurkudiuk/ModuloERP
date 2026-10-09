@@ -52,15 +52,15 @@
   * `OrderDetailsDto.cs` — розгорнута модель замовлення, яка повертає `Id`, `CustomerInfo`, `Status`, `TotalAmount`, `CreatedAt` та масив розшифрованих позицій з назвами товарів із Ядра.
 
 ### 3. Генерація та застосування міграцій для схеми `sales`
-* [ ] На основі конфігурації у `SalesDbContext` (яку ми заклали на етапі 5 детального дизайну), згенерувати окрему міграцію для продажів:
+* [x] На основі конфігурації у `SalesDbContext` (яку ми заклали на етапі 5 детального дизайну), згенерувати окрему міграцію для продажів:
   ```bash
   dotnet ef migrations add InitialSales --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API --output-dir Data/Migrations
   ```
-* [ ] Застосувати міграцію до бази даних PostgreSQL у Docker:
+* [x] Застосувати міграцію до бази даних PostgreSQL у Docker:
   ```bash
   dotnet ef database update --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API
   ```
-* [ ] Перевірити через pgAdmin, що з'явилася схема `sales` з таблицями `orders` та `order_items`, а тип колонки `customer_info` визначено як `jsonb`.
+* [x] Перевірити через pgAdmin, що з'явилася схема `sales` з таблицями `"Orders"` та `"OrderItems"` (PascalCase, як в інших модулях — у запитах брати в подвійні лапки), а тип колонки `"CustomerInfo"` визначено як `jsonb`.
 
 ### 4. Реалізація Сервісу Продажів та Розрахунку Ціни (Business Logic)
 * [ ] Створити папку `Services/` та описати інтерфейс `ISalesService.cs` та клас `SalesService.cs`.
