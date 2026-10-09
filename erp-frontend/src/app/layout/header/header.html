@@ -2,9 +2,10 @@
   <h1 class="text-lg font-semibold text-slate-800">Дашборд</h1>
 
   <div class="flex items-center gap-4">
+    @let user = auth.currentUser();
     <div class="text-right">
-      <p class="text-sm font-medium text-slate-800">{{ auth.currentUser()?.username ?? 'Користувач' }}</p>
-      <p class="text-xs text-slate-500">{{ auth.currentUser()?.role ?? 'Роль' }}</p>
+      <p class="text-sm font-medium text-slate-800">{{ user?.username ?? 'Користувач' }}</p>
+      <p class="text-xs text-slate-500">{{ user?.role ?? 'Роль' }}</p>
     </div>
     <button
       type="button"

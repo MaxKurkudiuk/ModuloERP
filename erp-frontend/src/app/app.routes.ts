@@ -1,13 +1,14 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
+import { guestGuard } from './core/guards/guest.guard';
 import { Login } from './features/auth/pages/login/login';
 import { Register } from './features/auth/pages/register/register';
 import { AppLayout } from './layout/app-layout/app-layout';
 import { Dashboard } from './features/dashboard/dashboard';
 
 export const routes: Routes = [
-  { path: 'login', title: 'Вхід', component: Login },
-  { path: 'register', title: 'Реєстрація', component: Register },
+  { path: 'login', title: 'Вхід', component: Login, canActivate: [guestGuard] },
+  { path: 'register', title: 'Реєстрація', component: Register, canActivate: [guestGuard] },
   {
     path: '',
     component: AppLayout,

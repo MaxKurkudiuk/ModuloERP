@@ -9,10 +9,12 @@ import { ApiService } from './api.service';
 describe('AuthService', () => {
   const seedUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
   const navigated: unknown[][] = [];
+  const navigatedByUrl: unknown[][] = [];
 
   beforeEach(() => {
     localStorage.clear();
     navigated.length = 0;
+    navigatedByUrl.length = 0;
     TestBed.configureTestingModule({
       providers: [
         { provide: ApiService, useValue: { post: () => of(seedUser) } },
@@ -21,6 +23,10 @@ describe('AuthService', () => {
           useValue: {
             navigate: (...args: unknown[]) => {
               navigated.push(args);
+              return Promise.resolve(true);
+            },
+            navigateByUrl: (...args: unknown[]) => {
+              navigatedByUrl.push(args);
               return Promise.resolve(true);
             },
           },
@@ -68,5 +74,15 @@ describe('AuthService', () => {
     expect(service.currentUser()).toBeNull();
     expect(service.isAuthenticated()).toBe(false);
     expect(navigated).toEqual([[['/login']]]);
+  });
+
+  it('redirectAfterAuth honors same-origin returnUrl and defaults to dashboard', () => {
+    const service = TestBed.inject(AuthService);
+
+    service.redirectAfterAuth('/inventory');
+    service.redirectAfterAuth('https://evil.example/phish');
+    service.redirectAfterAuth(undefined);
+
+    expect(navigatedByUrl).toEqual([['/inventory'], ['/dashboard'], ['/dashboard']]);
   });
 });

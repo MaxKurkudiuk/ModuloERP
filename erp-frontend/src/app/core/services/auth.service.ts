@@ -36,6 +36,15 @@ export class AuthService {
     void this.router.navigate(['/login']);
   }
 
+  /**
+   * Shared post-login/registration landing: honors ?returnUrl=... when it is a
+   * same-origin path, otherwise falls back to the dashboard. Centralized here
+   * (with the leading-slash check) so auth pages cannot introduce open redirects.
+   */
+  redirectAfterAuth(returnUrl?: string): void {
+    this.router.navigateByUrl(returnUrl && returnUrl.startsWith('/') ? returnUrl : '/dashboard');
+  }
+
   private setSession(user: AuthUser): void {
     // The token lives under AUTH_TOKEN_KEY as a raw JWT string — that is the exact
     // key/value shape authInterceptor reads when attaching the Bearer header.
