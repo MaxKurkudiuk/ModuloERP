@@ -63,8 +63,8 @@
 * [x] Перевірити через pgAdmin, що з'явилася схема `sales` з таблицями `"Orders"` та `"OrderItems"` (PascalCase, як в інших модулях — у запитах брати в подвійні лапки), а тип колонки `"CustomerInfo"` визначено як `jsonb`.
 
 ### 4. Реалізація Сервісу Продажів та Розрахунку Ціни (Business Logic)
-* [ ] Створити папку `Services/` та описати інтерфейс `ISalesService.cs` та клас `SalesService.cs`.
-* [ ] Реалізувати метод `CreateOrderAsync(CreateOrderDto dto, int userId)` всередині ACID-транзакції:
+* [x] Створити папку `Services/` та описати інтерфейс `ISalesService.cs` та клас `SalesService.cs`.
+* [x] Реалізувати метод `CreateOrderAsync(CreateOrderDto dto, int userId)` всередині ACID-транзакції:
   * Ініціалізувати об'єкт `Order` зі статусом `Pending`.
   * Пройтися циклом по кожній позиції з `dto.Items`, зчитати актуальну ціну товару з `CoreDbContext` (`core_items`) та зафіксувати її в `PriceAtSale`.
   * Розрахувати загальну суму замовлення (`TotalAmount`) як суму продуктів `Quantity * PriceAtSale`.

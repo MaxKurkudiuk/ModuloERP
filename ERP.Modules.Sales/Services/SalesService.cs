@@ -1,0 +1,126 @@
+using System.Text.Json;
+using ERP.Core.Data;
+using ERP.Modules.Sales.Data;
+using ERP.Modules.Sales.DTOs;
+using ERP.Modules.Sales.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace ERP.Modules.Sales.Services;
+
+public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb) : ISalesService
+{
+    private readonly SalesDbContext _salesDb = salesDb;
+    private readonly CoreDbContext _coreDb = coreDb;
+
+    public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
+    {
+        await using var transaction = await _salesDb.Database.BeginTransactionAsync();
+        try
+        {
+            var lines = dto.Items
+                .GroupBy(i => i.ItemId)
+                .Select(g => new { ItemId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+                .ToList();
+
+            var itemIds = lines.Select(l => l.ItemId).ToList();
+            var prices = await _coreDb.Items
+                .AsNoTracking()
+                .Where(i => itemIds.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, i => i.BasePrice);
+
+            var missing = itemIds.Except(prices.Keys).ToList();
+            if (missing.Count > 0)
+            {
+                throw new KeyNotFoundException(
+                    $"Товари з Id={string.Join(",", missing)} не знайдено в каталозі.");
+            }
+
+            var order = new Order
+            {
+                UserId = userId,
+                CustomerInfo = JsonSerializer.Serialize(dto.CustomerInfo),
+                Status = OrderStatus.Pending,
+            };
+
+            foreach (var line in lines)
+            {
+                var price = prices[line.ItemId];
+                order.Items.Add(new OrderItem
+                {
+                    ItemId = line.ItemId,
+                    Quantity = line.Quantity,
+                    PriceAtSale = price,
+                });
+                order.TotalAmount += line.Quantity * price;
+            }
+
+            _salesDb.Orders.Add(order);
+            await _salesDb.SaveChangesAsync();
+
+            // Stage 10: publish OrderCreatedEvent here (after SaveChanges, before Commit)
+            // so a stock failure rolls back the order as well.
+            await transaction.CommitAsync();
+
+            return await GetOrderAsync(order.Id);
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<OrderDetailsDto>> GetOrdersAsync()
+    {
+        var orders = await _salesDb.Orders
+            .AsNoTracking()
+            .Include(o => o.Items)
+            .OrderByDescending(o => o.Id)
+            .ToListAsync();
+
+        return await ToDetailsAsync(orders);
+    }
+
+    public async Task<OrderDetailsDto> GetOrderAsync(int id)
+    {
+        var order = await _salesDb.Orders
+            .AsNoTracking()
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={id} не знайдено.");
+
+        return (await ToDetailsAsync([order])).Single();
+    }
+
+    private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
+    {
+        var itemIds = orders.SelectMany(o => o.Items).Select(i => i.ItemId).Distinct().ToList();
+        var items = await _coreDb.Items
+            .AsNoTracking()
+            .Where(i => itemIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id);
+
+        return orders.Select(o => new OrderDetailsDto
+        {
+            Id = o.Id,
+            UserId = o.UserId,
+            Status = o.Status,
+            TotalAmount = o.TotalAmount,
+            CreatedAt = o.CreatedAt,
+            CustomerInfo = o.CustomerInfo,
+            Items = o.Items.Select(line =>
+            {
+                items.TryGetValue(line.ItemId, out var item);
+                return new OrderItemDetailsDto
+                {
+                    Id = line.Id,
+                    ItemId = line.ItemId,
+                    ItemCode = item?.Code ?? "—",
+                    ItemName = item?.Name ?? "—",
+                    Quantity = line.Quantity,
+                    PriceAtSale = line.PriceAtSale,
+                };
+            }).ToList(),
+        }).ToList();
+    }
+}
