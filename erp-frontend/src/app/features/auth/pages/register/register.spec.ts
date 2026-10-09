@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
 import { RegisterRequest } from '../../../../core/models/auth.models';
@@ -9,14 +9,14 @@ import { Register } from './register';
 describe('Register', () => {
   let component: Register;
   let fixture: ComponentFixture<Register>;
-  let navigatedByUrl: string[];
+  let redirectedTo: (string | undefined)[];
   let registeredWith: RegisterRequest[];
 
   const authUser = { token: 'jwt-test', username: 'ivan', role: 'Manager' };
   let registerResponse: 'ok' | 'conflict' = 'ok';
 
   beforeEach(async () => {
-    navigatedByUrl = [];
+    redirectedTo = [];
     registeredWith = [];
     registerResponse = 'ok';
     await TestBed.configureTestingModule({
@@ -31,14 +31,8 @@ describe('Register', () => {
                 ? of(authUser)
                 : throwError(() => ({ status: 409 }));
             },
-          },
-        },
-        {
-          provide: Router,
-          useValue: {
-            navigateByUrl: (url: string) => {
-              navigatedByUrl.push(url);
-              return Promise.resolve(true);
+            redirectAfterAuth: (returnUrl?: string) => {
+              redirectedTo.push(returnUrl);
             },
           },
         },
@@ -56,7 +50,7 @@ describe('Register', () => {
     expect(component).toBeTruthy();
   });
 
-  it('registers with the selected role and navigates to dashboard', () => {
+  it('registers with the selected role and delegates navigation', () => {
     component.form.setValue({ username: 'ivan', email: 'ivan@erp.local', password: 'Secret123!' });
     component.role.set(1);
     component.submit();
@@ -64,7 +58,7 @@ describe('Register', () => {
     expect(registeredWith).toEqual([
       { username: 'ivan', email: 'ivan@erp.local', password: 'Secret123!', role: 1 },
     ]);
-    expect(navigatedByUrl).toEqual(['/dashboard']);
+    expect(redirectedTo).toEqual([undefined]);
     expect(component.error()).toBeNull();
   });
 
@@ -74,7 +68,7 @@ describe('Register', () => {
     component.submit();
 
     expect(component.error()).toBe('Цей email вже зареєстровано');
-    expect(navigatedByUrl).toEqual([]);
+    expect(redirectedTo).toEqual([]);
   });
 
   it('does not submit an invalid form', () => {
@@ -82,6 +76,6 @@ describe('Register', () => {
     component.submit();
 
     expect(registeredWith).toEqual([]);
-    expect(navigatedByUrl).toEqual([]);
+    expect(redirectedTo).toEqual([]);
   });
 });

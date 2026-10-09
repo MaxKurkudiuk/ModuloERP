@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
 import { AuthService } from '../../../../core/services/auth.service';
@@ -8,13 +8,13 @@ import { Login } from './login';
 describe('Login', () => {
   let component: Login;
   let fixture: ComponentFixture<Login>;
-  let navigatedByUrl: string[];
+  let redirectedTo: (string | undefined)[];
 
   const authUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
   let loginResponse: 'ok' | 'unauthorized' = 'ok';
 
   beforeEach(async () => {
-    navigatedByUrl = [];
+    redirectedTo = [];
     loginResponse = 'ok';
     await TestBed.configureTestingModule({
       imports: [Login],
@@ -26,14 +26,8 @@ describe('Login', () => {
               loginResponse === 'ok'
                 ? of(authUser)
                 : throwError(() => ({ status: 401 })),
-          },
-        },
-        {
-          provide: Router,
-          useValue: {
-            navigateByUrl: (url: string) => {
-              navigatedByUrl.push(url);
-              return Promise.resolve(true);
+            redirectAfterAuth: (returnUrl?: string) => {
+              redirectedTo.push(returnUrl);
             },
           },
         },
@@ -51,20 +45,20 @@ describe('Login', () => {
     expect(component).toBeTruthy();
   });
 
-  it('navigates to dashboard after successful login', () => {
+  it('delegates post-login navigation to AuthService', () => {
     component.form.setValue({ email: 'admin@erp.local', password: 'Erp_Test123!' });
     component.submit();
 
-    expect(navigatedByUrl).toEqual(['/dashboard']);
+    expect(redirectedTo).toEqual([undefined]);
     expect(component.error()).toBeNull();
   });
 
-  it('returns to returnUrl when provided', () => {
+  it('forwards returnUrl to AuthService', () => {
     fixture.componentRef.setInput('returnUrl', '/inventory');
     component.form.setValue({ email: 'admin@erp.local', password: 'Erp_Test123!' });
     component.submit();
 
-    expect(navigatedByUrl).toEqual(['/inventory']);
+    expect(redirectedTo).toEqual(['/inventory']);
   });
 
   it('shows an error on 401 without navigating', () => {
@@ -73,14 +67,14 @@ describe('Login', () => {
     component.submit();
 
     expect(component.error()).toBe('Невірний email або пароль');
-    expect(navigatedByUrl).toEqual([]);
+    expect(redirectedTo).toEqual([]);
   });
 
   it('does not submit an invalid form', () => {
     component.form.setValue({ email: 'not-an-email', password: 'short' });
     component.submit();
 
-    expect(navigatedByUrl).toEqual([]);
+    expect(redirectedTo).toEqual([]);
     expect(component.error()).toBeNull();
   });
 });
