@@ -3,11 +3,12 @@
 
   <div class="flex items-center gap-4">
     <div class="text-right">
-      <p class="text-sm font-medium text-slate-800">Користувач</p>
-      <p class="text-xs text-slate-500">Роль</p>
+      <p class="text-sm font-medium text-slate-800">{{ auth.currentUser()?.username ?? 'Користувач' }}</p>
+      <p class="text-xs text-slate-500">{{ auth.currentUser()?.role ?? 'Роль' }}</p>
     </div>
     <button
       type="button"
+      (click)="auth.logout()"
       class="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-700"
     >
       Вийти
