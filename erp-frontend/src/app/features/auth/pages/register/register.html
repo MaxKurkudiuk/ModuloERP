@@ -1,0 +1,54 @@
+<div class="min-h-screen flex items-center justify-center bg-slate-100 px-4">
+  <div class="w-full max-w-md bg-white rounded-lg border p-8 space-y-6">
+    <div>
+      <h2 class="text-2xl font-bold text-slate-800">Реєстрація</h2>
+      <p class="text-sm text-slate-500 mt-1">ModuloERP</p>
+    </div>
+
+    <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
+      <app-ui-input
+        [control]="form.controls.username"
+        label="Ім'я користувача"
+        placeholder="Напр. Іван"
+      />
+      <app-ui-input
+        [control]="form.controls.email"
+        label="Email"
+        type="email"
+        placeholder="ivan@erp.local"
+      />
+      <app-ui-input
+        [control]="form.controls.password"
+        label="Пароль"
+        type="password"
+        placeholder="Мінімум 8 символів"
+      />
+      <div class="space-y-2">
+        <p class="block text-sm font-medium text-slate-700">Роль</p>
+        @for (option of roleOptions; track option.value) {
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input
+              type="radio"
+              name="role"
+              class="accent-blue-600"
+              [checked]="role() === option.value"
+              (change)="role.set(option.value)"
+            />
+            {{ option.label }}
+          </label>
+        }
+      </div>
+      @if (error()) {
+        <p class="text-sm text-red-600">{{ error() }}</p>
+      }
+      <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
+        Зареєструватися
+      </app-ui-button>
+    </form>
+
+    <p class="text-sm text-slate-600">
+      Вже є акаунт?
+      <a routerLink="/login" class="text-blue-600 hover:text-blue-800">Увійти</a>
+    </p>
+  </div>
+</div>
