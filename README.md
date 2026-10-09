@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–6 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend). Stages 7–11 (Inventory frontend, Sales module, MediatR events, Sales frontend, testing/audit) are planned, not yet implemented.
+> **Status:** Stages 1–6 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend). Stage 7 (Inventory frontend) is in progress (7.1–7.6 done). Stages 8–12 (Auth UI, Sales module, MediatR events, Sales frontend, testing/audit) are planned, not yet implemented.
 
 ## Tech Stack
 
@@ -32,7 +32,7 @@ ModuloERP/
 │   └── Data/Migrations/     # InitialCore migration
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, validators, service
 │   └── Data/Migrations/     # InitialInventory migration
-├── ERP.Modules.Sales/       # Placeholder project for Stage 8 (SalesDbContext, schema: sales)
+├── ERP.Modules.Sales/       # Placeholder project for Stage 9 (SalesDbContext, schema: sales)
 ├── erp-frontend/            # Angular app (src/app: core/, shared/, features/, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-items.sql
@@ -45,7 +45,7 @@ ModuloERP/
 |---|---|---|
 | `core` | `users` (unique email, role stored as string), `items` (universal catalog: SKU `code` unique, `BasePrice` precision 10,2) | `CoreDbContext` |
 | `inventory` | `warehouses`, `stocks` (`WarehouseId`, logical `ItemId` → `core.items`, `Quantity`) | `InventoryDbContext` |
-| `sales` | planned (Stage 8: `sales_orders`, `sales_order_items`) | `SalesDbContext` (placeholder) |
+| `sales` | planned (Stage 9: `sales_orders`, `sales_order_items`) | `SalesDbContext` (placeholder) |
 
 Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, resolved via LINQ read-join in `InventoryService`), not FK constraints — modules stay loosely coupled.
 
@@ -142,14 +142,15 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 
 ## Roadmap (not implemented yet)
 
-- Stage 7: Inventory frontend (lazy-loaded pages, warehouses/stocks UI)
-- Stage 8: Sales backend (`sales_orders`, `sales_order_items`, JSONB buyer info, historical pricing)
-- Stage 9: MediatR event-driven flow (`OrderCreatedEvent` → stock decrement)
-- Stage 10: Sales frontend (dynamic `FormArray` order builder, sales history)
-- Stage 11: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
+- Stage 7: Inventory frontend (lazy-loaded pages, warehouses/stocks UI) — in progress, 7.7 manual E2E pending
+- Stage 8: Auth UI (login/register pages, `AuthService`, route guards, live header)
+- Stage 9: Sales backend (`sales_orders`, `sales_order_items`, JSONB buyer info, historical pricing)
+- Stage 10: MediatR event-driven flow (`OrderCreatedEvent` → stock decrement)
+- Stage 11: Sales frontend (dynamic `FormArray` order builder, sales history)
+- Stage 12: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
 
 ## Docs
 
-- `Docs/ERP_Development_Plan.md` — high-level 11-stage plan (Ukrainian)
+- `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
 - `Docs/Stages/` — detailed per-stage checklists (Stages 1–6 checked off)
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

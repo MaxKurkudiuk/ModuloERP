@@ -30,6 +30,14 @@ builder.ConfigureIdentity();
 
 builder.ConfigureInventory();
 
+// CORS for the Angular dev server. Without this, browsers block all
+// cross-origin API calls from http://localhost:4200 (different port = different origin).
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+        policy.WithOrigins("http://localhost:4200").AllowAnyHeader().AllowAnyMethod());
+});
+
 var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -42,6 +50,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseCors("Frontend");
 
 app.UseAuthentication();
 app.UseAuthorization();
