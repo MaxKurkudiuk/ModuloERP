@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–6 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend). Stage 7 (Inventory frontend) is in progress (7.1–7.6 done). Stages 8–12 (Auth UI, Sales module, MediatR events, Sales frontend, testing/audit) are planned, not yet implemented.
+> **Status:** Stages 1–9 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend). Stages 10–12 (MediatR events, Sales frontend, testing/audit) are planned, not yet implemented.
 
 ## Tech Stack
 
@@ -12,11 +12,11 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | ORM / Migrations | EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10 |
 | Database | PostgreSQL 17 (Docker, `postgres:17-alpine`) |
 | Auth | JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer` 10), BCrypt (`BCrypt.Net-Next` 4.2) |
-| Validation | FluentValidation 12 (Inventory module) |
+| Validation | FluentValidation 12 (Inventory + Sales modules) |
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) |
-| Frontend tests | Vitest |
+| Frontend tests | Vitest (19 spec files, 38 tests passing at Stage 8 closeout) |
 
 ## Architecture
 
@@ -25,31 +25,34 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # AuthController, WarehousesController, StocksController
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension
+│   ├── Controllers/         # AuthController, WarehousesController, StocksController, OrdersController
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension
 │   └── Middleware/          # ExceptionHandlingMiddleware
 ├── ERP.Core/                # CoreDbContext (schema: core), User, CoreItem, JWT service, Auth DTOs
 │   └── Data/Migrations/     # InitialCore migration
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, validators, service
 │   └── Data/Migrations/     # InitialInventory migration
-├── ERP.Modules.Sales/       # Placeholder project for Stage 9 (SalesDbContext, schema: sales)
-├── erp-frontend/            # Angular app (src/app: core/, shared/, features/, layout/)
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem, DTOs, SalesService, validators
+│   └── Data/Migrations/     # InitialSales migration
+├── erp-frontend/            # Angular app (src/app: core/ [auth service, guards, interceptor], shared/ui, features/auth + features/inventory, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
-├── scripts/seed-test-items.sql
+├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
 ```
 
 ### Database schemas (PostgreSQL, db `modulo_erp_db`)
 
+Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql folds unquoted names to lowercase, so every query quotes them. Do not "fix" the casing.
+
 | Schema | Tables | Owner |
 |---|---|---|
-| `core` | `users` (unique email, role stored as string), `items` (universal catalog: SKU `code` unique, `BasePrice` precision 10,2) | `CoreDbContext` |
-| `inventory` | `warehouses`, `stocks` (`WarehouseId`, logical `ItemId` → `core.items`, `Quantity`) | `InventoryDbContext` |
-| `sales` | planned (Stage 9: `sales_orders`, `sales_order_items`) | `SalesDbContext` (placeholder) |
+| `core` | `"Users"` (unique email, role stored as string), `"Items"` (universal catalog: SKU `Code` unique, `BasePrice` precision 10,2) | `CoreDbContext` |
+| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`) | `InventoryDbContext` |
+| `sales` | `"Orders"` (string `Status`, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 
 Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, resolved via LINQ read-join in `InventoryService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–6)
+## Implemented so far (Stages 1–9)
 
 | Stage | What was built |
 |---|---|
@@ -59,6 +62,9 @@ Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, re
 | 4. Angular + Tailwind shell | `erp-frontend` (standalone + routing), Tailwind v4, folder structure (`core/`, `shared/`, `features/`, `layout/`), `sidebar` / `header` / `app-layout` components, routing via `AppLayout` + `dashboard` |
 | 5. Shared frontend layer | `ApiService` (`http://localhost:5001/api` + get/post/put/delete), functional `authInterceptor` (adds `Authorization: Bearer <token>`), standalone `ui-button` (variants, loading spinner), `ui-table` (configurable columns), `ui-modal` (`isOpen`/`isOpenChange`), `ui-input` (Reactive Forms, validation errors) |
 | 6. Inventory backend | `Warehouse` / `Stock` entities, FluentValidation (`CreateWarehouseValidator`, `UpdateStockValidator`), `WarehouseDto` / `StockDto` / `AdjustStockDto`, `InitialInventory` migration, `IInventoryService`/`InventoryService` (`GetStocksByWarehouseAsync`, `AdjustStockAsync` with read-join to Core for item names), `WarehousesController` + `StocksController` with role guards |
+| 7. Inventory frontend | `InventoryService` (via `ApiService`), `INVENTORY_ROUTES` lazy chunk, `WarehouseList` + `StockManagement` pages (manual ItemId entry — no catalog endpoint), sidebar `📦 Складський облік`, route titles via `withComponentInputBinding()`; manual E2E passed (201 warehouse, stock adjust + list) |
+| 8. Auth UI | `auth.models`, `AuthService` (raw JWT in `erp_auth_token` + user JSON, `redirectAfterAuth()`), `authGuard`/`guestGuard`, `isHttpError` util, `AuthCard` wrapper, login/register pages, live header (username + logout); 19 spec files / 38 tests green; manual E2E passed (register → role redirect → logout clears session) |
+| 9. Sales backend | `Order`/`OrderItem`/`OrderStatus`, `CreateOrderDto` (+ `Dictionary<string,string> CustomerInfo`) / `OrderDetailsDto`, `SalesDbContext` + `InitialSales` (`jsonb`, string status, `numeric(10,2)`, cascade), `ISalesService`/`SalesService` (transaction, historical `BasePrice`, deduped totals, Stage 10 event hook), `OrdersController` (`[Authorize]`, `ValidationProblem`, paged list + details), `CreateOrderValidator` (phone key required, case-insensitive); closeout E2E proved historical pricing (catalog 1500→9999, stored order total stays 4500) |
 
 ## Getting Started
 
@@ -92,9 +98,10 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 ```bash
 dotnet ef database update --context CoreDbContext --project ERP.Core --startup-project ERP.API
 dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
+dotnet ef database update --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`users`, `items`) and `inventory` (`warehouses`, `stocks`) plus `__EFMigrationsHistory`.
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`), `sales` (`"Orders"`, `"OrderItems"`) plus `__EFMigrationsHistory`.
 
 ### 4. Run the backend
 
@@ -113,7 +120,7 @@ npm install
 npm start   # ng serve → http://localhost:4200
 ```
 
-The app shell (sidebar + header + dashboard) loads; `ApiService` points at `http://localhost:5001/api` and `authInterceptor` attaches the token from `localStorage` automatically.
+Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `http://localhost:5001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`).
 
 ## API Reference
 
@@ -121,30 +128,30 @@ Base URL: `http://localhost:5001`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/api/auth/register` | — | `{ username, email, password, role }` → creates user (BCrypt hash), email must be unique |
+| POST | `/api/auth/register` | — | `{ username, email, password, role }` (`role`: 0=Admin, 1=Manager, 2=WarehouseWorker) → creates user (BCrypt hash), email must be unique |
 | POST | `/api/auth/login` | — | `{ email, password }` → `{ token, username, role }` |
 | GET | `/api/warehouses` | Admin, Manager | List warehouses |
 | GET | `/api/warehouses/{id}` | Admin, Manager | Warehouse by id |
 | POST | `/api/warehouses` | Admin, Manager | Create warehouse (validated: name 3–100 chars) |
 | GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Stock rows with item names/codes (Core join) |
 | POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — creates row or adjusts quantity (quantity ≥ 0) |
+| POST | `/api/orders` | any authenticated | `{ customerInfo: { phone, ... }, items: [{ itemId, quantity }] }` → 201 with totals; phone required (case-insensitive key), prices snapshotted historically |
+| GET | `/api/orders` | any authenticated | Order history (paged) |
+| GET | `/api/orders/{id}` | any authenticated | Order details by id |
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
-Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}`. `scripts/seed-test-items.sql` can seed test catalog items.
+Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items.
 
 ## Configuration Notes
 
 - Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`.
 - Frontend API base URL: `erp-frontend/src/app/core/services/api.service.ts` (`http://localhost:5001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureIdentity`, `ConfigureInventory`) + global `ExceptionHandlingMiddleware`.
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`) + global `ExceptionHandlingMiddleware`.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 
 ## Roadmap (not implemented yet)
 
-- Stage 7: Inventory frontend (lazy-loaded pages, warehouses/stocks UI) — in progress, 7.7 manual E2E pending
-- Stage 8: Auth UI (login/register pages, `AuthService`, route guards, live header)
-- Stage 9: Sales backend (`sales_orders`, `sales_order_items`, JSONB buyer info, historical pricing)
 - Stage 10: MediatR event-driven flow (`OrderCreatedEvent` → stock decrement)
 - Stage 11: Sales frontend (dynamic `FormArray` order builder, sales history)
 - Stage 12: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
@@ -152,5 +159,5 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–6 checked off)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–9 checked off)
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas
