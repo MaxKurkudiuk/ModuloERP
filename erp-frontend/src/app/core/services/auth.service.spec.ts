@@ -1,0 +1,72 @@
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { of } from 'rxjs';
+
+import { AUTH_TOKEN_KEY } from '../interceptors/auth.interceptor';
+import { AuthService } from './auth.service';
+import { ApiService } from './api.service';
+
+describe('AuthService', () => {
+  const seedUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
+  const navigated: unknown[][] = [];
+
+  beforeEach(() => {
+    localStorage.clear();
+    navigated.length = 0;
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiService, useValue: { post: () => of(seedUser) } },
+        {
+          provide: Router,
+          useValue: {
+            navigate: (...args: unknown[]) => {
+              navigated.push(args);
+              return Promise.resolve(true);
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('should be created logged out when storage is empty', () => {
+    const service = TestBed.inject(AuthService);
+    expect(service).toBeTruthy();
+    expect(service.currentUser()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+  });
+
+  it('login stores the session and authenticates', () => {
+    const service = TestBed.inject(AuthService);
+    service.login({ email: 'admin@erp.local', password: 'Erp_Test123!' }).subscribe();
+
+    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBe('jwt-test');
+    expect(service.currentUser()).toEqual(seedUser);
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
+  it('restores the session from localStorage', () => {
+    localStorage.setItem(AUTH_TOKEN_KEY, 'jwt-test');
+    localStorage.setItem('erp_auth_user', JSON.stringify({ username: 'admin', role: 'Admin' }));
+
+    const service = TestBed.inject(AuthService);
+    expect(service.currentUser()).toEqual(seedUser);
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
+  it('logout clears the session and navigates to /login', () => {
+    const service = TestBed.inject(AuthService);
+    service.login({ email: 'admin@erp.local', password: 'Erp_Test123!' }).subscribe();
+
+    service.logout();
+
+    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
+    expect(service.currentUser()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(navigated).toEqual([[['/login']]]);
+  });
+});

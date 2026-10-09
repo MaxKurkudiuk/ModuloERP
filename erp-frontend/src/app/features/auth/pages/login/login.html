@@ -1,0 +1,34 @@
+<div class="min-h-screen flex items-center justify-center bg-slate-100 px-4">
+  <div class="w-full max-w-md bg-white rounded-lg border p-8 space-y-6">
+    <div>
+      <h2 class="text-2xl font-bold text-slate-800">Вхід</h2>
+      <p class="text-sm text-slate-500 mt-1">ModuloERP</p>
+    </div>
+
+    <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
+      <app-ui-input
+        [control]="form.controls.email"
+        label="Email"
+        type="email"
+        placeholder="admin@erp.local"
+      />
+      <app-ui-input
+        [control]="form.controls.password"
+        label="Пароль"
+        type="password"
+        placeholder="••••••••"
+      />
+      @if (error()) {
+        <p class="text-sm text-red-600">{{ error() }}</p>
+      }
+      <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
+        Увійти
+      </app-ui-button>
+    </form>
+
+    <p class="text-sm text-slate-600">
+      Немає акаунта?
+      <a routerLink="/register" class="text-blue-600 hover:text-blue-800">Зареєструватися</a>
+    </p>
+  </div>
+</div>
