@@ -45,3 +45,11 @@ export interface CreateOrderItemRequest {
   itemId: number;
   quantity: number;
 }
+
+// Mirrors CatalogItemDto (GET /api/items).
+export interface CatalogItem {
+  id: number;
+  code: string;
+  name: string;
+  basePrice: number;
+}

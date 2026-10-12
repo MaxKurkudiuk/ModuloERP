@@ -15,6 +15,7 @@ describe('OrderCreate', () => {
       getStocks: () => of([]),
     };
     const salesStub = {
+      getCatalogItems: () => of([]),
       createOrder: () => of({ id: 1 }),
     };
     await TestBed.configureTestingModule({
@@ -49,5 +50,13 @@ describe('OrderCreate', () => {
   it('keeps at least one row when the last one is removed', () => {
     component.removeItemRow(0);
     expect(component.itemsFormArray.length).toBe(1);
+  });
+
+  it('computes the live total from catalog prices', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 }]);
+    const row = component.itemsFormArray.at(0);
+    row.controls.itemId.setValue(4);
+    row.controls.quantity.setValue(2);
+    expect(component.total()).toBe(200);
   });
 });

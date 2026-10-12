@@ -1,1 +1,110 @@
-<p>order-create works!</p>
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h2 class="text-2xl font-bold text-slate-800">Нове замовлення</h2>
+  </div>
+
+  @if (loadError()) {
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p class="text-sm text-slate-500">Завантаження…</p>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
+      <div class="grid gap-4 md:grid-cols-3">
+        <div>
+          <label class="mb-1 block text-sm font-medium text-slate-700" for="warehouse">
+            Склад відвантаження
+          </label>
+          <select
+            id="warehouse"
+            [formControl]="form.controls.warehouseId"
+            (change)="onWarehouseChange()"
+            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          >
+            <option [ngValue]="null">— Оберіть склад —</option>
+            @for (w of warehouses(); track w.id) {
+              <option [ngValue]="w.id">{{ w.name }} ({{ w.location }})</option>
+            }
+          </select>
+        </div>
+        <app-ui-input
+          [control]="form.controls.customerName"
+          label="ПІБ клієнта"
+          placeholder="Напр. Іван Петренко"
+        />
+        <app-ui-input
+          [control]="form.controls.customerPhone"
+          label="Телефон клієнта"
+          placeholder="Напр. +380501234567"
+        />
+      </div>
+
+      <div formArrayName="items" class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg font-semibold text-slate-700">Товари</h3>
+          <app-ui-button variant="secondary" (click)="addItemRow()">Додати товар</app-ui-button>
+        </div>
+
+        @for (row of itemsFormArray.controls; track row; let i = $index) {
+          <div
+            [formGroup]="row"
+            class="grid grid-cols-[1fr_120px_40px] items-end gap-3 rounded-md border border-slate-200 p-3"
+          >
+            <div>
+              <label class="mb-1 block text-sm font-medium text-slate-700" [for]="'item-' + i">
+                Товар
+              </label>
+              <select
+                [id]="'item-' + i"
+                formControlName="itemId"
+                class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              >
+                <option [ngValue]="null">— Оберіть товар —</option>
+                @for (c of catalog(); track c.id) {
+                  <option [ngValue]="c.id" [disabled]="isOutOfStock(c.id)">
+                    {{ c.code }} · {{ c.name }} — {{ c.basePrice }} грн
+                    @if (availableOf(c.id) !== null) {
+                      (в наявності: {{ availableOf(c.id) }})
+                    }
+                  </option>
+                }
+              </select>
+            </div>
+            <app-ui-input
+              [control]="row.controls.quantity"
+              label="Кількість"
+              type="number"
+            />
+            <button
+              type="button"
+              (click)="removeItemRow(i)"
+              title="Видалити ряд"
+              class="pb-2 text-xl leading-none text-red-500 hover:text-red-700"
+            >
+              ✕
+            </button>
+          </div>
+        }
+      </div>
+
+      <div class="flex items-center justify-between border-t border-slate-200 pt-4">
+        <p class="text-lg font-semibold text-slate-800">
+          Разом: {{ total() }} грн
+        </p>
+        <div class="flex gap-3">
+          <app-ui-button variant="secondary" (click)="cancel()">Скасувати</app-ui-button>
+          <app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving()">
+            Зберегти
+          </app-ui-button>
+        </div>
+      </div>
+
+      @if (saveError()) {
+        <p class="text-sm text-red-600">{{ saveError() }}</p>
+      }
+    </form>
+  }
+</div>

@@ -5,6 +5,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormArray,
   FormBuilder,
@@ -20,6 +21,7 @@ import { InventoryService } from '../../../inventory/services/inventory';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import {
+  CatalogItem,
   CreateOrderItemRequest,
   CreateOrderRequest,
 } from '../../models/sales.models';
@@ -44,10 +46,12 @@ export class OrderCreate implements OnInit {
   private readonly router = inject(Router);
 
   readonly warehouses = signal<Warehouse[]>([]);
-  // Stock rows of the selected warehouse — the item dropdown source.
-  // (There is no catalog endpoint, so only stocked items can be sold.)
+  readonly catalog = signal<CatalogItem[]>([]);
+  // Stock rows of the selected warehouse — availability hints for the dropdown.
+  // (There is no other per-warehouse availability source.)
   readonly stocks = signal<StockRow[]>([]);
 
+  readonly total = signal(0);
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);
   readonly loadError = signal<string | null>(null);
@@ -71,8 +75,14 @@ export class OrderCreate implements OnInit {
     return this.form.controls.items;
   }
 
+  constructor() {
+    // Live total: recompute whenever any row changes (Stage 11.5).
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.updateTotal());
+  }
+
   ngOnInit(): void {
     this.loadWarehouses();
+    this.loadCatalog();
     this.addItemRow();
   }
 
@@ -86,6 +96,16 @@ export class OrderCreate implements OnInit {
         next: (warehouses) => this.warehouses.set(warehouses),
         error: () => this.loadError.set('Не вдалося завантажити склади.'),
       });
+  }
+
+  loadCatalog(): void {
+    this.sales.getCatalogItems().subscribe({
+      next: (items) => {
+        this.catalog.set(items);
+        this.updateTotal();
+      },
+      error: () => this.loadError.set('Не вдалося завантажити каталог товарів.'),
+    });
   }
 
   onWarehouseChange(): void {
@@ -123,6 +143,30 @@ export class OrderCreate implements OnInit {
     }
   }
 
+  priceOf(itemId: number | null): number {
+    if (itemId == null) {
+      return 0;
+    }
+    return this.catalog().find((c) => c.id === itemId)?.basePrice ?? 0;
+  }
+
+  // Available units on the selected warehouse, or null when unknown
+  // (no warehouse chosen yet). Missing row means zero stock.
+  availableOf(itemId: number | null): number | null {
+    if (itemId == null || this.form.controls.warehouseId.value == null) {
+      return null;
+    }
+    return this.stocks().find((s) => s.itemId === itemId)?.quantity ?? 0;
+  }
+
+  isOutOfStock(itemId: number | null): boolean {
+    return this.availableOf(itemId) === 0;
+  }
+
+  cancel(): void {
+    this.router.navigate(['/sales']);
+  }
+
   save(): void {
     if (this.form.invalid || this.isSaving()) {
       this.form.markAllAsTouched();
@@ -156,5 +200,13 @@ export class OrderCreate implements OnInit {
               : 'Не вдалося зберегти замовлення.',
           ),
       });
+  }
+
+  private updateTotal(): void {
+    const sum = this.itemsFormArray.controls.reduce((acc, row) => {
+      const qty = row.controls.quantity.value ?? 0;
+      return acc + this.priceOf(row.controls.itemId.value) * qty;
+    }, 0);
+    this.total.set(sum);
   }
 }
