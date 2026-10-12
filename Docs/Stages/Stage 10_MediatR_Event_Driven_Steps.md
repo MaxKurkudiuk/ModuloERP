@@ -5,11 +5,11 @@
 ---
 
 ### 1. Встановлення пакету MediatR на бекенді
-* [ ] У проєкт `ERP.Core` встановити основний пакет MediatR:
+* [x] У проєкт `ERP.Core` встановити основний пакет MediatR:
   ```bash
   dotnet add ERP.Core/ERP.Core.csproj package MediatR
   ```
-* [ ] У головний веб-проєкт `ERP.API` встановити пакет для інтеграції з Dependency Injection (в .NET 8/9 він входить до базового пакету або реєструється напряму через `AddMediatR`):
+* [x] У головний веб-проєкт `ERP.API` встановити пакет для інтеграції з Dependency Injection (в .NET 8/9 він входить до базового пакету або реєструється напряму через `AddMediatR`):
   ```bash
   dotnet add ERP.API/ERP.API.csproj package MediatR
   ```
