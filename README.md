@@ -147,7 +147,7 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 
 - Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`.
 - Frontend API base URL: `erp-frontend/src/app/core/services/api.service.ts` (`http://localhost:5001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`) + global `ExceptionHandlingMiddleware`.
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `KeyNotFoundException` → 404).
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 
 ## Roadmap (not implemented yet)

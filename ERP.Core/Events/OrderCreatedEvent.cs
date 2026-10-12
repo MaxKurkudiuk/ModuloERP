@@ -6,16 +6,17 @@ namespace ERP.Core.Events;
 /// Published by the Sales module after an order is saved.
 /// Handled by the Inventory module, which decrements stock.
 /// Sales never references Inventory directly (Stage 10).
+/// Immutable: an event is a fact and must not change after publishing.
 /// </summary>
-public class OrderCreatedEvent : INotification
+public sealed record OrderCreatedEvent : INotification
 {
-    public int OrderId { get; set; }
-    public int WarehouseId { get; set; } // З якого складу клієнт купує товар
-    public List<OrderStockItem> Items { get; set; } = new();
+    public int OrderId { get; init; }
+    public int WarehouseId { get; init; } // З якого складу клієнт купує товар
+    public List<OrderStockItem> Items { get; init; } = new();
 }
 
-public class OrderStockItem
+public sealed record OrderStockItem
 {
-    public int ItemId { get; set; }
-    public int Quantity { get; set; }
+    public int ItemId { get; init; }
+    public int Quantity { get; init; }
 }

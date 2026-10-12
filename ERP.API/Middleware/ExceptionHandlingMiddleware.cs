@@ -1,4 +1,5 @@
 using System.Net;
+using ERP.Core.Exceptions;
 
 namespace ERP.API.Middleware;
 
@@ -16,6 +17,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
         {
             var (status, title) = ex switch
             {
+                InsufficientStockException => (HttpStatusCode.Conflict, "Insufficient stock."),
                 KeyNotFoundException => (HttpStatusCode.NotFound, "Resource not found."),
                 InvalidOperationException => (HttpStatusCode.BadRequest, "Invalid operation."),
                 _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred."),
