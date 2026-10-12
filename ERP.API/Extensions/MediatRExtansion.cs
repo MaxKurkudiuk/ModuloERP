@@ -13,6 +13,12 @@ public static class MediatRExtansion
                 typeof(ERP.Core.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Inventory.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Sales.AssemblyMarker).Assembly);
+
+            // Stage 12.1: automatic audit trail. The open behavior covers future
+            // Send-based commands; the custom publisher covers Publish-based events
+            // (pipeline behaviors never run for notifications).
+            cfg.AddOpenBehavior(typeof(ERP.Core.Behaviors.LoggingBehavior<,>));
+            cfg.NotificationPublisherType = typeof(ERP.Core.Behaviors.AuditNotificationPublisher);
         });
     }
 }
