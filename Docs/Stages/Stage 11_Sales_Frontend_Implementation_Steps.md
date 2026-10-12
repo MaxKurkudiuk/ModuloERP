@@ -21,7 +21,7 @@
 * [ ] (Опціонально) Додати метод `getCoreItems()` (або задіяти сервіс ядра) для завантаження актуального списку товарів (dropdown), щоб менеджер міг обирати їх під час оформлення чека. (Рішення 11.2: каталогового ендпоїнта немає — dropdown товарів у 11.4 живитиметься залишками обраного складу через `InventoryService.getStocks()`, що одразу показує доступну кількість.)
 
 ### 3. Налаштування роутингу для модуля Продажів
-* [ ] У папці `src/app/features/sales/` створити файл маршрутів `sales.routes.ts`:
+* [x] У папці `src/app/features/sales/` створити файл маршрутів `sales.routes.ts`:
   ```typescript
   import { Routes } from '@angular/router';
   import { OrderListComponent } from './pages/order-list/order-list.component';
@@ -32,7 +32,7 @@
     { path: 'create', component: OrderCreateComponent }
   ];
   ```
-* [ ] Переконатися, що у головному файлі маршрутів системи `src/app/app.routes.ts` цей модуль підключений через **Lazy Loading**.
+* [x] Переконатися, що у головному файлі маршрутів системи `src/app/app.routes.ts` цей модуль підключений через **Lazy Loading**.
 
 ### 4. Проектування динамічної форми через `FormArray` в `OrderCreateComponent`
 * [ ] У файлі `order-create.component.ts` ініціалізувати головну реактивну форму `FormGroup` за допомогою `FormBuilder`.
