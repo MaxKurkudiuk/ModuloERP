@@ -5,8 +5,8 @@
 ---
 
 ### 1. Створення структури та генерація компонентів модуля
-* [ ] У папці `src/app/features/sales/` створити структуру для сторінок продажу.
-* [ ] За допомогою Angular CLI згенерувати компоненти сторінок та сервіс:
+* [x] У папці `src/app/features/sales/` створити структуру для сторінок продажу.
+* [x] За допомогою Angular CLI згенерувати компоненти сторінок та сервіс:
   ```bash
   ng g c features/sales/pages/order-list --standalone
   ng g c features/sales/pages/order-create --standalone
