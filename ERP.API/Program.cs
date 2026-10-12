@@ -50,3 +50,7 @@ app.MapGet("/admin-only", [Authorize(Roles = "Admin")] () => "Hello, Admin!")
     .WithName("GetAdminOnly");
 
 app.Run();
+
+// Visible entry point for WebApplicationFactory in ERP.IntegrationTests (Stage 12.2).
+// Top-level statements generate an internal partial Program; this part makes it public.
+public partial class Program { }

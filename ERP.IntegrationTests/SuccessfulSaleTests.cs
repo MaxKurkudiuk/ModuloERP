@@ -1,0 +1,79 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ERP.Core.Data;
+using ERP.Core.Entities;
+using ERP.Modules.Inventory.Data;
+using ERP.Modules.Sales.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ERP.IntegrationTests;
+
+[Collection("integration")]
+public class SuccessfulSaleTests
+{
+    private readonly TestFixture _fixture;
+
+    public SuccessfulSaleTests(TestFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    [Fact]
+    public async Task CreateOrder_WithAvailableStock_CreatesOrderAndDecrementsStock()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Arrange: catalog item, warehouse, 10 units on stock.
+        int itemId;
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var item = new CoreItem
+            {
+                Code = "TEST-001",
+                Name = "Test item",
+                Type = "Product",
+                BasePrice = 100m,
+            };
+            core.Items.Add(item);
+            await core.SaveChangesAsync();
+            itemId = item.Id;
+        }
+
+        var warehouseResponse = await client.PostAsJsonAsync(
+            "/api/warehouses", new { name = "Test WH", location = "Test" });
+        warehouseResponse.EnsureSuccessStatusCode();
+        var warehouseId = (await warehouseResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetInt32();
+
+        var stockResponse = await client.PostAsJsonAsync(
+            "/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
+        stockResponse.EnsureSuccessStatusCode();
+
+        // Act: order 3 units.
+        var orderResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerInfo = new Dictionary<string, string> { ["phone"] = "+380000000001" },
+            items = new[] { new { itemId, quantity = 3 } },
+        });
+
+        // Assert: 201 (the plan says 200 — the API correctly returns Created),
+        // a sales row with the right total, and stock down to 7.
+        Assert.Equal(HttpStatusCode.Created, orderResponse.StatusCode);
+
+        using var assertScope = _fixture.Factory.Services.CreateScope();
+        var services = assertScope.ServiceProvider;
+
+        var created = Assert.Single(await services.GetRequiredService<SalesDbContext>().Orders.ToListAsync());
+        Assert.Equal(300m, created.TotalAmount);
+
+        var remaining = Assert.Single(await services.GetRequiredService<InventoryDbContext>().Stocks.ToListAsync());
+        Assert.Equal(7, remaining.Quantity);
+    }
+}
