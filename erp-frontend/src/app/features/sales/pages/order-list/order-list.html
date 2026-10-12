@@ -1,1 +1,18 @@
-<p>order-list works!</p>
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h2 class="text-2xl font-bold text-slate-800">Історія продажів</h2>
+    <app-ui-button (click)="addOrder()">+ Нове замовлення</app-ui-button>
+  </div>
+
+  @if (loadError()) {
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p class="text-sm text-slate-500">Завантаження…</p>
+  } @else {
+    <app-ui-table [data]="tableRows()" [columns]="columns" />
+  }
+</div>
