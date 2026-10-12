@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–9 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend). Stages 10–12 (MediatR events, Sales frontend, testing/audit) are planned, not yet implemented.
+> **Status:** Stages 1–11 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend, MediatR events, catalog endpoint, Sales frontend). Stage 12 (testing/audit) is planned, not yet implemented.
 
 ## Tech Stack
 
@@ -16,7 +16,7 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) |
-| Frontend tests | Vitest (19 spec files, 38 tests passing at Stage 8 closeout) |
+| Frontend tests | Vitest (22 spec files, 46 tests passing at Stage 11 closeout) |
 
 ## Architecture
 
@@ -25,16 +25,16 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # AuthController, WarehousesController, StocksController, OrdersController
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension
-│   └── Middleware/          # ExceptionHandlingMiddleware
-├── ERP.Core/                # CoreDbContext (schema: core), User, CoreItem, JWT service, Auth DTOs
+│   ├── Controllers/         # AuthController, WarehousesController, StocksController, OrdersController, ItemsController
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, MediatRExtansion
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409)
+├── ERP.Core/                # CoreDbContext (schema: core), User, CoreItem, JWT service, Auth DTOs, CatalogService, OrderCreatedEvent, InsufficientStockException
 │   └── Data/Migrations/     # InitialCore migration
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, validators, service
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, validators, service, OrderCreatedEventHandler
 │   └── Data/Migrations/     # InitialInventory migration
-├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem, DTOs, SalesService, validators
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem, DTOs, SalesService (publishes OrderCreatedEvent), validators
 │   └── Data/Migrations/     # InitialSales migration
-├── erp-frontend/            # Angular app (src/app: core/ [auth service, guards, interceptor], shared/ui, features/auth + features/inventory, layout/)
+├── erp-frontend/            # Angular app (src/app: core/ [auth service, guards, interceptor], shared/ui, features/auth + features/inventory + features/sales, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -52,7 +52,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 
 Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, resolved via LINQ read-join in `InventoryService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–9)
+## Implemented so far (Stages 1–11)
 
 | Stage | What was built |
 |---|---|
@@ -64,7 +64,9 @@ Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, re
 | 6. Inventory backend | `Warehouse` / `Stock` entities, FluentValidation (`CreateWarehouseValidator`, `UpdateStockValidator`), `WarehouseDto` / `StockDto` / `AdjustStockDto`, `InitialInventory` migration, `IInventoryService`/`InventoryService` (`GetStocksByWarehouseAsync`, `AdjustStockAsync` with read-join to Core for item names), `WarehousesController` + `StocksController` with role guards |
 | 7. Inventory frontend | `InventoryService` (via `ApiService`), `INVENTORY_ROUTES` lazy chunk, `WarehouseList` + `StockManagement` pages (manual ItemId entry — no catalog endpoint), sidebar `📦 Складський облік`, route titles via `withComponentInputBinding()`; manual E2E passed (201 warehouse, stock adjust + list) |
 | 8. Auth UI | `auth.models`, `AuthService` (raw JWT in `erp_auth_token` + user JSON, `redirectAfterAuth()`), `authGuard`/`guestGuard`, `isHttpError` util, `AuthCard` wrapper, login/register pages, live header (username + logout); 19 spec files / 38 tests green; manual E2E passed (register → role redirect → logout clears session) |
-| 9. Sales backend | `Order`/`OrderItem`/`OrderStatus`, `CreateOrderDto` (+ `Dictionary<string,string> CustomerInfo`) / `OrderDetailsDto`, `SalesDbContext` + `InitialSales` (`jsonb`, string status, `numeric(10,2)`, cascade), `ISalesService`/`SalesService` (transaction, historical `BasePrice`, deduped totals, Stage 10 event hook), `OrdersController` (`[Authorize]`, `ValidationProblem`, paged list + details), `CreateOrderValidator` (phone key required, case-insensitive); closeout E2E proved historical pricing (catalog 1500→9999, stored order total stays 4500) |
+| 9. Sales backend | `Order`/`OrderItem`/`OrderStatus`, `CreateOrderDto` (+ `Dictionary<string,string> CustomerInfo`, `WarehouseId`) / `OrderDetailsDto`, `SalesDbContext` + `InitialSales` (`jsonb`, string status, `numeric(10,2)`, cascade), `ISalesService`/`SalesService` (transaction, historical `BasePrice`, deduped totals, publishes `OrderCreatedEvent`), `OrdersController` (`[Authorize]`, `ValidationProblem`, paged list + details), `CreateOrderValidator` (phone key required case-insensitive, warehouse required); closeout E2E proved historical pricing (catalog 1500→9999, stored order total stays 4500) |
+| 10. MediatR events | MediatR 14.2.0 across Core/API/Sales/Inventory, `ConfigureMediatR` assembly scanning, immutable `OrderCreatedEvent` record in `ERP.Core/Events`, publish inside the sales transaction (handler failure ⇒ rollback), `OrderCreatedEventHandler` in Inventory (decrement or throw `InsufficientStockException` → 409); live E2E: stock 10→7 on sale, 100-unit order → 409 with stock unchanged and zero new order rows |
+| 11. Sales frontend | `CatalogItemDto`/`CatalogService` + `GET /api/items` (read-only catalog for price lookups), `SalesService` (via `ApiService`: `getOrders()`/`getOrder()`/`createOrder()`/`getCatalogItems()`), `SALES_ROUTES` lazy chunk (`/sales` → `OrderList`, `/sales/create` → `OrderCreate`), `OrderCreate` (typed `FormBuilder` form: warehouse picker, customer name/phone, `FormArray` item rows with catalog dropdown + per-warehouse availability hints + zero-stock options disabled, live total via `valueChanges`, Ukrainian 409 message; rows `track $index` per NG0956), `OrderList` (`UiTable`: number/date/phone/sum/status-label columns, "+ Нове замовлення" → `/sales/create`), sidebar `💰 Продажі`; 22 spec files / 46 tests green; manual E2E passed (3-row order → redirect → history shows new row) |
 
 ## Getting Started
 
@@ -135,9 +137,10 @@ Base URL: `http://localhost:5001`
 | POST | `/api/warehouses` | Admin, Manager | Create warehouse (validated: name 3–100 chars) |
 | GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Stock rows with item names/codes (Core join) |
 | POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — creates row or adjusts quantity (quantity ≥ 0) |
-| POST | `/api/orders` | any authenticated | `{ customerInfo: { phone, ... }, items: [{ itemId, quantity }] }` → 201 with totals; phone required (case-insensitive key), prices snapshotted historically |
+| POST | `/api/orders` | any authenticated | `{ warehouseId, customerInfo: { phone, ... }, items: [{ itemId, quantity }] }` → 201 with totals; phone required (case-insensitive key), prices snapshotted historically, stock decremented via event (409 on insufficient stock, order rolled back) |
 | GET | `/api/orders` | any authenticated | Order history (paged) |
 | GET | `/api/orders/{id}` | any authenticated | Order details by id |
+| GET | `/api/items` | any authenticated | Catalog for the order builder (id, code, name, basePrice) |
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
@@ -152,12 +155,10 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 
 ## Roadmap (not implemented yet)
 
-- Stage 10: MediatR event-driven flow (`OrderCreatedEvent` → stock decrement)
-- Stage 11: Sales frontend (dynamic `FormArray` order builder, sales history)
 - Stage 12: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
 
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–9 checked off)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–11 checked off)
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas
