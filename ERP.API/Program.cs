@@ -1,28 +1,11 @@
 using ERP.API.Extensions;
 using ERP.API.Middleware;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.ConfigureDbContext();
-
-// Swagger (Swashbuckle) with JWT Bearer support.
-builder.Services.AddSwaggerGen(options =>
-{
-    options.SwaggerDoc("v1", new OpenApiInfo { Title = "ModularERP API", Version = "v1" });
-    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
-    {
-        Type = SecuritySchemeType.Http,
-        Scheme = "bearer",
-        BearerFormat = "JWT",
-        Description = "Paste the JWT token. Swagger adds the 'Bearer ' prefix automatically.",
-    });
-    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
-    {
-        [new OpenApiSecuritySchemeReference("Bearer", document)] = [],
-    });
-});
+builder.ConfigureSwagger();
 
 builder.Services.AddControllers();
 
