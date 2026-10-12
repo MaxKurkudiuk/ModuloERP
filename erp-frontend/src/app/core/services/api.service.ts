@@ -7,7 +7,7 @@ import { Observable } from 'rxjs';
 })
 export class ApiService {
   // Backend base URL (ERP.API http launch profile)
-  private readonly baseUrl = 'http://localhost:5001/api';
+  private readonly baseUrl = 'https://localhost:7001/api';
 
   constructor(private http: HttpClient) {}
 

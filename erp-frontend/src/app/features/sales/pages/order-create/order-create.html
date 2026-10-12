@@ -48,7 +48,7 @@
           <app-ui-button variant="secondary" (click)="addItemRow()">Додати товар</app-ui-button>
         </div>
 
-        @for (row of itemsFormArray.controls; track row; let i = $index) {
+        @for (row of itemsFormArray.controls; track $index; let i = $index) {
           <div
             [formGroup]="row"
             class="grid grid-cols-[1fr_120px_40px] items-end gap-3 rounded-md border border-slate-200 p-3"
