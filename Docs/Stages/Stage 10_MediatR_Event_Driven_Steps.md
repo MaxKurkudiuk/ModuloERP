@@ -15,7 +15,7 @@
   ```
 
 ### 2. Реєстрація MediatR у `Program.cs`
-* [ ] У файлі `Program.cs` проєкту `ERP.API` зареєструвати MediatR та вказати йому сканувати збірки (Assemblies) всіх наших модулів для пошуку обробників подій:
+* [x] У файлі `Program.cs` проєкту `ERP.API` зареєструвати MediatR та вказати йому сканувати збірки (Assemblies) всіх наших модулів для пошуку обробників подій:
   ```csharp
   builder.Services.AddMediatR(cfg => {
       cfg.RegisterServicesFromAssemblies(
