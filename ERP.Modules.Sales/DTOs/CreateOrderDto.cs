@@ -15,4 +15,11 @@ public class CreateOrderDto
     [Required]
     [MinLength(1, ErrorMessage = "Order must contain at least one item.")]
     public List<CreateOrderItemDto> Items { get; set; } = [];
+
+    /// <summary>
+    /// Warehouse the goods ship from. Sent to Inventory via OrderCreatedEvent (Stage 10);
+    /// Sales never touches stock tables directly.
+    /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Оберіть склад для відвантаження.")]
+    public int WarehouseId { get; set; }
 }

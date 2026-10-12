@@ -1,16 +1,19 @@
 using System.Text.Json;
 using ERP.Core.Data;
+using ERP.Core.Events;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Entities;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Sales.Services;
 
-public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb) : ISalesService
+public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
+    private readonly IMediator _mediator = mediator;
 
     public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
     {
@@ -57,8 +60,20 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb) : ISales
             _salesDb.Orders.Add(order);
             await _salesDb.SaveChangesAsync();
 
-            // Stage 10: publish OrderCreatedEvent here (after SaveChanges, before Commit)
-            // so a stock failure rolls back the order as well.
+            // Stage 10: the order row exists inside our transaction. Publishing here hands
+            // control to the Inventory handler (stock decrement); if it throws, the catch
+            // below rolls the order back too. Sales never touches stock tables directly.
+            await _mediator.Publish(new OrderCreatedEvent
+            {
+                OrderId = order.Id,
+                WarehouseId = dto.WarehouseId,
+                Items = order.Items.Select(i => new OrderStockItem
+                {
+                    ItemId = i.ItemId,
+                    Quantity = i.Quantity,
+                }).ToList(),
+            });
+
             await transaction.CommitAsync();
 
             return await GetOrderAsync(order.Id);

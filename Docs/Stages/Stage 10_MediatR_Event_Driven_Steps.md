@@ -29,8 +29,8 @@
   *(Примітка: Створіть порожній клас `AssemblyMarker.cs` у корені кожного проєкту, щоб зручно посилатися на його тип).*
 
 ### 3. Створення спільної події (Event / Notification) в `ERP.Core`
-* [ ] У проєкті `ERP.Core` створити папку `Events/`.
-* [ ] Створити клас події `OrderCreatedEvent.cs`, який реалізує інтерфейс `INotification` від MediatR. Цей клас має містити лише необхідні дані для інших модулів:
+* [x] У проєкті `ERP.Core` створити папку `Events/`.
+* [x] Створити клас події `OrderCreatedEvent.cs`, який реалізує інтерфейс `INotification` від MediatR. Цей клас має містити лише необхідні дані для інших модулів:
   ```csharp
   using MediatR;
 
@@ -49,8 +49,8 @@
   ```
 
 ### 4. Публікація події з Модуля Продажів (`Sales`)
-* [ ] Впровадити інтерфейс `IMediator` через конструктор у ваш `SalesService.cs`.
-* [ ] У методі `CreateOrderAsync`, **всередині транзакції** відразу після збереження замовлення в `SalesDbContext` (`await _context.SaveChangesAsync()`), додати код публікації події:
+* [x] Впровадити інтерфейс `IMediator` через конструктор у ваш `SalesService.cs`.
+* [x] У методі `CreateOrderAsync`, **всередині транзакції** відразу після збереження замовлення в `SalesDbContext` (`await _context.SaveChangesAsync()`), додати код публікації події:
   ```csharp
   var orderEvent = new OrderCreatedEvent
   {
