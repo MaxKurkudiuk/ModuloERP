@@ -43,10 +43,7 @@
       </div>
 
       <div formArrayName="items" class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-lg font-semibold text-slate-700">Товари</h3>
-          <app-ui-button variant="secondary" (click)="addItemRow()">Додати товар</app-ui-button>
-        </div>
+        <h3 class="text-lg font-semibold text-slate-700">Товари</h3>
 
         @for (row of itemsFormArray.controls; track $index; let i = $index) {
           <div
@@ -63,9 +60,9 @@
                 class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               >
                 <option [ngValue]="null">— Оберіть товар —</option>
-                @for (c of catalog(); track c.id) {
+                @for (c of availableCatalog(i); track c.id) {
                   <option [ngValue]="c.id" [disabled]="isOutOfStock(c.id)">
-                    {{ c.code }} · {{ c.name }} — {{ c.basePrice }} грн
+                    {{ c.code }} · {{ c.name }} — {{ money(c.basePrice) }}
                     @if (availableOf(c.id) !== null) {
                       (в наявності: {{ availableOf(c.id) }})
                     }
@@ -88,11 +85,15 @@
             </button>
           </div>
         }
+
+        <div>
+          <app-ui-button variant="secondary" (click)="addItemRow()">+ Додати товар</app-ui-button>
+        </div>
       </div>
 
       <div class="flex items-center justify-between border-t border-slate-200 pt-4">
         <p class="text-lg font-semibold text-slate-800">
-          Разом: {{ total() }} грн
+          Разом: {{ money(total()) }}
         </p>
         <div class="flex gap-3">
           <app-ui-button variant="secondary" (click)="cancel()">Скасувати</app-ui-button>

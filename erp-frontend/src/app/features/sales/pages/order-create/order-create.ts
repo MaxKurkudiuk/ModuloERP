@@ -20,6 +20,7 @@ import { StockRow, Warehouse } from '../../../inventory/models/inventory.models'
 import { InventoryService } from '../../../inventory/services/inventory';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
+import { formatMoney } from '../../../../shared/utils/format';
 import {
   CatalogItem,
   CreateOrderItemRequest,
@@ -143,6 +144,18 @@ export class OrderCreate implements OnInit {
     }
   }
 
+  // Catalog for one dropdown row: items already picked in *other* rows are
+  // excluded, so the same product can't be added twice (bump quantity instead).
+  availableCatalog(exceptIndex: number): CatalogItem[] {
+    const taken = new Set(
+      this.itemsFormArray.controls
+        .filter((_, index) => index !== exceptIndex)
+        .map((row) => row.controls.itemId.value)
+        .filter((id) => id != null),
+    );
+    return this.catalog().filter((c) => !taken.has(c.id));
+  }
+
   priceOf(itemId: number | null): number {
     if (itemId == null) {
       return 0;
@@ -161,6 +174,10 @@ export class OrderCreate implements OnInit {
 
   isOutOfStock(itemId: number | null): boolean {
     return this.availableOf(itemId) === 0;
+  }
+
+  money(value: number | string): string {
+    return formatMoney(value);
   }
 
   cancel(): void {

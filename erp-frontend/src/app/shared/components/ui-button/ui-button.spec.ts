@@ -19,4 +19,9 @@ describe('UiButton', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('renders the secondary variant with a border', () => {
+    component.variant = 'secondary';
+    expect(component.buttonClasses).toContain('border');
+  });
 });

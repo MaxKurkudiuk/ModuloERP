@@ -8,6 +8,7 @@ import {
 import { Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
+import { formatMoney, formatPhone } from '../../../../shared/utils/format';
 import {
   OrderDetails,
   OrderItemRow,
@@ -29,11 +30,6 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'bg-red-100 text-red-800',
 };
 
-const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
-
 // customerInfo arrives as a raw JSON string (jsonb column dump).
 // Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
 function parseCustomer(customerInfo: string): { name: string; phone: string } {
@@ -52,28 +48,6 @@ function parseCustomer(customerInfo: string): { name: string; phone: string } {
     // Not JSON — fall through to the placeholders.
   }
   return { name: '—', phone: '—' };
-}
-
-// Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".
-// Accepts "0843422312", "+380843422312", "+38 (084) 342 23 12", "084 342-23-12".
-// Anything that is not a 10-digit local number (after 380→0 reduction)
-// passes through untouched.
-function formatPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  const local =
-    digits.length === 12 && digits.startsWith('380') ? `0${digits.slice(3)}` : digits;
-  if (/^0\d{9}$/.test(local)) {
-    return `+38 (${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6, 8)}-${local.slice(8, 10)}`;
-  }
-  return phone;
-}
-
-function formatMoney(value: number | string): string {
-  const amount = Number(value);
-  if (!isFinite(amount)) {
-    return String(value);
-  }
-  return `${UAH_FORMAT.format(amount)} ₴`;
 }
 
 @Component({
