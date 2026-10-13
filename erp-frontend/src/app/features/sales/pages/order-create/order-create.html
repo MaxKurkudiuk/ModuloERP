@@ -38,7 +38,9 @@
         <app-ui-input
           [control]="form.controls.customerPhone"
           label="Телефон клієнта"
-          placeholder="Напр. +380501234567"
+          type="tel"
+          placeholder="+38 (0__) ___-__-__"
+          [phoneMask]="true"
         />
       </div>
 

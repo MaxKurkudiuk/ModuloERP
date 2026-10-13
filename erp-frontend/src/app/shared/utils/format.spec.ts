@@ -1,4 +1,11 @@
-import { formatMoney, formatPhone } from './format';
+import { FormControl } from '@angular/forms';
+import {
+  formatMoney,
+  formatPhone,
+  maskPhoneInput,
+  normalizePhoneDigits,
+  validateUkrainianPhone,
+} from './format';
 
 // uk-UA grouping uses a non-breaking space — normalize before comparing.
 function normalizeSpaces(value: string): string {
@@ -31,5 +38,31 @@ describe('format utils', () => {
   it('passes non-Ukrainian phones through untouched', () => {
     expect(formatPhone('+12125551234')).toBe('+12125551234');
     expect(formatPhone('—')).toBe('—');
+  });
+
+  it('builds the live mask progressively', () => {
+    expect(maskPhoneInput('')).toBe('');
+    expect(maskPhoneInput('084')).toBe('+38 (084');
+    expect(maskPhoneInput('084342')).toBe('+38 (084) 342');
+    expect(maskPhoneInput('08434223')).toBe('+38 (084) 342-23');
+    expect(maskPhoneInput('0843422312')).toBe('+38 (084) 342-23-12');
+    expect(maskPhoneInput('0843422312999')).toBe('+38 (084) 342-23-12');
+  });
+
+  it('normalizes pasted digits for the mask', () => {
+    expect(normalizePhoneDigits('+380843422312')).toBe('0843422312');
+    expect(maskPhoneInput(normalizePhoneDigits('+38 (084) 342 23 12'))).toBe(
+      '+38 (084) 342-23-12',
+    );
+  });
+
+  it('validates phone completeness separately from validity', () => {
+    const check = (value: string) =>
+      validateUkrainianPhone(new FormControl(value));
+    expect(check('')).toBeNull();
+    expect(check('+38 (084) 342-23')).toEqual({ phoneIncomplete: true });
+    expect(check('234234')).toEqual({ phoneIncomplete: true });
+    expect(check('+38 (454) 343-45-43')).toEqual({ phoneInvalid: true });
+    expect(check('+38 (084) 342-23-12')).toBeNull();
   });
 });

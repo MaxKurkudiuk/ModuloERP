@@ -1,5 +1,6 @@
 // Shared presentation formatters — the single design code for money and
 // phone numbers across the app (order list, order builder, …).
+import type { AbstractControl, ValidationErrors } from '@angular/forms';
 
 const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
   minimumFractionDigits: 0,
@@ -27,4 +28,61 @@ export function formatPhone(phone: string): string {
     return `+38 (${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6, 8)}-${local.slice(8, 10)}`;
   }
   return phone;
+}
+
+// Complete Ukrainian mobile mask — the single source of truth for the
+// phone field: "+38 (084) 342-23-12".
+export const PHONE_MASK_PATTERN = /^\+38 \(0\d{2}\) \d{3}-\d{2}-\d{2}$/;
+
+// Reactive-forms validator for the phone field. Distinguishes "too short"
+// from "complete but not a Ukrainian mobile", so the UI can show
+// "incomplete" vs "invalid" messages instead of one generic text.
+// Empty values pass (Validators.required owns that case).
+export function validateUkrainianPhone(
+  control: AbstractControl,
+): ValidationErrors | null {
+  const raw = (control.value ?? '') as string;
+  if (raw.trim() === '') {
+    return null;
+  }
+  const digits = normalizePhoneDigits(raw);
+  if (digits.length < 10) {
+    return { phoneIncomplete: true };
+  }
+  return PHONE_MASK_PATTERN.test(maskPhoneInput(digits)) ? null : { phoneInvalid: true };
+}
+
+// Digits for the live mask: strips separators, reduces pasted "+380..."
+// to the local "0..." form, caps at 10 digits.
+// A leading "38" can only be the country code (local mobiles start with 0),
+// so it is stripped at any length — this keeps partially typed "+38 (084…"
+// stable instead of devouring the prefix as typed digits.
+export function normalizePhoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, '');
+  if (digits.startsWith('38') && digits.length > 2) {
+    digits = digits.slice(2);
+  } else if (digits.length > 10) {
+    digits = digits.slice(-10);
+  }
+  return digits;
+}
+
+// Progressive live mask: "084" → "+38 (084", "084342" → "+38 (084) 342", …
+// Empty in → empty out (the placeholder shows the template instead).
+export function maskPhoneInput(digits: string): string {
+  const d = digits.slice(0, 10);
+  if (d === '') {
+    return '';
+  }
+  let out = `+38 (${d.slice(0, 3)}`;
+  if (d.length > 3) {
+    out += `) ${d.slice(3, 6)}`;
+  }
+  if (d.length > 6) {
+    out += `-${d.slice(6, 8)}`;
+  }
+  if (d.length > 8) {
+    out += `-${d.slice(8, 10)}`;
+  }
+  return out;
 }

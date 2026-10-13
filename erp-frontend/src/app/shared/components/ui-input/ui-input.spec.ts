@@ -30,4 +30,14 @@ describe('UiInput', () => {
     component.control.markAsTouched();
     expect(component.errorMessage).toBe('Максимум 45');
   });
+
+  it('distinguishes incomplete from invalid phone numbers', () => {
+    component.control = new FormControl('+38 (084) 342-23');
+    component.control.markAsTouched();
+    component.control.setErrors({ phoneIncomplete: true });
+    expect(component.errorMessage).toBe('Номер неповний: введіть усі 10 цифр');
+
+    component.control.setErrors({ phoneInvalid: true });
+    expect(component.errorMessage).toBe('Невалідний номер телефону');
+  });
 });

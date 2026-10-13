@@ -1,9 +1,10 @@
 import { Component, Input } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { PhoneMaskDirective } from '../../directives/phone-mask.directive';
 
 @Component({
   selector: 'app-ui-input',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PhoneMaskDirective],
   templateUrl: './ui-input.html',
   styleUrl: './ui-input.css',
 })
@@ -13,6 +14,8 @@ export class UiInput {
   @Input() type = 'text';
   @Input() placeholder = '';
   @Input() min: number | null = null;
+  // Live "+38 (0__) ___-__-__" mask for phone fields (no-op for other inputs).
+  @Input() phoneMask = false;
 
   get errorMessage(): string | null {
     const control = this.control;
@@ -24,6 +27,12 @@ export class UiInput {
     }
     if (control.errors['email']) {
       return 'Введіть коректний email';
+    }
+    if (control.errors['phoneIncomplete']) {
+      return 'Номер неповний: введіть усі 10 цифр';
+    }
+    if (control.errors['phoneInvalid']) {
+      return 'Невалідний номер телефону';
     }
     if (control.errors['min']) {
       return `Мінімум ${control.errors['min'].min}`;

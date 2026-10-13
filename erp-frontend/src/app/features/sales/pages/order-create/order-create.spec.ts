@@ -110,11 +110,10 @@ describe('OrderCreate', () => {
     expect(component.total()).toBe(0);
   });
 
-  it('drops unpicked rows on save and keeps the valid ones', () => {
-    navigations = [];
+  it('drops unpicked rows on save and keeps the valid ones', () => {    navigations = [];
     component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 }]);
     component.form.controls.warehouseId.setValue(1);
-    component.form.controls.customerPhone.setValue('+380501234567');
+    component.form.controls.customerPhone.setValue('+38 (050) 123-45-67');
     component.stocks.set([STOCK_45]);
     const row = component.itemsFormArray.at(0);
     row.controls.itemId.setValue(4);
@@ -125,5 +124,19 @@ describe('OrderCreate', () => {
 
     expect(component.itemsFormArray.length).toBe(1);
     expect(navigations).toEqual([[['/sales']]]);
+  });
+
+  it('blocks the form until the phone mask is complete', () => {
+    const phone = component.form.controls.customerPhone;
+    phone.setValue('+38 (084) 342-23');
+    expect(phone.errors).toEqual({ phoneIncomplete: true });
+    phone.setValue('+38 (084) 342-23-12');
+    expect(phone.valid).toBe(true);
+  });
+
+  it('marks a complete but foreign number as invalid, not incomplete', () => {
+    const phone = component.form.controls.customerPhone;
+    phone.setValue('+38 (454) 343-45-43');
+    expect(phone.errors).toEqual({ phoneInvalid: true });
   });
 });

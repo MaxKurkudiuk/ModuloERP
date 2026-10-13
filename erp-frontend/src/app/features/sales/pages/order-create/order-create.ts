@@ -22,7 +22,7 @@ import { StockRow, Warehouse } from '../../../inventory/models/inventory.models'
 import { InventoryService } from '../../../inventory/services/inventory';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
-import { formatMoney } from '../../../../shared/utils/format';
+import { formatMoney, validateUkrainianPhone } from '../../../../shared/utils/format';
 import {
   CatalogItem,
   CreateOrderItemRequest,
@@ -69,7 +69,9 @@ export class OrderCreate implements OnInit {
     customerName: this.fb.control('', { nonNullable: true }),
     customerPhone: this.fb.control('', {
       nonNullable: true,
-      validators: [Validators.required],
+      // Incomplete mask ("234234", half-typed) and complete-but-foreign
+      // numbers ("+38 (454)...") both block saving, with distinct messages.
+      validators: [Validators.required, validateUkrainianPhone],
     }),
     items: this.fb.array<FormGroup<OrderItemForm>>([]),
   });
