@@ -12,6 +12,7 @@ export class UiInput {
   @Input() label = '';
   @Input() type = 'text';
   @Input() placeholder = '';
+  @Input() min: number | null = null;
 
   get errorMessage(): string | null {
     const control = this.control;
@@ -23,6 +24,12 @@ export class UiInput {
     }
     if (control.errors['email']) {
       return 'Введіть коректний email';
+    }
+    if (control.errors['min']) {
+      return `Мінімум ${control.errors['min'].min}`;
+    }
+    if (control.errors['max']) {
+      return `Максимум ${control.errors['max'].max}`;
     }
     if (control.errors['minlength']) {
       return `Мінімум ${control.errors['minlength'].requiredLength} символів`;

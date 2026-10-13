@@ -7,11 +7,13 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormArray,
   FormBuilder,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
+  ValidationErrors,
   Validators,
 } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -76,6 +78,23 @@ export class OrderCreate implements OnInit {
     return this.form.controls.items;
   }
 
+  // Quantity must not exceed the selected warehouse stock.
+  // Runs on every row value change; re-triggered manually after stocks load.
+  private readonly itemRowValidator = (
+    group: AbstractControl,
+  ): ValidationErrors | null => {
+    const itemId = group.get('itemId')?.value as number | null;
+    const quantity = group.get('quantity')?.value as number | null;
+    if (itemId == null || quantity == null) {
+      return null;
+    }
+    const available = this.availableOf(itemId);
+    if (available != null && quantity > available) {
+      return { exceedsStock: { max: available } };
+    }
+    return null;
+  };
+
   constructor() {
     // Live total: recompute whenever any row changes (Stage 11.5).
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.updateTotal());
@@ -118,22 +137,29 @@ export class OrderCreate implements OnInit {
       return;
     }
     this.inventory.getStocks(warehouseId).subscribe({
-      next: (stocks) => this.stocks.set(stocks),
+      next: (stocks) => {
+        this.stocks.set(stocks);
+        // Stock limits changed under the rows — re-run the validator.
+        this.itemsFormArray.controls.forEach((row) => row.updateValueAndValidity());
+      },
       error: () => this.loadError.set('Не вдалося завантажити залишки складу.'),
     });
   }
 
   addItemRow(): void {
     this.itemsFormArray.push(
-      this.fb.group({
-        itemId: this.fb.control<number | null>(null, {
-          validators: [Validators.required],
-        }),
-        quantity: this.fb.control(1, {
-          nonNullable: true,
-          validators: [Validators.required, Validators.min(1)],
-        }),
-      }),
+      this.fb.group(
+        {
+          itemId: this.fb.control<number | null>(null, {
+            validators: [Validators.required],
+          }),
+          quantity: this.fb.control(1, {
+            nonNullable: true,
+            validators: [Validators.required, Validators.min(1)],
+          }),
+        },
+        { validators: this.itemRowValidator },
+      ),
     );
   }
 
@@ -154,6 +180,17 @@ export class OrderCreate implements OnInit {
         .filter((id) => id != null),
     );
     return this.catalog().filter((c) => !taken.has(c.id));
+  }
+
+  // Stock ceiling for a row, for the "Максимум: N" hint.
+  // Shown only after the user touched the row (no red on pristine rows).
+  stockErrorMax(index: number): number | null {
+    const row = this.itemsFormArray.at(index);
+    if (!row.touched && !row.controls.quantity.touched) {
+      return null;
+    }
+    const err = row.errors?.['exceedsStock'] as { max?: unknown } | null | undefined;
+    return typeof err?.max === 'number' ? err.max : null;
   }
 
   priceOf(itemId: number | null): number {
@@ -185,6 +222,15 @@ export class OrderCreate implements OnInit {
   }
 
   save(): void {
+    // Drop placeholder rows where no product was picked.
+    for (let i = this.itemsFormArray.length - 1; i >= 0; i--) {
+      if (this.itemsFormArray.at(i).controls.itemId.value == null) {
+        this.itemsFormArray.removeAt(i);
+      }
+    }
+    if (this.itemsFormArray.length === 0) {
+      this.addItemRow();
+    }
     if (this.form.invalid || this.isSaving()) {
       this.form.markAllAsTouched();
       return;
@@ -220,7 +266,11 @@ export class OrderCreate implements OnInit {
   }
 
   private updateTotal(): void {
+    // Rows with errors (empty, zero, over stock) don't count toward the total.
     const sum = this.itemsFormArray.controls.reduce((acc, row) => {
+      if (row.invalid) {
+        return acc;
+      }
       const qty = row.controls.quantity.value ?? 0;
       return acc + this.priceOf(row.controls.itemId.value) * qty;
     }, 0);

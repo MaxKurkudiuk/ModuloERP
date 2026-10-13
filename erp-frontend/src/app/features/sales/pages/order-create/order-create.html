@@ -46,43 +46,49 @@
         <h3 class="text-lg font-semibold text-slate-700">Товари</h3>
 
         @for (row of itemsFormArray.controls; track $index; let i = $index) {
-          <div
-            [formGroup]="row"
-            class="grid grid-cols-[1fr_120px_40px] items-end gap-3 rounded-md border border-slate-200 p-3"
-          >
-            <div>
-              <label class="mb-1 block text-sm font-medium text-slate-700" [for]="'item-' + i">
-                Товар
-              </label>
-              <select
-                [id]="'item-' + i"
-                formControlName="itemId"
-                class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-              >
-                <option [ngValue]="null">— Оберіть товар —</option>
-                @for (c of availableCatalog(i); track c.id) {
-                  <option [ngValue]="c.id" [disabled]="isOutOfStock(c.id)">
-                    {{ c.code }} · {{ c.name }} — {{ money(c.basePrice) }}
-                    @if (availableOf(c.id) !== null) {
-                      (в наявності: {{ availableOf(c.id) }})
-                    }
-                  </option>
-                }
-              </select>
-            </div>
-            <app-ui-input
-              [control]="row.controls.quantity"
-              label="Кількість"
-              type="number"
-            />
-            <button
-              type="button"
-              (click)="removeItemRow(i)"
-              title="Видалити ряд"
-              class="pb-2 text-xl leading-none text-red-500 hover:text-red-700"
+          <div class="rounded-md border border-slate-200 p-3">
+            <div
+              [formGroup]="row"
+              class="grid grid-cols-[1fr_120px_40px] items-end gap-3"
             >
-              ✕
-            </button>
+              <div>
+                <label class="mb-1 block text-sm font-medium text-slate-700" [for]="'item-' + i">
+                  Товар
+                </label>
+                <select
+                  [id]="'item-' + i"
+                  formControlName="itemId"
+                  class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                >
+                  <option [ngValue]="null">— Оберіть товар —</option>
+                  @for (c of availableCatalog(i); track c.id) {
+                    <option [ngValue]="c.id" [disabled]="isOutOfStock(c.id)">
+                      {{ c.code }} · {{ c.name }} — {{ money(c.basePrice) }}
+                      @if (availableOf(c.id) !== null) {
+                        (в наявності: {{ availableOf(c.id) }})
+                      }
+                    </option>
+                  }
+                </select>
+              </div>
+              <app-ui-input
+                [control]="row.controls.quantity"
+                label="Кількість"
+                type="number"
+                [min]="1"
+              />
+              <button
+                type="button"
+                (click)="removeItemRow(i)"
+                title="Видалити ряд"
+                class="pb-2 text-xl leading-none text-red-500 hover:text-red-700"
+              >
+                ✕
+              </button>
+            </div>
+            @if (stockErrorMax(i) !== null) {
+              <p class="mt-2 text-sm text-red-500">Максимум: {{ stockErrorMax(i) }}</p>
+            }
           </div>
         }
 
@@ -97,7 +103,11 @@
         </p>
         <div class="flex gap-3">
           <app-ui-button variant="secondary" (click)="cancel()">Скасувати</app-ui-button>
-          <app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving()">
+          <app-ui-button
+            type="submit"
+            [isLoading]="isSaving()"
+            [disabled]="isSaving() || form.invalid"
+          >
             Зберегти
           </app-ui-button>
         </div>
