@@ -10,9 +10,9 @@ const SAMPLE_ORDER: OrderDetails = {
   id: 7,
   userId: 2,
   status: OrderStatus.Pending,
-  totalAmount: 4500,
+  totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
-  customerInfo: '{"name":"E2E","phone":"+38050123"}',
+  customerInfo: '{"name":"E2E","phone":"0843422312"}',
   items: [
     {
       id: 11,
@@ -20,10 +20,15 @@ const SAMPLE_ORDER: OrderDetails = {
       itemCode: 'SKU-001',
       itemName: 'Ноутбук',
       quantity: 2,
-      priceAtSale: 2250,
+      priceAtSale: 12999.5,
     },
   ],
 };
+
+// uk-UA grouping uses a non-breaking space — normalize before comparing.
+function normalizeSpaces(value: string): string {
+  return value.replace(/[\u00a0\u202f]/g, ' ');
+}
 
 describe('OrderList', () => {
   let component: OrderList;
@@ -69,7 +74,7 @@ describe('OrderList', () => {
   it('parses customer name and phone from customerInfo', () => {
     expect(component.customerOf(SAMPLE_ORDER)).toEqual({
       name: 'E2E',
-      phone: '+38050123',
+      phone: '0843422312',
     });
   });
 
@@ -78,6 +83,19 @@ describe('OrderList', () => {
   });
 
   it('computes item line total', () => {
-    expect(component.lineTotal(SAMPLE_ORDER.items[0])).toBe(4500);
+    expect(component.lineTotal(SAMPLE_ORDER.items[0])).toBe(25999);
+  });
+
+  it('formats money with thousand separators and hryvnia sign', () => {
+    expect(normalizeSpaces(component.money(25999))).toBe('25 999 ₴');
+    expect(normalizeSpaces(component.money(12999.5))).toBe('12 999,5 ₴');
+  });
+
+  it('formats local 10-digit phones, passes the rest through', () => {
+    expect(component.displayPhone(SAMPLE_ORDER)).toBe('+38 (084) 342-23-12');
+    const intl = { ...SAMPLE_ORDER, customerInfo: '{"name":"E2E","phone":"+380501234567"}' };
+    expect(component.displayPhone(intl)).toBe('+380501234567');
+    const missing = { ...SAMPLE_ORDER, customerInfo: '{}' };
+    expect(component.displayPhone(missing)).toBe('—');
   });
 });

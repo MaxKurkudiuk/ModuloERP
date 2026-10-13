@@ -44,7 +44,7 @@
         <tbody class="bg-white divide-y divide-gray-200">
           @for (order of orders(); track order.id) {
             @let customer = customerOf(order);
-            <tr class="hover:bg-slate-50">
+            <tr class="hover:bg-slate-50 cursor-pointer" (click)="toggleDetails(order.id)">
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
                 {{ order.id }}
               </td>
@@ -52,10 +52,10 @@
                 {{ formatDate(order.createdAt) }}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
-                {{ customer.phone }}
+                {{ displayPhone(order) }}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
-                {{ order.totalAmount }}
+                {{ money(order.totalAmount) }}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
                 {{ statusLabel(order.status) }}
@@ -63,7 +63,7 @@
               <td class="px-6 py-4 whitespace-nowrap text-sm">
                 <button
                   type="button"
-                  (click)="toggleDetails(order.id)"
+                  (click)="$event.stopPropagation(); toggleDetails(order.id)"
                   [attr.aria-expanded]="isExpanded(order.id)"
                   class="font-medium text-blue-600 hover:text-blue-800"
                 >
@@ -72,12 +72,14 @@
               </td>
             </tr>
             @if (isExpanded(order.id)) {
-              <tr class="bg-slate-50">
+              <tr class="bg-slate-100">
                 <td colspan="6" class="px-6 py-4">
                   <div class="space-y-3">
-                    <p class="text-sm text-slate-600">
+                    <p
+                      class="inline-block rounded-md border border-gray-200 bg-white px-4 py-2 text-sm text-slate-600"
+                    >
                       <span class="font-medium text-slate-800">Клієнт:</span>
-                      {{ customer.name }} ({{ customer.phone }})
+                      {{ customer.name }} · {{ displayPhone(order) }}
                     </p>
                     @if (order.items.length === 0) {
                       <p class="text-sm text-slate-500">Позиції відсутні.</p>
@@ -85,30 +87,30 @@
                       <table
                         class="min-w-full divide-y divide-gray-200 rounded-md border border-gray-200 bg-white"
                       >
-                        <thead class="bg-slate-100">
+                        <thead>
                           <tr>
                             <th
-                              class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider"
+                              class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200"
                             >
                               Код
                             </th>
                             <th
-                              class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider"
+                              class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200"
                             >
                               Назва
                             </th>
                             <th
-                              class="px-4 py-2 text-right text-xs font-medium text-slate-500 uppercase tracking-wider"
+                              class="px-4 py-2 text-center text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200"
                             >
                               Кількість
                             </th>
                             <th
-                              class="px-4 py-2 text-right text-xs font-medium text-slate-500 uppercase tracking-wider"
+                              class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200"
                             >
                               Ціна
                             </th>
                             <th
-                              class="px-4 py-2 text-right text-xs font-medium text-slate-500 uppercase tracking-wider"
+                              class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200"
                             >
                               Сума
                             </th>
@@ -121,14 +123,14 @@
                                 {{ item.itemCode }}
                               </td>
                               <td class="px-4 py-2 text-sm text-slate-800">{{ item.itemName }}</td>
-                              <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800 text-right">
+                              <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800 text-center">
                                 {{ item.quantity }}
                               </td>
                               <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800 text-right">
-                                {{ item.priceAtSale }}
+                                {{ money(item.priceAtSale) }}
                               </td>
                               <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800 text-right">
-                                {{ lineTotal(item) }}
+                                {{ money(lineTotal(item)) }}
                               </td>
                             </tr>
                           }

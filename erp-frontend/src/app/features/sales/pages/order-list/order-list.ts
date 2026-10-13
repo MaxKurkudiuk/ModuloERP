@@ -22,6 +22,11 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'Скасовано',
 };
 
+const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
 // customerInfo arrives as a raw JSON string (jsonb column dump).
 // Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
 function parseCustomer(customerInfo: string): { name: string; phone: string } {
@@ -40,6 +45,23 @@ function parseCustomer(customerInfo: string): { name: string; phone: string } {
     // Not JSON — fall through to the placeholders.
   }
   return { name: '—', phone: '—' };
+}
+
+// Formats only local 10-digit numbers starting with 0
+// ("0843422312" → "+38 (084) 342-23-12"); anything else passes through.
+function formatPhone(phone: string): string {
+  if (/^0\d{9}$/.test(phone)) {
+    return `+38 (${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6, 8)}-${phone.slice(8, 10)}`;
+  }
+  return phone;
+}
+
+function formatMoney(value: number | string): string {
+  const amount = Number(value);
+  if (!isFinite(amount)) {
+    return String(value);
+  }
+  return `${UAH_FORMAT.format(amount)} ₴`;
 }
 
 @Component({
@@ -95,9 +117,17 @@ export class OrderList implements OnInit {
     return parseCustomer(order.customerInfo);
   }
 
+  displayPhone(order: OrderDetails): string {
+    return formatPhone(this.customerOf(order).phone);
+  }
+
   formatDate(value: string): string {
     const date = new Date(value);
     return isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  }
+
+  money(value: number | string): string {
+    return formatMoney(value);
   }
 
   lineTotal(item: OrderItemRow): number {
