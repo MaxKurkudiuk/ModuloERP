@@ -2,15 +2,17 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
-  computed,
   inject,
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
-import { TableColumn, UiTable } from '../../../../shared/components/ui-table/ui-table';
-import { OrderDetails, OrderStatus } from '../../models/sales.models';
+import {
+  OrderDetails,
+  OrderItemRow,
+  OrderStatus,
+} from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -21,26 +23,28 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 // customerInfo arrives as a raw JSON string (jsonb column dump).
-// Accepts both "phone" (camelCase clients) and "Phone" (PascalCase clients).
-function extractPhone(customerInfo: string): string {
+// Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
+function parseCustomer(customerInfo: string): { name: string; phone: string } {
   try {
     const parsed: unknown = JSON.parse(customerInfo);
     if (typeof parsed === 'object' && parsed !== null) {
       const record = parsed as Record<string, unknown>;
+      const name = record['name'] ?? record['Name'];
       const phone = record['phone'] ?? record['Phone'];
-      if (typeof phone === 'string' && phone.trim() !== '') {
-        return phone;
-      }
+      return {
+        name: typeof name === 'string' && name.trim() !== '' ? name : '—',
+        phone: typeof phone === 'string' && phone.trim() !== '' ? phone : '—',
+      };
     }
   } catch {
-    // Not JSON — fall through to the placeholder.
+    // Not JSON — fall through to the placeholders.
   }
-  return '—';
+  return { name: '—', phone: '—' };
 }
 
 @Component({
   selector: 'app-order-list',
-  imports: [UiButton, UiTable],
+  imports: [UiButton],
   templateUrl: './order-list.html',
   styleUrl: './order-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -49,24 +53,8 @@ export class OrderList implements OnInit {
   private readonly sales = inject(SalesService);
   private readonly router = inject(Router);
 
-  readonly columns: TableColumn[] = [
-    { key: 'id', label: 'Номер', type: 'number' },
-    { key: 'createdAt', label: 'Дата', type: 'date' },
-    { key: 'customerPhone', label: 'Телефон клієнта' },
-    { key: 'totalAmount', label: 'Сума', type: 'number' },
-    { key: 'status', label: 'Статус' },
-  ];
-
   readonly orders = signal<OrderDetails[]>([]);
-  readonly tableRows = computed<Record<string, unknown>[]>(() =>
-    this.orders().map((o) => ({
-      id: o.id,
-      createdAt: o.createdAt,
-      customerPhone: extractPhone(o.customerInfo),
-      totalAmount: o.totalAmount,
-      status: STATUS_LABELS[o.status] ?? o.status,
-    })),
-  );
+  readonly expandedId = signal<number | null>(null);
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
@@ -89,5 +77,30 @@ export class OrderList implements OnInit {
 
   addOrder(): void {
     this.router.navigate(['/sales', 'create']);
+  }
+
+  toggleDetails(id: number): void {
+    this.expandedId.update((current) => (current === id ? null : id));
+  }
+
+  isExpanded(id: number): boolean {
+    return this.expandedId() === id;
+  }
+
+  statusLabel(status: OrderStatus): string {
+    return STATUS_LABELS[status] ?? String(status);
+  }
+
+  customerOf(order: OrderDetails): { name: string; phone: string } {
+    return parseCustomer(order.customerInfo);
+  }
+
+  formatDate(value: string): string {
+    const date = new Date(value);
+    return isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  }
+
+  lineTotal(item: OrderItemRow): number {
+    return item.quantity * Number(item.priceAtSale);
   }
 }

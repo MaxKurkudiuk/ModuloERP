@@ -2,9 +2,28 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { of } from 'rxjs';
 
-import { OrderStatus } from '../../models/sales.models';
+import { OrderDetails, OrderStatus } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 import { OrderList } from './order-list';
+
+const SAMPLE_ORDER: OrderDetails = {
+  id: 7,
+  userId: 2,
+  status: OrderStatus.Pending,
+  totalAmount: 4500,
+  createdAt: '2026-10-12T10:00:00Z',
+  customerInfo: '{"name":"E2E","phone":"+38050123"}',
+  items: [
+    {
+      id: 11,
+      itemId: 4,
+      itemCode: 'SKU-001',
+      itemName: 'Ноутбук',
+      quantity: 2,
+      priceAtSale: 2250,
+    },
+  ],
+};
 
 describe('OrderList', () => {
   let component: OrderList;
@@ -12,7 +31,7 @@ describe('OrderList', () => {
 
   beforeEach(async () => {
     const salesStub = {
-      getOrders: () => of([]),
+      getOrders: () => of([SAMPLE_ORDER]),
     };
     const routerStub = {
       navigate: () => Promise.resolve(true),
@@ -34,21 +53,31 @@ describe('OrderList', () => {
     expect(component).toBeTruthy();
   });
 
-  it('maps orders to rows with extracted phone and status label', () => {
-    component.orders.set([
-      {
-        id: 7,
-        userId: 2,
-        status: OrderStatus.Pending,
-        totalAmount: 4500,
-        createdAt: '2026-10-12T10:00:00Z',
-        customerInfo: '{"name":"E2E","phone":"+38050123"}',
-        items: [],
-      },
-    ]);
-    const rows = component.tableRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]['customerPhone']).toBe('+38050123');
-    expect(rows[0]['status']).toBe('Очікує');
+  it('loads orders on init', () => {
+    expect(component.orders()).toHaveLength(1);
+    expect(component.orders()[0].id).toBe(7);
+  });
+
+  it('toggles expanded row, one at a time', () => {
+    expect(component.isExpanded(7)).toBe(false);
+    component.toggleDetails(7);
+    expect(component.isExpanded(7)).toBe(true);
+    component.toggleDetails(7);
+    expect(component.isExpanded(7)).toBe(false);
+  });
+
+  it('parses customer name and phone from customerInfo', () => {
+    expect(component.customerOf(SAMPLE_ORDER)).toEqual({
+      name: 'E2E',
+      phone: '+38050123',
+    });
+  });
+
+  it('maps status to Ukrainian label', () => {
+    expect(component.statusLabel(OrderStatus.Pending)).toBe('Очікує');
+  });
+
+  it('computes item line total', () => {
+    expect(component.lineTotal(SAMPLE_ORDER.items[0])).toBe(4500);
   });
 });
