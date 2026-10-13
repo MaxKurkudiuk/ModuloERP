@@ -153,6 +153,43 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 - DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `KeyNotFoundException` → 404).
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 
+## Adding a new module (developer guide)
+
+Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
+
+### Backend
+
+1. **Scaffold the project** (same packages as the other modules: EF Core 10.0.12, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, MediatR 14.2.0):
+   ```bash
+   dotnet new classlib -o ERP.Modules.Finance
+   dotnet sln add ERP.Modules.Finance/ERP.Modules.Finance.csproj
+   dotnet add ERP.Modules.Finance/ERP.Modules.Finance.csproj reference ERP.Core/ERP.Core.csproj
+   ```
+2. **DbContext + entities.** Create `FinanceDbContext : DbContext` with `HasDefaultSchema("finance")`, entities + Fluent API configurations (length limits, unique indexes, `numeric(10,2)` for money — mirror `OrderConfiguration`). Keep **PascalCase quoted identifiers** (`finance."Invoices"`), like the other schemas. Cross-module references stay **logical** (plain `ItemId`/`OrderId` ints, no FK constraints) — modules communicate via events, not joins.
+3. **Register the context** in `ERP.API/Extensions/DbContextExtension.cs` (same connection-string + `DatabaseSettings:Password` pattern) and add a `FinanceExtension.ConfigureFinance()` for services, called from `Program.cs`.
+4. **Migrate** (per-module migrations, same as Core/Inventory/Sales):
+   ```bash
+   dotnet ef migrations add InitialFinance --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API --output-dir Data/Migrations
+   dotnet ef database update --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API
+   ```
+5. **Subscribe to existing events.** To accrue profit on every sale, add `EventHandlers/OrderProfitHandler.cs` implementing `INotificationHandler<OrderCreatedEvent>` (MediatR). Add an `AssemblyMarker` class in the project root and include its assembly in `ConfigureMediatR()` — the handler is discovered automatically, no Sales/Inventory code changes. To publish your own events, add an immutable record in `ERP.Core/Events` and `Publish` it inside your transaction (handler failure rolls the publisher back, same as Sales). Every event is audit-logged automatically (`[Audit]` lines, Stage 12.1).
+6. **Controller + validation.** Add e.g. `InvoicesController` (`[Authorize(Roles = "Admin,Manager")]`), FluentValidation validators registered via `AddValidatorsFromAssemblyContaining`, domain errors as exceptions mapped in `ExceptionHandlingMiddleware` (add a `switch` arm if you introduce a new exception type — see `InsufficientStockException` → 409).
+7. **Test.** Add HTTP-level tests in `ERP.IntegrationTests` (same collection shares the throwaway PostgreSQL container): seed → act → assert rows. Run `dotnet test ERP.IntegrationTests`.
+
+### Frontend
+
+1. **Scaffold** (flat naming, standalone):
+   ```bash
+   cd erp-frontend
+   npx ng g c features/finance/pages/invoice-list --standalone
+   npx ng g s features/finance/services/finance
+   ```
+2. **Models + service.** `features/finance/models/finance.models.ts` mirroring the backend DTOs (camelCase, numeric enums — check for `JsonStringEnumConverter` first). Service via `inject(ApiService)`, never raw `HttpClient`.
+3. **Lazy route.** `features/finance/finance.routes.ts` with Ukrainian `title`s, wired in `app.routes.ts` under the `authGuard`ed `AppLayout` via `loadChildren`. Confirm the lazy chunk appears in `npx ng build` output.
+4. **Menu.** Add the link + emoji in `layout/sidebar/sidebar.html` (see `💰 Продажі`).
+5. **Forms.** Typed `FormBuilder` forms, `UiInput`/`UiButton`, `FormArray` rows tracked by `$index` (never by object identity — see the 11.x NG0956 fix). Unhandled errors surface as toasts automatically via `GlobalErrorHandler`; add inline `saveError`/`loadError` signals for expected failures.
+6. **Test.** Colocated `*.spec.ts` stubs (services stubbed with `of(...)`), `npx ng test` stays green.
+
 ## Roadmap (not implemented yet)
 
 - Stage 12: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
