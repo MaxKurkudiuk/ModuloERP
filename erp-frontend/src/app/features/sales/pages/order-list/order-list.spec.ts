@@ -82,6 +82,13 @@ describe('OrderList', () => {
     expect(component.statusLabel(OrderStatus.Pending)).toBe('Очікує');
   });
 
+  it('maps statuses to badge color classes', () => {
+    expect(component.statusBadgeClass(OrderStatus.Pending)).toContain('amber');
+    expect(component.statusBadgeClass(OrderStatus.Paid)).toContain('green');
+    expect(component.statusBadgeClass(OrderStatus.Shipped)).toContain('blue');
+    expect(component.statusBadgeClass(OrderStatus.Cancelled)).toContain('red');
+  });
+
   it('computes item line total', () => {
     expect(component.lineTotal(SAMPLE_ORDER.items[0])).toBe(25999);
   });
@@ -91,10 +98,22 @@ describe('OrderList', () => {
     expect(normalizeSpaces(component.money(12999.5))).toBe('12 999,5 ₴');
   });
 
-  it('formats local 10-digit phones, passes the rest through', () => {
-    expect(component.displayPhone(SAMPLE_ORDER)).toBe('+38 (084) 342-23-12');
-    const intl = { ...SAMPLE_ORDER, customerInfo: '{"name":"E2E","phone":"+380501234567"}' };
-    expect(component.displayPhone(intl)).toBe('+380501234567');
+  it('normalizes every Ukrainian mobile notation to one mask', () => {
+    const variants = [
+      '0843422312',
+      '+380843422312',
+      '+38 (084) 342 23 12',
+      '084 342-23-12',
+    ];
+    for (const phone of variants) {
+      const order = { ...SAMPLE_ORDER, customerInfo: `{"name":"E2E","phone":"${phone}"}` };
+      expect(component.displayPhone(order)).toBe('+38 (084) 342-23-12');
+    }
+  });
+
+  it('passes non-Ukrainian phones through untouched', () => {
+    const intl = { ...SAMPLE_ORDER, customerInfo: '{"name":"E2E","phone":"+12125551234"}' };
+    expect(component.displayPhone(intl)).toBe('+12125551234');
     const missing = { ...SAMPLE_ORDER, customerInfo: '{}' };
     expect(component.displayPhone(missing)).toBe('—');
   });

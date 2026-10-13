@@ -22,6 +22,13 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'Скасовано',
 };
 
+const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
+  [OrderStatus.Pending]: 'bg-amber-100 text-amber-800',
+  [OrderStatus.Paid]: 'bg-green-100 text-green-800',
+  [OrderStatus.Shipped]: 'bg-blue-100 text-blue-800',
+  [OrderStatus.Cancelled]: 'bg-red-100 text-red-800',
+};
+
 const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
@@ -47,11 +54,16 @@ function parseCustomer(customerInfo: string): { name: string; phone: string } {
   return { name: '—', phone: '—' };
 }
 
-// Formats only local 10-digit numbers starting with 0
-// ("0843422312" → "+38 (084) 342-23-12"); anything else passes through.
+// Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".
+// Accepts "0843422312", "+380843422312", "+38 (084) 342 23 12", "084 342-23-12".
+// Anything that is not a 10-digit local number (after 380→0 reduction)
+// passes through untouched.
 function formatPhone(phone: string): string {
-  if (/^0\d{9}$/.test(phone)) {
-    return `+38 (${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6, 8)}-${phone.slice(8, 10)}`;
+  const digits = phone.replace(/\D/g, '');
+  const local =
+    digits.length === 12 && digits.startsWith('380') ? `0${digits.slice(3)}` : digits;
+  if (/^0\d{9}$/.test(local)) {
+    return `+38 (${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6, 8)}-${local.slice(8, 10)}`;
   }
   return phone;
 }
@@ -111,6 +123,10 @@ export class OrderList implements OnInit {
 
   statusLabel(status: OrderStatus): string {
     return STATUS_LABELS[status] ?? String(status);
+  }
+
+  statusBadgeClass(status: OrderStatus): string {
+    return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
   }
 
   customerOf(order: OrderDetails): { name: string; phone: string } {
