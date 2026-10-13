@@ -15,6 +15,14 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
         }
         catch (Exception ex)
         {
+            // The response may already be streaming (headers sent) — status/body
+            // can no longer change, so let the connection abort instead of throwing
+            // a second exception out of the middleware.
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
             var (status, title) = ex switch
             {
                 InsufficientStockException => (HttpStatusCode.Conflict, "Insufficient stock."),
