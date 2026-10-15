@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 
 import { OrderDetails, OrderStatus } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
@@ -33,10 +33,16 @@ function normalizeSpaces(value: string): string {
 describe('OrderList', () => {
   let component: OrderList;
   let fixture: ComponentFixture<OrderList>;
+  let salesStub: {
+    getOrders: () => Observable<OrderDetails[]>;
+    updateOrderStatus: (id: number, status: OrderStatus) => Observable<OrderDetails>;
+  };
 
   beforeEach(async () => {
-    const salesStub = {
+    salesStub = {
       getOrders: () => of([SAMPLE_ORDER]),
+      updateOrderStatus: (id: number, status: OrderStatus) =>
+        of({ ...SAMPLE_ORDER, id, status }),
     };
     const routerStub = {
       navigate: () => Promise.resolve(true),
@@ -79,13 +85,30 @@ describe('OrderList', () => {
     expect(component.isStatusMenuOpen(7)).toBe(false);
   });
 
-  it('selects a status locally and closes the menu', () => {
-    const order = { ...SAMPLE_ORDER };
-    expect(component.displayStatus(order)).toBe(OrderStatus.Pending);
+  it('selects a status, closes the menu, and confirms with the server', () => {
     component.toggleStatusMenu(7);
-    component.selectStatus(order, OrderStatus.Paid);
-    expect(component.displayStatus(order)).toBe(OrderStatus.Paid);
+    component.selectStatus({ ...SAMPLE_ORDER }, OrderStatus.Paid);
     expect(component.isStatusMenuOpen(7)).toBe(false);
+    const row = component.orders()[0];
+    expect(row.status).toBe(OrderStatus.Paid);
+    expect(component.displayStatus(row)).toBe(OrderStatus.Paid);
+    expect(component.statusOverrides()).toEqual({});
+  });
+
+  it('syncs the row from the server response and drops the override', () => {
+    component.selectStatus({ ...SAMPLE_ORDER }, OrderStatus.Shipped);
+    const row = component.orders()[0];
+    expect(row.status).toBe(OrderStatus.Shipped);
+    expect(component.displayStatus(row)).toBe(OrderStatus.Shipped);
+    expect(component.statusOverrides()).toEqual({});
+  });
+
+  it('rolls back the optimistic update when the backend fails', () => {
+    salesStub.updateOrderStatus = () => throwError(() => new Error('offline'));
+    const order = { ...SAMPLE_ORDER };
+    component.selectStatus(order, OrderStatus.Paid);
+    expect(component.displayStatus(order)).toBe(OrderStatus.Pending);
+    expect(component.orders()[0].status).toBe(OrderStatus.Pending);
   });
 
   it('renders fixed-width action buttons so columns do not shift', () => {

@@ -11,11 +11,15 @@ namespace ERP.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class OrdersController(ISalesService sales, IValidator<CreateOrderDto> orderValidator)
+public class OrdersController(
+    ISalesService sales,
+    IValidator<CreateOrderDto> orderValidator,
+    IValidator<UpdateOrderStatusDto> statusValidator)
     : ControllerBase
 {
     private readonly ISalesService _sales = sales;
     private readonly IValidator<CreateOrderDto> _orderValidator = orderValidator;
+    private readonly IValidator<UpdateOrderStatusDto> _statusValidator = statusValidator;
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<OrderDetailsDto>>> GetOrders()
@@ -46,6 +50,23 @@ public class OrdersController(ISalesService sales, IValidator<CreateOrderDto> or
 
         var created = await _sales.CreateOrderAsync(request, userId.Value);
         return CreatedAtAction(nameof(GetOrder), new { id = created.Id }, created);
+    }
+
+    [HttpPatch("{id:int}/status")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<OrderDetailsDto>> UpdateStatus(int id, UpdateOrderStatusDto request)
+    {
+        var validation = await _statusValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(await _sales.UpdateOrderStatusAsync(id, request.Status));
     }
 
     private int? CurrentUserId()

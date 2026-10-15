@@ -107,6 +107,17 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
         return (await ToDetailsAsync([order])).Single();
     }
 
+    public async Task<OrderDetailsDto> UpdateOrderStatusAsync(int id, OrderStatus status)
+    {
+        var order = await _salesDb.Orders.FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={id} не знайдено.");
+
+        order.Status = status;
+        await _salesDb.SaveChangesAsync();
+
+        return await GetOrderAsync(id);
+    }
+
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
     {
         var itemIds = orders.SelectMany(o => o.Items).Select(i => i.ItemId).Distinct().ToList();

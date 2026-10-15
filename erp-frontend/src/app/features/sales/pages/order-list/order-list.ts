@@ -138,8 +138,25 @@ export class OrderList implements OnInit {
   }
 
   selectStatus(order: OrderDetails, status: OrderStatus): void {
-    this.statusOverrides.update((all) => ({ ...all, [order.id]: status }));
+    // Optimistic update: render at once, confirm with the backend.
+    const snapshot = this.statusOverrides();
+    this.statusOverrides.set({ ...snapshot, [order.id]: status });
     this.closeStatusMenu();
+    this.sales.updateOrderStatus(order.id, status).subscribe({
+      next: (updated) => {
+        // Server is the source of truth — sync the row, drop the override.
+        this.orders.update((list) =>
+          list.map((o) => (o.id === updated.id ? updated : o)),
+        );
+        this.statusOverrides.update((all) => {
+          const rest = { ...all };
+          delete rest[order.id];
+          return rest;
+        });
+      },
+      // Roll back the optimistic update; the global handler already toasted.
+      error: () => this.statusOverrides.set(snapshot),
+    });
   }
 
   customerOf(order: OrderDetails): { name: string; phone: string } {
