@@ -9,6 +9,14 @@ public class Order
     public decimal TotalAmount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    // Склад відвантаження: потрібен компенсації при скасуванні (повернення залишків).
+    // Nullable — замовлення, створені до цієї колонки, складу не знають.
+    public int? WarehouseId { get; set; }
+
+    // True, якщо скасовано оплачене замовлення: клієнту винні повернення коштів
+    // (обробить майбутній модуль Finance; Sales грошима не займається).
+    public bool RefundRequired { get; set; }
+
     // Навігаційна властивість до позицій цього замовлення всередині модуля
     public List<OrderItem> Items { get; set; } = new();
 }

@@ -38,6 +38,9 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<bool>("RefundRequired")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -48,6 +51,9 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .HasColumnType("numeric(10,2)");
 
                     b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WarehouseId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
