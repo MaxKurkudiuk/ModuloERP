@@ -30,4 +30,9 @@ describe('StockManagement', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('centers the quantity column', () => {
+    const quantity = component.columns.find((c) => c.key === 'quantity');
+    expect(quantity?.align).toBe('center');
+  });
 });

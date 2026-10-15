@@ -22,6 +22,14 @@ export class InventoryService {
     return this.api.post<Warehouse>('warehouses', warehouse);
   }
 
+  updateWarehouse(id: number, warehouse: CreateWarehouseRequest): Observable<Warehouse> {
+    return this.api.put<Warehouse>(`warehouses/${id}`, warehouse);
+  }
+
+  deleteWarehouse(id: number): Observable<void> {
+    return this.api.delete<void>(`warehouses/${id}`);
+  }
+
   getStocks(warehouseId: number): Observable<StockRow[]> {
     return this.api.get<StockRow[]>(`stocks/${warehouseId}`);
   }

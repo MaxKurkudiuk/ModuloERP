@@ -35,7 +35,7 @@ export class StockManagement implements OnInit {
   readonly columns: TableColumn[] = [
     { key: 'itemCode', label: 'Код товару' },
     { key: 'itemName', label: 'Назва' },
-    { key: 'quantity', label: 'Кількість', type: 'number' },
+    { key: 'quantity', label: 'Кількість', type: 'number', align: 'center' },
   ];
 
   readonly stocks = signal<StockRow[]>([]);
