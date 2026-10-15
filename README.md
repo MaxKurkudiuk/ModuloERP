@@ -108,7 +108,7 @@ Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`
 ### 4. Run the backend
 
 ```bash
-dotnet run --project ERP.API
+dotnet run --project ERP.API --launch-profile https
 ```
 
 - API (http profile): `http://localhost:5001`

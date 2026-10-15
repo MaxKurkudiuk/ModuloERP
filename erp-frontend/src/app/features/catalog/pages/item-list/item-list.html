@@ -57,7 +57,7 @@
     <app-ui-input
       [control]="form.controls.code"
       label="Артикул (SKU)"
-      placeholder="Напр. SKU-100"
+      placeholder="Формат: SKU-000"
     />
     <app-ui-input
       [control]="form.controls.name"
@@ -76,7 +76,11 @@
     }
     <div class="flex justify-end gap-3 pt-2">
       <app-ui-button variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
-      <app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving()">
+      <app-ui-button
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
         Зберегти
       </app-ui-button>
     </div>

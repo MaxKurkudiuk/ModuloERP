@@ -76,6 +76,19 @@ describe('ItemList', () => {
     expect(component.showModal()).toBe(true);
   });
 
+  it('does not save an invalid form', () => {
+    let called = false;
+    catalogStub.createItem = () => {
+      called = true;
+      return of({ ...ITEM, id: 100 });
+    };
+
+    component.save();
+
+    expect(called).toBe(false);
+    expect(component.form.invalid).toBe(true);
+  });
+
   it('formats prices with the hryvnia sign', () => {
     expect(component.money(25999).replace(/ /g, ' ')).toBe('25 999 ₴');
   });
