@@ -161,6 +161,17 @@ describe('WarehouseList', () => {
     expect(component.stocksErrorFor(3)).toBe('Не вдалося завантажити залишки.');
   });
 
+  it('caps the accordion preview at 5 rows, keeping the full list cached', () => {
+    const many: StockRow[] = Array.from({ length: 7 }, (_, k) => ({
+      ...STOCKS[0],
+      id: 100 + k,
+    }));
+    component.stocksCache.set({ 3: many });
+
+    expect(component.previewStocksFor(3)).toHaveLength(5);
+    expect(component.stocksFor(3)).toHaveLength(7);
+  });
+
   it('navigates to stocks from the name button without expanding', () => {
     fixture.detectChanges();
     const nameBtn = fixture.nativeElement.querySelector(

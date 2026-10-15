@@ -8,6 +8,11 @@ import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { CreateWarehouseRequest, StockRow, Warehouse } from '../../models/inventory.models';
 import { InventoryService } from '../../services/inventory';
 
+// Accordion preview cap (Stage 13.3): 5 rows keeps the expansion compact —
+// an ERP warehouse can hold hundreds of SKUs; the full list lives on the page.
+
+const ACCORDION_PREVIEW_LIMIT = 5;
+
 @Component({
   selector: 'app-warehouse-list',
   imports: [ReactiveFormsModule, UiButton, UiInput, UiModal],
@@ -177,6 +182,10 @@ export class WarehouseList implements OnInit {
 
   stocksFor(id: number): StockRow[] {
     return this.stocksCache()[id] ?? [];
+  }
+
+  previewStocksFor(id: number): StockRow[] {
+    return this.stocksFor(id).slice(0, ACCORDION_PREVIEW_LIMIT);
   }
 
   isLoadingStocks(id: number): boolean {
