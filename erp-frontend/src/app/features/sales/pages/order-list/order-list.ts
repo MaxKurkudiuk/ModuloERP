@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -28,6 +29,13 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   [OrderStatus.Paid]: 'bg-green-100 text-green-800',
   [OrderStatus.Shipped]: 'bg-blue-100 text-blue-800',
   [OrderStatus.Cancelled]: 'bg-red-100 text-red-800',
+};
+
+const STATUS_DOT_CLASSES: Record<OrderStatus, string> = {
+  [OrderStatus.Pending]: 'bg-amber-500',
+  [OrderStatus.Paid]: 'bg-green-500',
+  [OrderStatus.Shipped]: 'bg-blue-500',
+  [OrderStatus.Cancelled]: 'bg-red-500',
 };
 
 // customerInfo arrives as a raw JSON string (jsonb column dump).
@@ -63,6 +71,17 @@ export class OrderList implements OnInit {
 
   readonly orders = signal<OrderDetails[]>([]);
   readonly expandedId = signal<number | null>(null);
+  readonly statusMenuFor = signal<number | null>(null);
+  // Optimistic overrides: picked statuses render at once, then the backend
+  // confirms (success syncs the row, failure rolls back to the snapshot).
+  readonly statusOverrides = signal<Record<number, OrderStatus>>({});
+  // Cancelled orders stay visible by default (audit trail); the checkbox hides them.
+  readonly showCancelled = signal(true);
+  readonly visibleOrders = computed(() =>
+    this.showCancelled()
+      ? this.orders()
+      : this.orders().filter((o) => this.displayStatus(o) !== OrderStatus.Cancelled),
+  );
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
@@ -101,6 +120,51 @@ export class OrderList implements OnInit {
 
   statusBadgeClass(status: OrderStatus): string {
     return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+  }
+
+  readonly STATUS_OPTIONS: { value: OrderStatus; label: string; dot: string }[] = [
+    { value: OrderStatus.Pending, label: STATUS_LABELS[OrderStatus.Pending], dot: STATUS_DOT_CLASSES[OrderStatus.Pending] },
+    { value: OrderStatus.Paid, label: STATUS_LABELS[OrderStatus.Paid], dot: STATUS_DOT_CLASSES[OrderStatus.Paid] },
+    { value: OrderStatus.Shipped, label: STATUS_LABELS[OrderStatus.Shipped], dot: STATUS_DOT_CLASSES[OrderStatus.Shipped] },
+    { value: OrderStatus.Cancelled, label: STATUS_LABELS[OrderStatus.Cancelled], dot: STATUS_DOT_CLASSES[OrderStatus.Cancelled] },
+  ];
+
+  toggleStatusMenu(id: number): void {
+    this.statusMenuFor.update((current) => (current === id ? null : id));
+  }
+
+  isStatusMenuOpen(id: number): boolean {
+    return this.statusMenuFor() === id;
+  }
+
+  closeStatusMenu(): void {
+    this.statusMenuFor.set(null);
+  }
+
+  displayStatus(order: OrderDetails): OrderStatus {
+    return this.statusOverrides()[order.id] ?? order.status;
+  }
+
+  selectStatus(order: OrderDetails, status: OrderStatus): void {
+    // Optimistic update: render at once, confirm with the backend.
+    const snapshot = this.statusOverrides();
+    this.statusOverrides.set({ ...snapshot, [order.id]: status });
+    this.closeStatusMenu();
+    this.sales.updateOrderStatus(order.id, status).subscribe({
+      next: (updated) => {
+        // Server is the source of truth — sync the row, drop the override.
+        this.orders.update((list) =>
+          list.map((o) => (o.id === updated.id ? updated : o)),
+        );
+        this.statusOverrides.update((all) => {
+          const rest = { ...all };
+          delete rest[order.id];
+          return rest;
+        });
+      },
+      // Roll back the optimistic update; the global handler already toasted.
+      error: () => this.statusOverrides.set(snapshot),
+    });
   }
 
   customerOf(order: OrderDetails): { name: string; phone: string } {

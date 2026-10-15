@@ -64,16 +64,20 @@ public class SuccessfulSaleTests
         });
 
         // Assert: 201 (the plan says 200 — the API correctly returns Created),
-        // a sales row with the right total, and stock down to 7.
+        // OUR sales row with the right total, and OUR stock down to 7.
+        // (Filtered by own ids — the shared container holds other tests' rows.)
         Assert.Equal(HttpStatusCode.Created, orderResponse.StatusCode);
 
         using var assertScope = _fixture.Factory.Services.CreateScope();
         var services = assertScope.ServiceProvider;
 
-        var created = Assert.Single(await services.GetRequiredService<SalesDbContext>().Orders.ToListAsync());
+        var created = await services.GetRequiredService<SalesDbContext>().Orders
+            .Include(o => o.Items)
+            .SingleAsync(o => o.Items.Any(i => i.ItemId == itemId));
         Assert.Equal(300m, created.TotalAmount);
 
-        var remaining = Assert.Single(await services.GetRequiredService<InventoryDbContext>().Stocks.ToListAsync());
+        var remaining = await services.GetRequiredService<InventoryDbContext>().Stocks
+            .SingleAsync(s => s.WarehouseId == warehouseId && s.ItemId == itemId);
         Assert.Equal(7, remaining.Quantity);
     }
 }

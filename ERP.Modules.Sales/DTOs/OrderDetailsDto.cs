@@ -13,5 +13,8 @@ public class OrderDetailsDto
     /// <summary>Raw JSON exactly as stored in the JSONB column.</summary>
     public string CustomerInfo { get; set; } = "{}";
 
+    // True when a Paid order was cancelled: the customer is owed a money refund.
+    public bool RefundRequired { get; set; }
+
     public List<OrderItemDetailsDto> Items { get; set; } = [];
 }

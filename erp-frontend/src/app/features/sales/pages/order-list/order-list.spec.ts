@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 
 import { OrderDetails, OrderStatus } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
@@ -13,6 +13,7 @@ const SAMPLE_ORDER: OrderDetails = {
   totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
   customerInfo: '{"name":"E2E","phone":"0843422312"}',
+  refundRequired: false,
   items: [
     {
       id: 11,
@@ -33,10 +34,16 @@ function normalizeSpaces(value: string): string {
 describe('OrderList', () => {
   let component: OrderList;
   let fixture: ComponentFixture<OrderList>;
+  let salesStub: {
+    getOrders: () => Observable<OrderDetails[]>;
+    updateOrderStatus: (id: number, status: OrderStatus) => Observable<OrderDetails>;
+  };
 
   beforeEach(async () => {
-    const salesStub = {
+    salesStub = {
       getOrders: () => of([SAMPLE_ORDER]),
+      updateOrderStatus: (id: number, status: OrderStatus) =>
+        of({ ...SAMPLE_ORDER, id, status }),
     };
     const routerStub = {
       navigate: () => Promise.resolve(true),
@@ -69,6 +76,61 @@ describe('OrderList', () => {
     expect(component.isExpanded(7)).toBe(true);
     component.toggleDetails(7);
     expect(component.isExpanded(7)).toBe(false);
+  });
+
+  it('opens one status menu at a time', () => {
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+    component.toggleStatusMenu(7);
+    expect(component.isStatusMenuOpen(7)).toBe(true);
+    component.toggleStatusMenu(7);
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+  });
+
+  it('selects a status, closes the menu, and confirms with the server', () => {
+    component.toggleStatusMenu(7);
+    component.selectStatus({ ...SAMPLE_ORDER }, OrderStatus.Paid);
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+    const row = component.orders()[0];
+    expect(row.status).toBe(OrderStatus.Paid);
+    expect(component.displayStatus(row)).toBe(OrderStatus.Paid);
+    expect(component.statusOverrides()).toEqual({});
+  });
+
+  it('syncs the row from the server response and drops the override', () => {
+    component.selectStatus({ ...SAMPLE_ORDER }, OrderStatus.Shipped);
+    const row = component.orders()[0];
+    expect(row.status).toBe(OrderStatus.Shipped);
+    expect(component.displayStatus(row)).toBe(OrderStatus.Shipped);
+    expect(component.statusOverrides()).toEqual({});
+  });
+
+  it('rolls back the optimistic update when the backend fails', () => {
+    salesStub.updateOrderStatus = () => throwError(() => new Error('offline'));
+    const order = { ...SAMPLE_ORDER };
+    component.selectStatus(order, OrderStatus.Paid);
+    expect(component.displayStatus(order)).toBe(OrderStatus.Pending);
+    expect(component.orders()[0].status).toBe(OrderStatus.Pending);
+  });
+
+  it('renders fixed-width action buttons so columns do not shift', () => {
+    fixture.detectChanges();
+    const statusBtn = fixture.nativeElement.querySelector(
+      'button[aria-haspopup="menu"]',
+    ) as HTMLElement;
+    expect(statusBtn.className).toContain('w-36');
+  });
+
+  it('hides cancelled orders only when the filter is off', () => {
+    // SAMPLE_ORDER is Pending → visible either way.
+    expect(component.visibleOrders().length).toBe(1);
+    component.orders.update((list) =>
+      list.map((o) => ({ ...o, status: OrderStatus.Cancelled })),
+    );
+    expect(component.visibleOrders().length).toBe(1);
+    component.showCancelled.set(false);
+    expect(component.visibleOrders()).toEqual([]);
+    component.showCancelled.set(true);
+    expect(component.visibleOrders().length).toBe(1);
   });
 
   it('parses customer name and phone from customerInfo', () => {
