@@ -34,9 +34,52 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
 
     public async Task<WarehouseDto> CreateWarehouseAsync(Warehouse warehouse)
     {
+        await EnsureNameUniqueAsync(warehouse.Name.Trim(), null);
         _inventoryDb.Warehouses.Add(warehouse);
         await _inventoryDb.SaveChangesAsync();
         return ToDto(warehouse);
+    }
+
+    public async Task<WarehouseDto> UpdateWarehouseAsync(int id, UpdateWarehouseDto dto)
+    {
+        var warehouse = await _inventoryDb.Warehouses
+            .FirstOrDefaultAsync(w => w.Id == id)
+            ?? throw new KeyNotFoundException($"Склад з Id={id} не знайдено.");
+
+        var name = dto.Name.Trim();
+        await EnsureNameUniqueAsync(name, id);
+
+        warehouse.Name = name;
+        warehouse.Location = dto.Location.Trim();
+        await _inventoryDb.SaveChangesAsync();
+        return ToDto(warehouse);
+    }
+
+    public async Task DeleteWarehouseAsync(int id)
+    {
+        var warehouse = await _inventoryDb.Warehouses
+            .FirstOrDefaultAsync(w => w.Id == id)
+            ?? throw new KeyNotFoundException($"Склад з Id={id} не знайдено.");
+
+        var hasStock = await _inventoryDb.Stocks
+            .AnyAsync(s => s.WarehouseId == id && s.Quantity > 0);
+        if (hasStock)
+        {
+            throw new InvalidOperationException("Неможливо видалити склад, на якому є товари.");
+        }
+
+        _inventoryDb.Warehouses.Remove(warehouse);
+        await _inventoryDb.SaveChangesAsync();
+    }
+
+    private async Task EnsureNameUniqueAsync(string name, int? excludeId)
+    {
+        var exists = await _inventoryDb.Warehouses
+            .AnyAsync(w => w.Id != excludeId && w.Name.ToLower() == name.ToLower());
+        if (exists)
+        {
+            throw new InvalidOperationException($"Склад з назвою '{name}' вже існує.");
+        }
     }
 
     public async Task<IReadOnlyList<StockDto>> GetStocksByWarehouseAsync(int warehouseId)
