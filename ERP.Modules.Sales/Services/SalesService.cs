@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Events;
+using ERP.Core.Exceptions;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Entities;
@@ -43,6 +44,7 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                 UserId = userId,
                 CustomerInfo = JsonSerializer.Serialize(dto.CustomerInfo),
                 Status = OrderStatus.Pending,
+                WarehouseId = dto.WarehouseId,
             };
 
             foreach (var line in lines)
@@ -107,15 +109,81 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
         return (await ToDetailsAsync([order])).Single();
     }
 
+    // Allowed transitions (terminal: Shipped, Cancelled).
+    // Cancelling requires stock compensation, so it runs in a transaction
+    // symmetric to CreateOrderAsync: if the return fails, the status rolls back too.
+    private static readonly IReadOnlyDictionary<OrderStatus, OrderStatus[]> AllowedTransitions =
+        new Dictionary<OrderStatus, OrderStatus[]>
+        {
+            [OrderStatus.Pending] = [OrderStatus.Paid, OrderStatus.Cancelled],
+            [OrderStatus.Paid] = [OrderStatus.Shipped, OrderStatus.Cancelled],
+            [OrderStatus.Shipped] = [],
+            [OrderStatus.Cancelled] = [],
+        };
+
     public async Task<OrderDetailsDto> UpdateOrderStatusAsync(int id, OrderStatus status)
     {
-        var order = await _salesDb.Orders.FirstOrDefaultAsync(o => o.Id == id)
+        var order = await _salesDb.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
             ?? throw new KeyNotFoundException($"Замовлення з Id={id} не знайдено.");
 
-        order.Status = status;
-        await _salesDb.SaveChangesAsync();
+        // Same status is a no-op (idempotent retries).
+        if (order.Status == status)
+        {
+            return await GetOrderAsync(id);
+        }
 
-        return await GetOrderAsync(id);
+        if (!AllowedTransitions.TryGetValue(order.Status, out var allowed)
+            || !allowed.Contains(status))
+        {
+            throw new InvalidOrderStatusTransitionException(
+                order.Status.ToString(), status.ToString());
+        }
+
+        await using var transaction = await _salesDb.Database.BeginTransactionAsync();
+        try
+        {
+            var wasPaid = order.Status == OrderStatus.Paid;
+            order.Status = status;
+
+            if (status == OrderStatus.Cancelled)
+            {
+                if (order.WarehouseId is null)
+                {
+                    throw new InvalidOperationException(
+                        $"Неможливо скасувати замовлення {id}: невідомий склад " +
+                        "відвантаження, повернення залишків неможливе.");
+                }
+                order.RefundRequired = wasPaid;
+            }
+
+            await _salesDb.SaveChangesAsync();
+
+            if (status == OrderStatus.Cancelled)
+            {
+                await _mediator.Publish(new OrderCancelledEvent
+                {
+                    OrderId = order.Id,
+                    WarehouseId = order.WarehouseId!.Value,
+                    WasPaid = wasPaid,
+                    TotalAmount = order.TotalAmount,
+                    Items = order.Items.Select(i => new OrderStockItem
+                    {
+                        ItemId = i.ItemId,
+                        Quantity = i.Quantity,
+                    }).ToList(),
+                });
+            }
+
+            await transaction.CommitAsync();
+            return await GetOrderAsync(id);
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
     }
 
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
@@ -134,6 +202,7 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             TotalAmount = o.TotalAmount,
             CreatedAt = o.CreatedAt,
             CustomerInfo = o.CustomerInfo,
+            RefundRequired = o.RefundRequired,
             Items = o.Items.Select(line =>
             {
                 items.TryGetValue(line.ItemId, out var item);
