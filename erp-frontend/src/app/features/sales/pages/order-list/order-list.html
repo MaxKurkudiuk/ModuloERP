@@ -67,9 +67,11 @@
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
                 {{ money(order.totalAmount) }}
               </td>
-              <td class="relative px-6 py-4 whitespace-nowrap text-sm">
+              <td class="px-6 py-4 whitespace-nowrap text-sm">
                 <button
                   type="button"
+                  cdkOverlayOrigin
+                  #statusTrigger="cdkOverlayOrigin"
                   (click)="$event.stopPropagation(); toggleStatusMenu(order.id)"
                   [attr.aria-expanded]="isStatusMenuOpen(order.id)"
                   aria-haspopup="menu"
@@ -81,15 +83,20 @@
                   {{ statusLabel(displayStatus(order)) }}
                   <span aria-hidden="true">{{ isStatusMenuOpen(order.id) ? '▲' : '▼' }}</span>
                 </button>
-                @if (isStatusMenuOpen(order.id)) {
-                  <div
-                    class="fixed inset-0 z-10"
-                    (click)="$event.stopPropagation(); closeStatusMenu()"
-                  ></div>
+                <ng-template
+                  cdkConnectedOverlay
+                  [cdkConnectedOverlayOrigin]="statusTrigger"
+                  [cdkConnectedOverlayOpen]="isStatusMenuOpen(order.id)"
+                  [cdkConnectedOverlayPositions]="MENU_POSITIONS"
+                  [cdkConnectedOverlayHasBackdrop]="true"
+                  [cdkConnectedOverlayBackdropClass]="'cdk-overlay-transparent-backdrop'"
+                  (backdropClick)="closeStatusMenu()"
+                  (detach)="closeStatusMenu()"
+                >
                   <div
                     role="menu"
                     (click)="$event.stopPropagation()"
-                    class="absolute left-0 top-full z-20 mt-1 w-44 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+                    class="w-44 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
                   >
                     @for (option of STATUS_OPTIONS; track option.value) {
                       <button
@@ -106,7 +113,7 @@
                       </button>
                     }
                   </div>
-                }
+                </ng-template>
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm">
                 <button
