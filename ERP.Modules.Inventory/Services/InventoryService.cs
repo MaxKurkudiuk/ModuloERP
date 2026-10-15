@@ -168,6 +168,75 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         };
     }
 
+    // Atomic warehouse-to-warehouse move: both legs commit together, so a
+    // failure can never lose units between two separate adjust calls.
+    public async Task<StockDto> TransferStockAsync(TransferStockDto dto)
+    {
+        var fromWarehouse = await _inventoryDb.Warehouses
+            .FirstOrDefaultAsync(w => w.Id == dto.FromWarehouseId)
+            ?? throw new KeyNotFoundException($"Склад з Id={dto.FromWarehouseId} не знайдено.");
+        var toExists = await _inventoryDb.Warehouses
+            .AnyAsync(w => w.Id == dto.ToWarehouseId);
+        if (!toExists)
+        {
+            throw new KeyNotFoundException($"Склад з Id={dto.ToWarehouseId} не знайдено.");
+        }
+
+        await using var transaction = await _inventoryDb.Database.BeginTransactionAsync();
+        try
+        {
+            var source = await _inventoryDb.Stocks
+                .FirstOrDefaultAsync(s => s.WarehouseId == dto.FromWarehouseId && s.ItemId == dto.ItemId);
+            if (source is null || source.Quantity < dto.Quantity)
+            {
+                throw new InvalidOperationException("Недостатньо товару на складі для переміщення.");
+            }
+            source.Quantity -= dto.Quantity;
+            source.UpdatedAt = DateTime.UtcNow;
+
+            var target = await _inventoryDb.Stocks
+                .FirstOrDefaultAsync(s => s.WarehouseId == dto.ToWarehouseId && s.ItemId == dto.ItemId);
+            if (target is null)
+            {
+                target = new Stock
+                {
+                    WarehouseId = dto.ToWarehouseId,
+                    ItemId = dto.ItemId,
+                    Quantity = dto.Quantity,
+                    UpdatedAt = DateTime.UtcNow,
+                };
+                _inventoryDb.Stocks.Add(target);
+            }
+            else
+            {
+                target.Quantity += dto.Quantity;
+                target.UpdatedAt = DateTime.UtcNow;
+            }
+
+            await _inventoryDb.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            var item = await _coreDb.Items
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == dto.ItemId);
+
+            return new StockDto
+            {
+                Id = source.Id,
+                WarehouseName = fromWarehouse.Name,
+                ItemId = source.ItemId,
+                ItemName = item?.Name ?? "—",
+                ItemCode = item?.Code ?? "—",
+                Quantity = source.Quantity,
+            };
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     private static WarehouseDto ToDto(Warehouse warehouse) => new()
     {
         Id = warehouse.Id,
