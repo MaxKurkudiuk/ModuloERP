@@ -1,4 +1,4 @@
-<div class="space-y-6">
+<div class="space-y-6" (keydown.escape)="closeStatusMenu()">
   <div class="flex items-center justify-between">
     <h2 class="text-2xl font-bold text-slate-800">Історія продажів</h2>
     <app-ui-button (click)="addOrder()">+ Нове замовлення</app-ui-button>
@@ -57,22 +57,53 @@
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
                 {{ money(order.totalAmount) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                <span
+              <td class="relative px-6 py-4 whitespace-nowrap text-sm">
+                <button
+                  type="button"
+                  (click)="$event.stopPropagation(); toggleStatusMenu(order.id)"
+                  [attr.aria-expanded]="isStatusMenuOpen(order.id)"
+                  aria-haspopup="menu"
                   [class]="
-                    'inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                    statusBadgeClass(order.status)
+                    'inline-flex w-36 cursor-pointer items-center justify-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium hover:ring-2 hover:ring-slate-300 ' +
+                    statusBadgeClass(displayStatus(order))
                   "
                 >
-                  {{ statusLabel(order.status) }}
-                </span>
+                  {{ statusLabel(displayStatus(order)) }}
+                  <span aria-hidden="true">{{ isStatusMenuOpen(order.id) ? '▲' : '▼' }}</span>
+                </button>
+                @if (isStatusMenuOpen(order.id)) {
+                  <div
+                    class="fixed inset-0 z-10"
+                    (click)="$event.stopPropagation(); closeStatusMenu()"
+                  ></div>
+                  <div
+                    role="menu"
+                    (click)="$event.stopPropagation()"
+                    class="absolute left-0 top-full z-20 mt-1 w-44 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+                  >
+                    @for (option of STATUS_OPTIONS; track option.value) {
+                      <button
+                        type="button"
+                        role="menuitem"
+                        (click)="selectStatus(order, option.value)"
+                        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+                      >
+                        <span [class]="'inline-block h-2.5 w-2.5 rounded-full ' + option.dot"></span>
+                        {{ option.label }}
+                        @if (displayStatus(order) === option.value) {
+                          <span class="ml-auto text-blue-600">✓</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                }
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm">
                 <button
                   type="button"
                   (click)="$event.stopPropagation(); toggleDetails(order.id)"
                   [attr.aria-expanded]="isExpanded(order.id)"
-                  class="font-medium text-blue-600 hover:text-blue-800"
+                  class="inline-block w-28 text-left font-medium text-blue-600 hover:text-blue-800"
                 >
                   {{ isExpanded(order.id) ? '▲ Згорнути' : '▼ Деталі' }}
                 </button>

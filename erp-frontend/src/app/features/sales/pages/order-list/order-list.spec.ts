@@ -71,6 +71,31 @@ describe('OrderList', () => {
     expect(component.isExpanded(7)).toBe(false);
   });
 
+  it('opens one status menu at a time', () => {
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+    component.toggleStatusMenu(7);
+    expect(component.isStatusMenuOpen(7)).toBe(true);
+    component.toggleStatusMenu(7);
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+  });
+
+  it('selects a status locally and closes the menu', () => {
+    const order = { ...SAMPLE_ORDER };
+    expect(component.displayStatus(order)).toBe(OrderStatus.Pending);
+    component.toggleStatusMenu(7);
+    component.selectStatus(order, OrderStatus.Paid);
+    expect(component.displayStatus(order)).toBe(OrderStatus.Paid);
+    expect(component.isStatusMenuOpen(7)).toBe(false);
+  });
+
+  it('renders fixed-width action buttons so columns do not shift', () => {
+    fixture.detectChanges();
+    const statusBtn = fixture.nativeElement.querySelector(
+      'button[aria-haspopup="menu"]',
+    ) as HTMLElement;
+    expect(statusBtn.className).toContain('w-36');
+  });
+
   it('parses customer name and phone from customerInfo', () => {
     expect(component.customerOf(SAMPLE_ORDER)).toEqual({
       name: 'E2E',

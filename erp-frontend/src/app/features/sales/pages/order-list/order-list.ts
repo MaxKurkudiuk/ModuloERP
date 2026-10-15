@@ -30,6 +30,13 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'bg-red-100 text-red-800',
 };
 
+const STATUS_DOT_CLASSES: Record<OrderStatus, string> = {
+  [OrderStatus.Pending]: 'bg-amber-500',
+  [OrderStatus.Paid]: 'bg-green-500',
+  [OrderStatus.Shipped]: 'bg-blue-500',
+  [OrderStatus.Cancelled]: 'bg-red-500',
+};
+
 // customerInfo arrives as a raw JSON string (jsonb column dump).
 // Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
 function parseCustomer(customerInfo: string): { name: string; phone: string } {
@@ -63,6 +70,10 @@ export class OrderList implements OnInit {
 
   readonly orders = signal<OrderDetails[]>([]);
   readonly expandedId = signal<number | null>(null);
+  readonly statusMenuFor = signal<number | null>(null);
+  // UI-step local overrides: picked statuses render immediately without
+  // a backend call (the status-update endpoint lands in step 2).
+  readonly statusOverrides = signal<Record<number, OrderStatus>>({});
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
@@ -101,6 +112,34 @@ export class OrderList implements OnInit {
 
   statusBadgeClass(status: OrderStatus): string {
     return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+  }
+
+  readonly STATUS_OPTIONS: { value: OrderStatus; label: string; dot: string }[] = [
+    { value: OrderStatus.Pending, label: STATUS_LABELS[OrderStatus.Pending], dot: STATUS_DOT_CLASSES[OrderStatus.Pending] },
+    { value: OrderStatus.Paid, label: STATUS_LABELS[OrderStatus.Paid], dot: STATUS_DOT_CLASSES[OrderStatus.Paid] },
+    { value: OrderStatus.Shipped, label: STATUS_LABELS[OrderStatus.Shipped], dot: STATUS_DOT_CLASSES[OrderStatus.Shipped] },
+    { value: OrderStatus.Cancelled, label: STATUS_LABELS[OrderStatus.Cancelled], dot: STATUS_DOT_CLASSES[OrderStatus.Cancelled] },
+  ];
+
+  toggleStatusMenu(id: number): void {
+    this.statusMenuFor.update((current) => (current === id ? null : id));
+  }
+
+  isStatusMenuOpen(id: number): boolean {
+    return this.statusMenuFor() === id;
+  }
+
+  closeStatusMenu(): void {
+    this.statusMenuFor.set(null);
+  }
+
+  displayStatus(order: OrderDetails): OrderStatus {
+    return this.statusOverrides()[order.id] ?? order.status;
+  }
+
+  selectStatus(order: OrderDetails, status: OrderStatus): void {
+    this.statusOverrides.update((all) => ({ ...all, [order.id]: status }));
+    this.closeStatusMenu();
   }
 
   customerOf(order: OrderDetails): { name: string; phone: string } {
