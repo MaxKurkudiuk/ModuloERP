@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Core.Data;
+using ERP.Core.Entities;
+using ERP.Modules.Inventory.Data;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -79,6 +82,163 @@ public class OrderStatusTests(TestFixture fixture)
         var patch = await client.PatchAsJsonAsync("/api/orders/1/status", new { status = 1 });
 
         Assert.Equal(HttpStatusCode.Forbidden, patch.StatusCode);
+    }
+
+    [Fact]
+    public async Task CancelPendingOrder_ReturnsStockWithoutRefundFlag()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // 10 on stock, order 3 → 7 left.
+        var (orderId, warehouseId, itemId) = await CreateStockedOrderAsync(client, 10, 3);
+        Assert.Equal(7, await StockOfAsync(warehouseId, itemId));
+
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 }); // Cancelled
+
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        var body = await patch.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(3, body.GetProperty("status").GetInt32());
+        Assert.False(body.GetProperty("refundRequired").GetBoolean());
+        Assert.Equal(10, await StockOfAsync(warehouseId, itemId));
+    }
+
+    [Fact]
+    public async Task CancelPaidOrder_SetsRefundFlagAndReturnsStock()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var (orderId, warehouseId, itemId) = await CreateStockedOrderAsync(client, 10, 3);
+
+        var paid = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 1 }); // Paid
+        paid.EnsureSuccessStatusCode();
+
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 }); // Cancelled
+
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        var body = await patch.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("refundRequired").GetBoolean());
+        Assert.Equal(10, await StockOfAsync(warehouseId, itemId));
+    }
+
+    [Fact]
+    public async Task CancelTwice_RestoresStockOnce()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var (orderId, warehouseId, itemId) = await CreateStockedOrderAsync(client, 10, 3);
+
+        var first = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 });
+        var second = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 });
+
+        // Idempotent no-op: both 200, stock back exactly once.
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(10, await StockOfAsync(warehouseId, itemId));
+    }
+
+    [Fact]
+    public async Task CancelShippedOrder_Returns409AndKeepsStock()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var (orderId, warehouseId, itemId) = await CreateStockedOrderAsync(client, 10, 3);
+
+        var paid = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 1 }); // Paid
+        paid.EnsureSuccessStatusCode();
+
+        var shipped = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 2 }); // Shipped
+        shipped.EnsureSuccessStatusCode();
+
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 }); // Cancelled
+
+        Assert.Equal(HttpStatusCode.Conflict, patch.StatusCode);
+        Assert.Equal(7, await StockOfAsync(warehouseId, itemId));
+    }
+
+    [Fact]
+    public async Task ReopenCancelledOrder_Returns409()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var (orderId, _, _) = await CreateStockedOrderAsync(client, 10, 3);
+
+        var cancelled = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 3 });
+        cancelled.EnsureSuccessStatusCode();
+
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 1 }); // Paid
+
+        Assert.Equal(HttpStatusCode.Conflict, patch.StatusCode);
+    }
+
+    private async Task<(int orderId, int warehouseId, int itemId)> CreateStockedOrderAsync(
+        HttpClient client, int stockQty, int orderQty)
+    {
+        var code = $"TEST-CANCEL-{Guid.NewGuid():N}";
+        int itemId;
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var item = new CoreItem
+            {
+                Code = code,
+                Name = "Cancel test item",
+                Type = "Product",
+                BasePrice = 100m,
+            };
+            core.Items.Add(item);
+            await core.SaveChangesAsync();
+            itemId = item.Id;
+        }
+
+        var warehouseResponse = await client.PostAsJsonAsync(
+            "/api/warehouses", new { name = "Cancel WH", location = "Test" });
+        warehouseResponse.EnsureSuccessStatusCode();
+        var warehouseId = (await warehouseResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetInt32();
+
+        var stockResponse = await client.PostAsJsonAsync(
+            "/api/stocks/adjust", new { warehouseId, itemId, quantity = stockQty });
+        stockResponse.EnsureSuccessStatusCode();
+
+        var orderResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerInfo = new Dictionary<string, string> { ["phone"] = "+380000000003" },
+            items = new[] { new { itemId, quantity = orderQty } },
+        });
+        orderResponse.EnsureSuccessStatusCode();
+        var orderId = (await orderResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetInt32();
+
+        return (orderId, warehouseId, itemId);
+    }
+
+    private async Task<int> StockOfAsync(int warehouseId, int itemId)
+    {
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var stock = await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Stocks
+            .SingleAsync(s => s.WarehouseId == warehouseId && s.ItemId == itemId);
+        return stock.Quantity;
     }
 
     private async Task<string> LoginAsWorkerAsync()
