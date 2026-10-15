@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -71,9 +72,16 @@ export class OrderList implements OnInit {
   readonly orders = signal<OrderDetails[]>([]);
   readonly expandedId = signal<number | null>(null);
   readonly statusMenuFor = signal<number | null>(null);
-  // UI-step local overrides: picked statuses render immediately without
-  // a backend call (the status-update endpoint lands in step 2).
+  // Optimistic overrides: picked statuses render at once, then the backend
+  // confirms (success syncs the row, failure rolls back to the snapshot).
   readonly statusOverrides = signal<Record<number, OrderStatus>>({});
+  // Cancelled orders stay visible by default (audit trail); the checkbox hides them.
+  readonly showCancelled = signal(true);
+  readonly visibleOrders = computed(() =>
+    this.showCancelled()
+      ? this.orders()
+      : this.orders().filter((o) => this.displayStatus(o) !== OrderStatus.Cancelled),
+  );
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);

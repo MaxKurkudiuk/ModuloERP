@@ -31,6 +31,7 @@ export interface OrderDetails {
   createdAt: string;
   customerInfo: string;
   items: OrderItemRow[];
+  refundRequired: boolean;
 }
 
 // Mirrors CreateOrderDto.

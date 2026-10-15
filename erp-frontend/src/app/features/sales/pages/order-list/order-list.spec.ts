@@ -13,6 +13,7 @@ const SAMPLE_ORDER: OrderDetails = {
   totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
   customerInfo: '{"name":"E2E","phone":"0843422312"}',
+  refundRequired: false,
   items: [
     {
       id: 11,
@@ -117,6 +118,19 @@ describe('OrderList', () => {
       'button[aria-haspopup="menu"]',
     ) as HTMLElement;
     expect(statusBtn.className).toContain('w-36');
+  });
+
+  it('hides cancelled orders only when the filter is off', () => {
+    // SAMPLE_ORDER is Pending → visible either way.
+    expect(component.visibleOrders().length).toBe(1);
+    component.orders.update((list) =>
+      list.map((o) => ({ ...o, status: OrderStatus.Cancelled })),
+    );
+    expect(component.visibleOrders().length).toBe(1);
+    component.showCancelled.set(false);
+    expect(component.visibleOrders()).toEqual([]);
+    component.showCancelled.set(true);
+    expect(component.visibleOrders().length).toBe(1);
   });
 
   it('parses customer name and phone from customerInfo', () => {
