@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { formatMoney, formatPhone } from '../../../../shared/utils/format';
@@ -38,6 +39,14 @@ const STATUS_DOT_CLASSES: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'bg-red-500',
 };
 
+// Overlay positions for the status menu, in preference order: below the
+// badge, falling back above it. CDK renders the panel outside the table's
+// scroll container, so it is never clipped on small tables or last rows.
+const MENU_POSITIONS: ConnectedPosition[] = [
+  { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 4 },
+  { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -4 },
+];
+
 // customerInfo arrives as a raw JSON string (jsonb column dump).
 // Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
 function parseCustomer(customerInfo: string): { name: string; phone: string } {
@@ -60,7 +69,7 @@ function parseCustomer(customerInfo: string): { name: string; phone: string } {
 
 @Component({
   selector: 'app-order-list',
-  imports: [UiButton],
+  imports: [UiButton, OverlayModule],
   templateUrl: './order-list.html',
   styleUrl: './order-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -136,6 +145,8 @@ export class OrderList implements OnInit {
   isStatusMenuOpen(id: number): boolean {
     return this.statusMenuFor() === id;
   }
+
+  readonly MENU_POSITIONS = MENU_POSITIONS;
 
   closeStatusMenu(): void {
     this.statusMenuFor.set(null);

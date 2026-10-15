@@ -120,8 +120,7 @@ describe('OrderList', () => {
     expect(statusBtn.className).toContain('w-36');
   });
 
-  it('hides cancelled orders only when the filter is off', () => {
-    // SAMPLE_ORDER is Pending → visible either way.
+  it('hides cancelled orders only when the filter is off', () => {    // SAMPLE_ORDER is Pending → visible either way.
     expect(component.visibleOrders().length).toBe(1);
     component.orders.update((list) =>
       list.map((o) => ({ ...o, status: OrderStatus.Cancelled })),
@@ -131,6 +130,17 @@ describe('OrderList', () => {
     expect(component.visibleOrders()).toEqual([]);
     component.showCancelled.set(true);
     expect(component.visibleOrders().length).toBe(1);
+  });
+
+  it('prefers the status menu below the badge with an upward fallback', () => {
+    expect(component.MENU_POSITIONS[0]).toMatchObject({
+      originY: 'bottom',
+      overlayY: 'top',
+    });
+    expect(component.MENU_POSITIONS[1]).toMatchObject({
+      originY: 'top',
+      overlayY: 'bottom',
+    });
   });
 
   it('parses customer name and phone from customerInfo', () => {
