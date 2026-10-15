@@ -19,4 +19,10 @@ describe('UiTable', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('aligns cells explicitly, defaulting numbers right and text left', () => {
+    expect(component.cellAlign({ key: 'q', label: 'Q', align: 'center' })).toBe('text-center');
+    expect(component.cellAlign({ key: 'n', label: 'N', type: 'number' })).toBe('text-right');
+    expect(component.cellAlign({ key: 't', label: 'T' })).toBe('text-left');
+  });
 });

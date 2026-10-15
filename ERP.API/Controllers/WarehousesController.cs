@@ -12,10 +12,12 @@ namespace ERP.API.Controllers;
 [Authorize(Roles = "Admin,Manager")]
 public class WarehousesController(
     IInventoryService inventory,
-    IValidator<Warehouse> warehouseValidator) : ControllerBase
+    IValidator<Warehouse> warehouseValidator,
+    IValidator<UpdateWarehouseDto> updateValidator) : ControllerBase
 {
     private readonly IInventoryService _inventory = inventory;
     private readonly IValidator<Warehouse> _warehouseValidator = warehouseValidator;
+    private readonly IValidator<UpdateWarehouseDto> _updateValidator = updateValidator;
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<WarehouseDto>>> GetWarehouses()
@@ -46,5 +48,28 @@ public class WarehousesController(
 
         var created = await _inventory.CreateWarehouseAsync(warehouse);
         return CreatedAtAction(nameof(GetWarehouse), new { id = created.Id }, created);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<WarehouseDto>> UpdateWarehouse(int id, UpdateWarehouseDto request)
+    {
+        var validation = await _updateValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(await _inventory.UpdateWarehouseAsync(id, request));
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<ActionResult> DeleteWarehouse(int id)
+    {
+        await _inventory.DeleteWarehouseAsync(id);
+        return NoContent();
     }
 }

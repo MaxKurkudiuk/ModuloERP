@@ -4,6 +4,7 @@ export interface TableColumn {
   key: string;
   label: string;
   type?: string;
+  align?: 'left' | 'center' | 'right';
 }
 
 @Component({
@@ -19,6 +20,16 @@ export class UiTable {
 
   get columnCount(): number {
     return this.columns.length + (this.showActions ? 1 : 0);
+  }
+
+  // Explicit align wins; numbers default right, everything else left.
+  // Full class literals — Tailwind cannot see interpolated names.
+  cellAlign(col: TableColumn): string {
+    const align = col.align ?? (col.type === 'number' ? 'right' : 'left');
+    if (align === 'center') {
+      return 'text-center';
+    }
+    return align === 'right' ? 'text-right' : 'text-left';
   }
 
   formatCell(value: unknown, type?: string): string {

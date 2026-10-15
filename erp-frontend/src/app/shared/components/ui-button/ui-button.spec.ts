@@ -24,4 +24,9 @@ describe('UiButton', () => {
     component.variant = 'secondary';
     expect(component.buttonClasses).toContain('border');
   });
+
+  it('renders the success variant green', () => {
+    component.variant = 'success';
+    expect(component.buttonClasses).toContain('bg-green-600');
+  });
 });

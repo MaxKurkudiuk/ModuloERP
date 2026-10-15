@@ -43,7 +43,7 @@ public class InsufficientStockTests(TestFixture fixture)
         }
 
         var warehouseResponse = await client.PostAsJsonAsync(
-            "/api/warehouses", new { name = "Rollback WH", location = "Test" });
+            "/api/warehouses", new { name = $"Rollback WH {Guid.NewGuid():N}", location = "Test" });
         warehouseResponse.EnsureSuccessStatusCode();
         var warehouseId = (await warehouseResponse.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("id").GetInt32();

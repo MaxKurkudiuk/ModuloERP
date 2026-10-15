@@ -32,3 +32,11 @@ export interface AdjustStockRequest {
   itemId: number;
   quantity: number;
 }
+
+// Mirrors TransferStockDto (atomic warehouse-to-warehouse move).
+export interface TransferStockRequest {
+  fromWarehouseId: number;
+  toWarehouseId: number;
+  itemId: number;
+  quantity: number;
+}

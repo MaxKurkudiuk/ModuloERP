@@ -8,6 +8,9 @@ public interface IInventoryService
     Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync();
     Task<WarehouseDto> GetWarehouseAsync(int id);
     Task<WarehouseDto> CreateWarehouseAsync(Warehouse warehouse);
+    Task<WarehouseDto> UpdateWarehouseAsync(int id, UpdateWarehouseDto dto);
+    Task DeleteWarehouseAsync(int id);
     Task<IReadOnlyList<StockDto>> GetStocksByWarehouseAsync(int warehouseId);
     Task<StockDto> AdjustStockAsync(AdjustStockDto dto);
+    Task<StockDto> TransferStockAsync(TransferStockDto dto);
 }

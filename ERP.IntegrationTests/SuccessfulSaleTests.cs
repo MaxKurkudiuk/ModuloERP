@@ -46,7 +46,7 @@ public class SuccessfulSaleTests
         }
 
         var warehouseResponse = await client.PostAsJsonAsync(
-            "/api/warehouses", new { name = "Test WH", location = "Test" });
+            "/api/warehouses", new { name = $"Test WH {Guid.NewGuid():N}", location = "Test" });
         warehouseResponse.EnsureSuccessStatusCode();
         var warehouseId = (await warehouseResponse.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("id").GetInt32();
