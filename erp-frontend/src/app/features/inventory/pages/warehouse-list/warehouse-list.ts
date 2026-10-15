@@ -5,7 +5,7 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
-import { CreateWarehouseRequest, Warehouse } from '../../models/inventory.models';
+import { CreateWarehouseRequest, StockRow, Warehouse } from '../../models/inventory.models';
 import { InventoryService } from '../../services/inventory';
 
 @Component({
@@ -33,6 +33,13 @@ export class WarehouseList implements OnInit {
   readonly deleteTarget = signal<Warehouse | null>(null);
   readonly loadError = signal<string | null>(null);
   readonly saveError = signal<string | null>(null);
+
+  // Accordion stocks (Stage 13.3): one expanded row at a time, lazy load
+  // with per-warehouse cache — reopening never refetches.
+  readonly expandedId = signal<number | null>(null);
+  readonly stocksCache = signal<Record<number, StockRow[]>>({});
+  readonly stocksLoadingId = signal<number | null>(null);
+  readonly stocksLoadError = signal<Record<number, string>>({});
 
   // Mirrors the backend validators: Name required, 3–100 chars. Location unconstrained.
   readonly form = new FormGroup({
@@ -134,6 +141,50 @@ export class WarehouseList implements OnInit {
 
   openStocks(warehouse: Warehouse): void {
     this.router.navigate(['/inventory', warehouse.id, 'stocks']);
+  }
+
+  isExpanded(id: number): boolean {
+    return this.expandedId() === id;
+  }
+
+  toggleStocks(warehouse: Warehouse): void {
+    if (this.isExpanded(warehouse.id)) {
+      this.expandedId.set(null);
+      return;
+    }
+    this.expandedId.set(warehouse.id);
+    if (
+      warehouse.id in this.stocksCache() ||
+      this.stocksLoadingId() === warehouse.id
+    ) {
+      return;
+    }
+    this.stocksLoadingId.set(warehouse.id);
+    this.inventory.getStocks(warehouse.id).subscribe({
+      next: (stocks) => {
+        this.stocksCache.update((cache) => ({ ...cache, [warehouse.id]: stocks }));
+        this.stocksLoadingId.set(null);
+      },
+      error: () => {
+        this.stocksLoadingId.set(null);
+        this.stocksLoadError.update((errors) => ({
+          ...errors,
+          [warehouse.id]: 'Не вдалося завантажити залишки.',
+        }));
+      },
+    });
+  }
+
+  stocksFor(id: number): StockRow[] {
+    return this.stocksCache()[id] ?? [];
+  }
+
+  isLoadingStocks(id: number): boolean {
+    return this.stocksLoadingId() === id;
+  }
+
+  stocksErrorFor(id: number): string | null {
+    return this.stocksLoadError()[id] ?? null;
   }
 }
 

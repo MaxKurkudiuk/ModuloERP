@@ -3,11 +3,14 @@ import { Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
 import { ToastService } from '../../../../core/services/toast.service';
-import { Warehouse } from '../../models/inventory.models';
+import { StockRow, Warehouse } from '../../models/inventory.models';
 import { InventoryService } from '../../services/inventory';
 import { WarehouseList } from './warehouse-list';
 
 const WAREHOUSE: Warehouse = { id: 3, name: 'Main', location: 'Kyiv' };
+const STOCKS: StockRow[] = [
+  { id: 11, warehouseName: 'Main', itemId: 4, itemCode: 'SKU-001', itemName: 'Test', quantity: 5 },
+];
 
 describe('WarehouseList', () => {
   let component: WarehouseList;
@@ -19,6 +22,7 @@ describe('WarehouseList', () => {
     createWarehouse: () => Observable<Warehouse>;
     updateWarehouse: (id: number, w: unknown) => Observable<Warehouse>;
     deleteWarehouse: (id: number) => Observable<void>;
+    getStocks: (id: number) => Observable<StockRow[]>;
   };
   let toasts: ToastService;
 
@@ -33,6 +37,7 @@ describe('WarehouseList', () => {
       createWarehouse: () => of({ ...WAREHOUSE }),
       updateWarehouse: (id: number) => of({ ...WAREHOUSE, id }),
       deleteWarehouse: () => of(undefined),
+      getStocks: () => of(STOCKS.map((s) => ({ ...s }))),
     };
     await TestBed.configureTestingModule({
       imports: [WarehouseList],
@@ -120,10 +125,49 @@ describe('WarehouseList', () => {
     expect(navigations).toEqual([[['/inventory', 3, 'stocks']]]);
   });
 
-  it('navigates to stocks when the row is clicked', () => {
+  it('expands the row on click instead of navigating', () => {
     fixture.detectChanges();
     const row = fixture.nativeElement.querySelector('tbody tr') as HTMLElement;
     row.click();
+    expect(component.isExpanded(3)).toBe(true);
+    expect(navigations).toEqual([]);
+  });
+
+  it('lazy-loads stocks only once across collapse cycles', () => {
+    let fetches = 0;
+    inventoryStub.getStocks = () => {
+      fetches++;
+      return of([]);
+    };
+
+    component.toggleStocks({ ...WAREHOUSE });
+    expect(component.isExpanded(3)).toBe(true);
+    expect(fetches).toBe(1);
+
+    component.toggleStocks({ ...WAREHOUSE });
+    expect(component.isExpanded(3)).toBe(false);
+    component.toggleStocks({ ...WAREHOUSE });
+    expect(component.isExpanded(3)).toBe(true);
+    expect(fetches).toBe(1);
+    expect(component.stocksFor(3)).toEqual([]);
+  });
+
+  it('stores the stocks load error per warehouse', () => {
+    inventoryStub.getStocks = () => throwError(() => new Error('offline'));
+
+    component.toggleStocks({ ...WAREHOUSE });
+
+    expect(component.isExpanded(3)).toBe(true);
+    expect(component.stocksErrorFor(3)).toBe('Не вдалося завантажити залишки.');
+  });
+
+  it('navigates to stocks from the name button without expanding', () => {
+    fixture.detectChanges();
+    const nameBtn = fixture.nativeElement.querySelector(
+      'tbody tr button',
+    ) as HTMLElement;
+    nameBtn.click();
     expect(navigations).toEqual([[['/inventory', 3, 'stocks']]]);
+    expect(component.isExpanded(3)).toBe(false);
   });
 });
