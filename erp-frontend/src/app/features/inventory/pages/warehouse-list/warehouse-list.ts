@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -28,6 +28,17 @@ export class WarehouseList implements OnInit {
   // Custom table (Stage 13.2): UiTable cannot host per-row actions or the
   // stocks chevron, so rows render here — same pattern as order-list.
   readonly warehouses = signal<Warehouse[]>([]);
+  readonly search = signal('');
+
+  readonly filteredWarehouses = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    if (q === '') {
+      return this.warehouses();
+    }
+    return this.warehouses().filter(
+      (w) => w.name.toLowerCase().includes(q) || w.location.toLowerCase().includes(q),
+    );
+  });
 
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);
@@ -74,8 +85,11 @@ export class WarehouseList implements OnInit {
     });
   }
 
-  openCreate(): void {
-    this.editingId.set(null);
+  onSearch(event: Event): void {
+    this.search.set((event.target as HTMLInputElement | null)?.value ?? '');
+  }
+
+  openCreate(): void {    this.editingId.set(null);
     this.form.reset();
     this.saveError.set(null);
     this.showModal.set(true);

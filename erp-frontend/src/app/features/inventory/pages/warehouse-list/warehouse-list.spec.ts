@@ -69,6 +69,18 @@ describe('WarehouseList', () => {
     expect(component.warehouses()).toHaveLength(1);
   });
 
+  it('filters warehouses by name or location', () => {
+    component.warehouses.set([
+      { id: 1, name: 'Central', location: 'Kyiv' },
+      { id: 2, name: 'East', location: 'Kharkiv' },
+    ]);
+    expect(component.filteredWarehouses()).toHaveLength(2);
+    component.onSearch({ target: { value: 'khar' } } as unknown as Event);
+    expect(component.filteredWarehouses().map((w) => w.id)).toEqual([2]);
+    component.onSearch({ target: { value: 'CENT' } } as unknown as Event);
+    expect(component.filteredWarehouses().map((w) => w.id)).toEqual([1]);
+  });
+
   it('opens the edit modal prefilled', () => {
     component.openEdit({ ...WAREHOUSE });
     expect(component.editingId()).toBe(3);

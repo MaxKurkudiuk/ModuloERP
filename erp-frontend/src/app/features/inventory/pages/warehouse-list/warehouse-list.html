@@ -1,6 +1,15 @@
 <div class="space-y-6">
   <div class="flex items-center justify-between">
     <h2 class="text-2xl font-bold text-slate-800">Склади</h2>
+  </div>
+  <div class="flex items-center justify-between gap-3">
+    <input
+      type="search"
+      placeholder="Пошук за назвою або містом..."
+      [value]="search()"
+      (input)="onSearch($event)"
+      class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+    />
     <app-ui-button (click)="openCreate()">Додати склад</app-ui-button>
   </div>
 
@@ -29,7 +38,7 @@
           </tr>
         </thead>
         <tbody class="bg-white divide-y divide-gray-200">
-          @for (w of warehouses(); track w.id) {
+          @for (w of filteredWarehouses(); track w.id) {
             <tr class="hover:bg-slate-50 cursor-pointer" (click)="toggleStocks(w)">
               <td class="px-6 py-4 whitespace-nowrap text-sm">
                 <button
@@ -118,7 +127,11 @@
           } @empty {
             <tr>
               <td colspan="3" class="px-6 py-8 text-center text-sm text-slate-500">
-                Немає даних для відображення
+                @if (search().trim() !== '') {
+                  Нічого не знайдено
+                } @else {
+                  Немає даних для відображення
+                }
               </td>
             </tr>
           }
