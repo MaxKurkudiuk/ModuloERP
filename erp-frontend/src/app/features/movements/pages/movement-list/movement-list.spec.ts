@@ -1,0 +1,134 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Observable, of, throwError } from 'rxjs';
+
+import { Warehouse } from '../../../inventory/models/inventory.models';
+import { InventoryService } from '../../../inventory/services/inventory';
+import { MovementType, PagedMovements, StockMovement } from '../../models/movements.models';
+import { MovementsService } from '../../services/movements';
+import { MovementList } from './movement-list';
+
+const ROW: StockMovement = {
+  id: 1,
+  type: MovementType.Inbound,
+  quantity: 10,
+  createdBy: 'test-manager',
+  createdAt: '2026-10-16T10:00:00Z',
+  itemId: 4,
+  itemCode: 'SKU-001',
+  itemName: 'Ноутбук',
+  sourceWarehouseId: 1,
+  sourceWarehouseName: 'Main',
+  targetWarehouseId: null,
+  targetWarehouseName: null,
+};
+
+const WAREHOUSES: Warehouse[] = [
+  { id: 1, name: 'Main', location: 'Kyiv' },
+  { id: 2, name: 'East', location: 'Kharkiv' },
+];
+
+describe('MovementList', () => {
+  let component: MovementList;
+  let fixture: ComponentFixture<MovementList>;
+  let loads = 0;
+  let lastQuery: { page: number; pageSize: number; filters: unknown } | null;
+  let movementsStub: {
+    getMovements: (
+      page: number,
+      pageSize: number,
+      filters: unknown,
+    ) => Observable<PagedMovements>;
+  };
+
+  function paged(total: number): PagedMovements {
+    return { items: [{ ...ROW }], totalCount: total, page: 1, pageSize: 20 };
+  }
+
+  beforeEach(async () => {
+    loads = 0;
+    lastQuery = null;
+    movementsStub = {
+      getMovements: (page: number, pageSize: number, filters: unknown) => {
+        loads++;
+        lastQuery = { page, pageSize, filters };
+        return of(paged(25));
+      },
+    };
+    await TestBed.configureTestingModule({
+      imports: [MovementList],
+      providers: [
+        { provide: MovementsService, useValue: movementsStub },
+        { provide: InventoryService, useValue: { getWarehouses: () => of(WAREHOUSES) } },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(MovementList);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+  });
+
+  it('should create', () => {
+    expect(component).toBeTruthy();
+  });
+
+  it('loads the first page and warehouses on init', () => {
+    expect(component.rows()).toHaveLength(1);
+    expect(component.totalCount()).toBe(25);
+    expect(component.warehouses()).toHaveLength(2);
+    expect(loads).toBe(1);
+  });
+
+  it('resets to page 1 when a filter changes', () => {
+    component.nextPage();
+    expect(component.page()).toBe(2);
+
+    component.onTypeChange({ target: { value: '2' } } as unknown as Event);
+
+    expect(component.page()).toBe(1);
+    expect(component.movementType()).toBe(MovementType.Transfer);
+    expect(loads).toBe(3);
+  });
+
+  it('resets all filters', () => {
+    component.onWarehouseChange({ target: { value: '1' } } as unknown as Event);
+    component.onToDateChange({ target: { value: '2026-10-16' } } as unknown as Event);
+
+    component.resetFilters();
+
+    expect(component.warehouseId()).toBeNull();
+    expect(component.movementType()).toBeNull();
+    expect(component.fromDate()).toBe('');
+    expect(component.toDate()).toBe('');
+    expect(component.page()).toBe(1);
+  });
+
+  it('paginates within bounds', () => {
+    component.nextPage();
+    expect(component.page()).toBe(2);
+    component.prevPage();
+    expect(component.page()).toBe(1);
+    component.prevPage();
+    expect(component.page()).toBe(1);
+  });
+
+  it('maps types to Ukrainian labels and badge colors', () => {
+    expect(component.typeLabel(MovementType.Inbound)).toBe('Оприбуткування');
+    expect(component.typeBadgeClass(MovementType.Inbound)).toContain('green');
+    expect(component.typeBadgeClass(MovementType.Outbound)).toContain('red');
+    expect(component.typeBadgeClass(MovementType.Transfer)).toContain('blue');
+  });
+
+  it('signs quantities by type', () => {
+    expect(component.quantityText({ ...ROW, type: MovementType.Inbound })).toBe('+10 шт.');
+    expect(component.quantityText({ ...ROW, type: MovementType.Outbound })).toBe('−10 шт.');
+    expect(component.quantityText({ ...ROW, type: MovementType.Transfer })).toBe('10 шт.');
+  });
+
+  it('shows a load error when the journal is unreachable', () => {
+    movementsStub.getMovements = () => throwError(() => new Error('offline'));
+
+    component.load();
+
+    expect(component.loadError()).toBe('Не вдалося завантажити історію операцій.');
+  });
+});
