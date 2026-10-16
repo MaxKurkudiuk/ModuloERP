@@ -11,6 +11,7 @@ import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { formatMoney, formatPhone } from '../../../../shared/utils/format';
+import { SortDirection, sortRows } from '../../../../shared/utils/sort';
 import {
   OrderDetails,
   OrderItemRow,
@@ -86,11 +87,45 @@ export class OrderList implements OnInit {
   readonly statusOverrides = signal<Record<number, OrderStatus>>({});
   // Cancelled orders stay visible by default (audit trail); the checkbox hides them.
   readonly showCancelled = signal(true);
-  readonly visibleOrders = computed(() =>
-    this.showCancelled()
+
+  // Column sorting: null = backend order, click toggles asc → desc.
+  readonly sortKey = signal<'id' | 'createdAt' | 'totalAmount' | 'status' | null>(null);
+  readonly sortDir = signal<SortDirection>('asc');
+
+  readonly visibleOrders = computed(() => {
+    const filtered = this.showCancelled()
       ? this.orders()
-      : this.orders().filter((o) => this.displayStatus(o) !== OrderStatus.Cancelled),
-  );
+      : this.orders().filter((o) => this.displayStatus(o) !== OrderStatus.Cancelled);
+    const key = this.sortKey();
+    if (key === null) {
+      return filtered;
+    }
+    const dir = this.sortDir();
+    if (key === 'status') {
+      return sortRows(filtered, (o) => this.statusLabel(this.displayStatus(o)), dir);
+    }
+    return sortRows(
+      filtered,
+      (o) => (key === 'totalAmount' ? Number(o.totalAmount) : o[key]),
+      dir,
+    );
+  });
+
+  toggleSort(key: 'id' | 'createdAt' | 'totalAmount' | 'status'): void {
+    if (this.sortKey() === key) {
+      this.sortDir.update((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      this.sortKey.set(key);
+      this.sortDir.set('asc');
+    }
+  }
+
+  sortArrow(key: 'id' | 'createdAt' | 'totalAmount' | 'status'): string {
+    if (this.sortKey() !== key) {
+      return '';
+    }
+    return this.sortDir() === 'asc' ? '▲' : '▼';
+  }
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);

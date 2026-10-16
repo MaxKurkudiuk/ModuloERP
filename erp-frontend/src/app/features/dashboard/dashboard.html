@@ -36,7 +36,7 @@
 <app-ui-modal [(isOpen)]="showModal" title="Тестова модалка">
   <div class="space-y-4">
     <app-ui-input [control]="nameControl" label="Назва" placeholder="Введіть назву (мін. 3 символи)" />
-    <div class="flex justify-end gap-3">
+    <div class="flex justify-end gap-3 pt-2">
       <app-ui-button variant="secondary" (click)="showModal = false">Скасувати</app-ui-button>
       <app-ui-button (click)="showModal = false">Зберегти</app-ui-button>
     </div>

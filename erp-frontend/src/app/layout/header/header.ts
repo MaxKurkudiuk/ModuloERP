@@ -1,4 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
@@ -9,4 +12,31 @@ import { AuthService } from '../../core/services/auth.service';
 })
 export class Header {
   protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+
+  // Deepest route `title` (routes define Ukrainian titles); falls back to Dashboard.
+  readonly pageTitle = signal('Дашборд');
+
+  constructor() {
+    this.router.events
+      .pipe(
+        filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => {
+        this.pageTitle.set(findTitle(this.router.routerState.snapshot.root));
+      });
+  }
+}
+
+function findTitle(route: ActivatedRouteSnapshot | null): string {
+  let title = 'Дашборд';
+  let node: ActivatedRouteSnapshot | null = route;
+  while (node !== null) {
+    if (typeof node.title === 'string' && node.title !== '') {
+      title = node.title;
+    }
+    node = node.firstChild;
+  }
+  return title;
 }

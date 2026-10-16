@@ -22,6 +22,8 @@ import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { TableColumn, UiTable } from '../../../../shared/components/ui-table/ui-table';
+import { CreateItemRequest } from '../../../catalog/models/catalog.models';
+import { CatalogService } from '../../../catalog/services/catalog';
 import { CatalogItem } from '../../../sales/models/sales.models';
 import {
   AdjustStockRequest,
@@ -47,6 +49,7 @@ export class StockManagement implements OnInit {
   readonly id = input.required<string>();
 
   private readonly inventory = inject(InventoryService);
+  private readonly catalogService = inject(CatalogService);
 
   readonly columns: TableColumn[] = [
     { key: 'itemCode', label: 'Код товару' },
@@ -105,6 +108,26 @@ export class StockManagement implements OnInit {
 
   readonly operation = signal<StockOperation>('receive');
   readonly targetWarehouseId = new FormControl<number | null>(null);
+
+  // Quick-create: inline mini-form that replaces the item picker.
+  readonly isCreatingItem = signal(false);
+  readonly isQuickSaving = signal(false);
+  readonly quickError = signal<string | null>(null);
+
+  // Mirrors CreateItemValidator: Code required ≤64, Name required 3–255, Price ≥ 0.
+  readonly quickForm = new FormGroup({
+    code: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(64)],
+    }),
+    name: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.minLength(3), Validators.maxLength(255)],
+    }),
+    basePrice: new FormControl<number | null>(null, {
+      validators: [Validators.required, Validators.min(0)],
+    }),
+  });
 
   // Write-off and transfer must not exceed the available stock.
   private readonly stockCeilingValidator = (
@@ -229,7 +252,48 @@ export class StockManagement implements OnInit {
     this.saveError.set(null);
     this.itemError.set(null);
     this.targetError.set(null);
+    this.quickForm.reset();
+    this.quickError.set(null);
+    this.isCreatingItem.set(false);
     this.showModal.set(true);
+  }
+
+  startQuickCreate(): void {
+    this.quickForm.reset();
+    this.quickError.set(null);
+    this.isCreatingItem.set(true);
+  }
+
+  cancelQuickCreate(): void {
+    this.isCreatingItem.set(false);
+    this.quickError.set(null);
+  }
+
+  saveQuickItem(): void {
+    if (this.quickForm.invalid) {
+      this.quickForm.markAllAsTouched();
+      return;
+    }
+    const value = this.quickForm.getRawValue();
+    const request: CreateItemRequest = {
+      code: value.code.trim(),
+      name: value.name.trim(),
+      basePrice: value.basePrice as number,
+    };
+    this.isQuickSaving.set(true);
+    this.quickError.set(null);
+    this.catalogService.createItem(request).subscribe({
+      next: (created) => {
+        this.isQuickSaving.set(false);
+        this.isCreatingItem.set(false);
+        this.catalog.update((list) => [...list, created]);
+        this.selectItem(created);
+      },
+      error: (err: unknown) => {
+        this.isQuickSaving.set(false);
+        this.quickError.set(readItemError(err));
+      },
+    });
   }
 
   save(): void {
@@ -287,4 +351,28 @@ export class StockManagement implements OnInit {
     this.isSaving.set(false);
     this.saveError.set('Не вдалося провести операцію');
   }
+}
+
+// Prefers the backend message (duplicate-SKU detail, validation messages).
+function readItemError(err: unknown): string {
+  const error = (err as { error?: unknown } | null)?.error;
+  if (typeof error === 'string' && error) {
+    return error;
+  }
+  if (typeof error === 'object' && error !== null) {
+    const problem = error as { title?: unknown; detail?: unknown; errors?: unknown };
+    if (problem.errors && typeof problem.errors === 'object') {
+      const first = Object.values(problem.errors as Record<string, unknown>).flat()[0];
+      if (typeof first === 'string' && first) {
+        return first;
+      }
+    }
+    if (typeof problem.detail === 'string' && problem.detail) {
+      return problem.detail;
+    }
+    if (typeof problem.title === 'string' && problem.title) {
+      return problem.title;
+    }
+  }
+  return 'Не вдалося зберегти товар.';
 }

@@ -15,7 +15,7 @@ public class CoreItemConfiguration : IEntityTypeConfiguration<CoreItem>
             .IsUnique();
 
         entity.Property(e => e.Name)
-            .HasMaxLength(200);
+            .HasMaxLength(255);
 
         entity.Property(e => e.Type)
             .HasMaxLength(32);
