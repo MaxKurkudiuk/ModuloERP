@@ -1,15 +1,11 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormControl, Validators } from '@angular/forms';
-import { UiButton } from '../../shared/components/ui-button/ui-button';
-import { TableColumn, UiTable } from '../../shared/components/ui-table/ui-table';
-import { UiModal } from '../../shared/components/ui-modal/ui-modal';
-import { UiInput } from '../../shared/components/ui-input/ui-input';
+import { UiTable } from '../../shared/components/ui-table/ui-table';
 import { AnalyticsSummary } from './models/dashboard.models';
 import { AnalyticsService } from './services/analytics';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiButton, UiTable, UiModal, UiInput],
+  imports: [UiTable],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -21,12 +17,7 @@ export class Dashboard implements OnInit {
   readonly isLoadingSummary = signal(true);
   readonly summaryError = signal<string | null>(null);
 
-  showModal = false;
-  nameControl = new FormControl('', {
-    validators: [Validators.required, Validators.minLength(3)],
-  });
-
-  tableColumns: TableColumn[] = [
+  tableColumns = [
     { key: 'code', label: 'Код' },
     { key: 'name', label: 'Назва' },
     { key: 'type', label: 'Тип' },
@@ -57,9 +48,5 @@ export class Dashboard implements OnInit {
         this.isLoadingSummary.set(false);
       },
     });
-  }
-
-  openModal(): void {
-    this.showModal = true;
   }
 }

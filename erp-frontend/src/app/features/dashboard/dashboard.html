@@ -35,28 +35,7 @@
   </div>
 
   <div class="bg-white rounded-lg border p-6 space-y-4">
-    <h3 class="text-lg font-semibold text-slate-800">Тест спільного шару</h3>
-    <div class="flex gap-3">
-      <app-ui-button (click)="openModal()">Відкрити модалку</app-ui-button>
-      <app-ui-button variant="secondary">Вторинна</app-ui-button>
-      <app-ui-button variant="danger">Видалити</app-ui-button>
-      <app-ui-button [isLoading]="true">Завантаження</app-ui-button>
-    </div>
-    <app-ui-table [data]="tableData" [columns]="tableColumns" [showActions]="true">
-      <div class="flex gap-2">
-        <app-ui-button variant="secondary">Редагувати</app-ui-button>
-        <app-ui-button variant="danger">Видалити</app-ui-button>
-      </div>
-    </app-ui-table>
+    <h3 class="text-lg font-semibold text-slate-800">Критичні залишки (Потребують оприбуткування)</h3>
+    <app-ui-table [data]="tableData" [columns]="tableColumns" />
   </div>
 </div>
-
-<app-ui-modal [(isOpen)]="showModal" title="Тестова модалка">
-  <div class="space-y-4">
-    <app-ui-input [control]="nameControl" label="Назва" placeholder="Введіть назву (мін. 3 символи)" />
-    <div class="flex justify-end gap-3 pt-2">
-      <app-ui-button variant="secondary" (click)="showModal = false">Скасувати</app-ui-button>
-      <app-ui-button (click)="showModal = false">Зберегти</app-ui-button>
-    </div>
-  </div>
-</app-ui-modal>

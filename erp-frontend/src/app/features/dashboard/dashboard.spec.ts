@@ -47,4 +47,13 @@ describe('Dashboard', () => {
     expect(component.summaryError()).toBe('Не вдалося завантажити метрики.');
     expect(component.isLoadingSummary()).toBe(false);
   });
+
+  it('renders no test playground, only the warnings block', () => {
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).not.toContain('Тест спільного шару');
+    expect(text).not.toContain('Відкрити модалку');
+    expect(text).toContain('Критичні залишки (Потребують оприбуткування)');
+  });
 });
