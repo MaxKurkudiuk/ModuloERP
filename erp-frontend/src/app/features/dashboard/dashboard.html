@@ -4,15 +4,33 @@
   <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
     <div class="bg-white rounded-lg border p-6">
       <p class="text-sm text-slate-500">Товарів у каталозі</p>
-      <p class="text-3xl font-bold text-slate-800 mt-2">—</p>
+      @if (isLoadingSummary()) {
+        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+      } @else if (summaryError() !== null) {
+        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+      } @else {
+        <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.itemsCount }}</p>
+      }
     </div>
     <div class="bg-white rounded-lg border p-6">
       <p class="text-sm text-slate-500">Складів</p>
-      <p class="text-3xl font-bold text-slate-800 mt-2">—</p>
+      @if (isLoadingSummary()) {
+        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+      } @else if (summaryError() !== null) {
+        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+      } @else {
+        <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.warehousesCount }}</p>
+      }
     </div>
     <div class="bg-white rounded-lg border p-6">
-      <p class="text-sm text-slate-500">Замовлень</p>
-      <p class="text-3xl font-bold text-slate-800 mt-2">—</p>
+      <p class="text-sm text-slate-500">Замовлень за місяць</p>
+      @if (isLoadingSummary()) {
+        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+      } @else if (summaryError() !== null) {
+        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+      } @else {
+        <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.activeOrdersThisMonth }}</p>
+      }
     </div>
   </div>
 
