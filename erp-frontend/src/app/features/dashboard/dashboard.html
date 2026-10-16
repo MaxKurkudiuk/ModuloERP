@@ -36,6 +36,19 @@
 
   <div class="bg-white rounded-lg border p-6 space-y-4">
     <h3 class="text-lg font-semibold text-slate-800">Критичні залишки (Потребують оприбуткування)</h3>
-    <app-ui-table [data]="tableData" [columns]="tableColumns" />
+    @if (lowStockError() !== null) {
+      <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        {{ lowStockError() }}
+      </p>
+    }
+    @if (isLoadingLowStock()) {
+      <p class="text-sm text-slate-500">Завантаження…</p>
+    } @else {
+      <app-ui-table
+        [data]="lowStockRows()"
+        [columns]="lowStockColumns"
+        [rowClass]="lowStockRowClass"
+      />
+    }
   </div>
 </div>

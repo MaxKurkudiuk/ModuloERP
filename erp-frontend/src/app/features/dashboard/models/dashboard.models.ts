@@ -8,3 +8,13 @@ export interface AnalyticsSummary {
   warehousesCount: number;
   activeOrdersThisMonth: number;
 }
+
+// Mirrors LowStockItemDto (GET /api/analytics/low-stock).
+export interface LowStockItem {
+  itemId: number;
+  itemCode: string;
+  itemName: string;
+  warehouseId: number;
+  warehouseName: string;
+  quantity: number;
+}
