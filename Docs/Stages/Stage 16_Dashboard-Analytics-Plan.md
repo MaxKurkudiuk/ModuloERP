@@ -15,11 +15,9 @@
 ---
 
 ## 📡 Крок 2. Бекенд: Ендпоінт для відстеження дефіциту (Low Stock)
-* [ ] **Реалізувати ендпоінт `GET /api/analytics/low-stock?threshold=5`:**
-  * Запит шукає записи в таблиці `stocks`, де `stock.Quantity <= threshold` (поріг — query-параметр з дефолтом 5, не хардкод).
-  * Повинен повертати: `Sku`, `Name` (read-join до Core Items — той самий прийом, що `GetStocksByWarehouseAsync` / журнал рухів), `Quantity` та `WarehouseName` (назва складу; не локація — у `Warehouse` це різні поля).
-  * Сортування: за зростанням залишку (найкритичніші зверху).
-* [ ] **Покрити інтеграційним тестом:** поріг відсікає нормальні залишки, нульові позиції присутні.
+* [x] **Реалізувати ендпоінт `GET /api/analytics/low-stock?threshold=5`:** (`LowStockItemDto`, `IAnalyticsService.GetLowStockAsync`, query `threshold ?? 5`)
+  * `stocks WHERE Quantity <= threshold`, сортування за зростанням залишку (+ тайбрейк `Id`); DTO — `ItemId/Code/Name`, `WarehouseId/Name`, `Quantity`; відсутні назви — `"—"` (той самий read-join прийом).
+* [x] **Покрити інтеграційним тестом** (`AnalyticsLowStockTests`: ізоляція за унікальним SKU-префіксом; здоровий залишок відсіяно, нуль + низький присутні, нуль першим; `threshold=2` відсікає qty 3, `threshold=3` лишає). `dotnet test` 43/43.
 
 ---
 

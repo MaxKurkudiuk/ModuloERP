@@ -15,4 +15,9 @@ public class AnalyticsController(IAnalyticsService analytics) : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<AnalyticsSummaryDto>> GetSummary()
         => Ok(await _analytics.GetSummaryAsync());
+
+    [HttpGet("low-stock")]
+    public async Task<ActionResult<IReadOnlyList<LowStockItemDto>>> GetLowStock(
+        [FromQuery] int? threshold)
+        => Ok(await _analytics.GetLowStockAsync(threshold ?? 5));
 }
