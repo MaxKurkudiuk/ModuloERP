@@ -1,9 +1,15 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
 import { Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
-import { MovementType, PagedMovements, StockMovement } from '../../models/movements.models';
+import {
+  MovementFilters,
+  MovementType,
+  PagedMovements,
+  StockMovement,
+} from '../../models/movements.models';
 import { MovementsService } from '../../services/movements';
 import { MovementList } from './movement-list';
 
@@ -44,7 +50,9 @@ describe('MovementList', () => {
     return { items: [{ ...ROW }], totalCount: total, page: 1, pageSize: 20 };
   }
 
-  beforeEach(async () => {
+  let presetParams: Record<string, string> = {};
+
+  async function setup(): Promise<void> {
     loads = 0;
     lastQuery = null;
     movementsStub = {
@@ -59,12 +67,23 @@ describe('MovementList', () => {
       providers: [
         { provide: MovementsService, useValue: movementsStub },
         { provide: InventoryService, useValue: { getWarehouses: () => of(WAREHOUSES) } },
+        {
+          provide: ActivatedRoute,
+          useFactory: () => ({
+            snapshot: { queryParamMap: convertToParamMap(presetParams) },
+          }),
+        },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(MovementList);
     component = fixture.componentInstance;
     await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    presetParams = {};
+    await setup();
   });
 
   it('should create', () => {
@@ -121,7 +140,38 @@ describe('MovementList', () => {
   it('signs quantities by type', () => {
     expect(component.quantityText({ ...ROW, type: MovementType.Inbound })).toBe('+10 шт.');
     expect(component.quantityText({ ...ROW, type: MovementType.Outbound })).toBe('−10 шт.');
-    expect(component.quantityText({ ...ROW, type: MovementType.Transfer })).toBe('10 шт.');
+    expect(component.quantityText({ ...ROW, type: MovementType.Transfer })).toBe('➔ 10 шт.');
+  });
+
+  it('presets the warehouse filter from ?warehouseId=', async () => {
+    TestBed.resetTestingModule();
+    presetParams = { warehouseId: '2' };
+    await setup();
+
+    expect(component.warehouseId()).toBe(2);
+    expect((lastQuery?.filters as MovementFilters).warehouseId).toBe(2);
+  });
+
+  it('ignores a non-numeric ?warehouseId=', async () => {
+    TestBed.resetTestingModule();
+    presetParams = { warehouseId: 'abc' };
+    await setup();
+
+    expect(component.warehouseId()).toBeNull();
+  });
+
+  it('renders the preset warehouse as the selected dropdown option', async () => {
+    TestBed.resetTestingModule();
+    presetParams = { warehouseId: '2' };
+    await setup();
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector(
+      '#movement-warehouse',
+    ) as HTMLSelectElement;
+
+    expect(select.value).toBe('2');
+    expect(select.selectedOptions[0].textContent).toContain('East');
   });
 
   it('shows a load error when the journal is unreachable', () => {

@@ -16,7 +16,10 @@
       >
         <option value="">Усі склади</option>
         @for (w of warehouses(); track w.id) {
-          <option [value]="w.id">{{ w.name }}</option>
+          <!-- [selected] (not just select [value]): options arrive async AFTER
+               the preset value is applied, and a select keeps selectedIndex -1
+               until some option is marked selected at render time. -->
+          <option [value]="w.id" [selected]="warehouseId() === w.id">{{ w.name }}</option>
         }
       </select>
     </div>

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
@@ -27,6 +28,7 @@ const TYPE_BADGE_CLASSES: Record<MovementType, string> = {
 export class MovementList implements OnInit {
   private readonly movements = inject(MovementsService);
   private readonly inventory = inject(InventoryService);
+  private readonly route = inject(ActivatedRoute);
 
   readonly rows = signal<StockMovement[]>([]);
   readonly totalCount = signal(0);
@@ -46,6 +48,10 @@ export class MovementList implements OnInit {
   readonly loadError = signal<string | null>(null);
 
   ngOnInit(): void {
+    const preset = Number(this.route.snapshot.queryParamMap.get('warehouseId'));
+    if (Number.isInteger(preset) && preset > 0) {
+      this.warehouseId.set(preset);
+    }
     this.loadWarehouses();
     this.load();
   }
@@ -138,7 +144,8 @@ export class MovementList implements OnInit {
     return TYPE_BADGE_CLASSES[type] ?? 'bg-slate-100 text-slate-800';
   }
 
-  // Inbound renders "+10 шт." green, Outbound "−10 шт." red, Transfer "10 шт." blue.
+  // Inbound renders "+10 шт." green, Outbound "−10 шт." red,
+  // Transfer "➔ 10 шт." blue (direction marker, quantity stays neutral).
   quantityText(row: StockMovement): string {
     if (row.type === MovementType.Inbound) {
       return `+${row.quantity} шт.`;
@@ -146,7 +153,7 @@ export class MovementList implements OnInit {
     if (row.type === MovementType.Outbound) {
       return `−${row.quantity} шт.`;
     }
-    return `${row.quantity} шт.`;
+    return `➔ ${row.quantity} шт.`;
   }
 
   quantityClass(type: MovementType): string {

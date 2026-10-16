@@ -5,7 +5,16 @@
       <h2 class="text-2xl font-bold text-slate-800">
         {{ warehouseName() ?? 'Склад #' + id() }}
       </h2>
-      <app-ui-button variant="success" (click)="openModal()">Провести операцію</app-ui-button>
+      <div class="flex items-center gap-3">
+        <a
+          [routerLink]="['/movements']"
+          [queryParams]="{ warehouseId: id() }"
+          class="text-sm font-medium text-blue-600 hover:text-blue-800"
+        >
+          Історія операцій →
+        </a>
+        <app-ui-button variant="success" (click)="openModal()">Провести операцію</app-ui-button>
+      </div>
     </div>
   </div>
 
