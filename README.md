@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–11 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend, MediatR events, catalog endpoint, Sales frontend). Stage 12 (testing/audit) is planned, not yet implemented.
+> **Status:** Stages 1–16 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics). Stage 17 (user profile/settings) is planned, not yet implemented.
 
 ## Tech Stack
 
@@ -14,9 +14,10 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | Auth | JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer` 10), BCrypt (`BCrypt.Net-Next` 4.2) |
 | Validation | FluentValidation 12 (Inventory + Sales modules) |
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
-| Frontend | Angular 21 (standalone components, routing), TypeScript 5.9 |
+| Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) |
-| Frontend tests | Vitest (22 spec files, 46 tests passing at Stage 11 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 160 tests passing at Stage 16 closeout) |
+| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (43 tests passing at Stage 16 closeout) |
 
 ## Architecture
 
@@ -25,16 +26,18 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # AuthController, WarehousesController, StocksController, OrdersController, ItemsController
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, MediatRExtansion
-│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409)
-├── ERP.Core/                # CoreDbContext (schema: core), User, CoreItem, JWT service, Auth DTOs, CatalogService, OrderCreatedEvent, InsufficientStockException
-│   └── Data/Migrations/     # InitialCore migration
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, validators, service, OrderCreatedEventHandler
-│   └── Data/Migrations/     # InitialInventory migration
-├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem, DTOs, SalesService (publishes OrderCreatedEvent), validators
-│   └── Data/Migrations/     # InitialSales migration
-├── erp-frontend/            # Angular app (src/app: core/ [auth service, guards, interceptor], shared/ui, features/auth + features/inventory + features/sales, layout/)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, MediatRExtansion
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, KeyNotFoundException → 404)
+├── ERP.Core/                # CoreDbContext (schema: core), User, CoreItem, JWT service, Auth DTOs, CatalogService, OrderCreatedEvent, OrderCancelledEvent, domain exceptions
+│   └── Data/Migrations/     # InitialCore + ItemName255 migrations
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement, validators, service, order event handlers
+│   └── Data/Migrations/     # InitialInventory + AddStockMovements migrations
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
+│   └── Data/Migrations/     # InitialSales + cancel-compensation migrations
+├── ERP.Modules.Analytics/   # Read-only cross-context module (no DbContext of its own): AnalyticsService (summary KPIs, low-stock), DTOs
+├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
+├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth service, guards, interceptor, error handler], shared/ [ui-*, sort, format], features/auth + features/dashboard + features/inventory + features/sales + features/catalog + features/movements, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -46,13 +49,13 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 
 | Schema | Tables | Owner |
 |---|---|---|
-| `core` | `"Users"` (unique email, role stored as string), `"Items"` (universal catalog: SKU `Code` unique, `BasePrice` precision 10,2) | `CoreDbContext` |
-| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`) | `InventoryDbContext` |
-| `sales` | `"Orders"` (string `Status`, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
+| `core` | `"Users"` (unique email, role stored as string), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
+| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
+| `sales` | `"Orders"` (string `Status`: New/Paid/Shipped/Cancelled, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 
-Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, resolved via LINQ read-join in `InventoryService`), not FK constraints — modules stay loosely coupled.
+Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–11)
+## Implemented so far (Stages 1–16)
 
 | Stage | What was built |
 |---|---|
@@ -67,6 +70,11 @@ Cross-module references are logical (e.g. `Stock.ItemId` → `core_items.Id`, re
 | 9. Sales backend | `Order`/`OrderItem`/`OrderStatus`, `CreateOrderDto` (+ `Dictionary<string,string> CustomerInfo`, `WarehouseId`) / `OrderDetailsDto`, `SalesDbContext` + `InitialSales` (`jsonb`, string status, `numeric(10,2)`, cascade), `ISalesService`/`SalesService` (transaction, historical `BasePrice`, deduped totals, publishes `OrderCreatedEvent`), `OrdersController` (`[Authorize]`, `ValidationProblem`, paged list + details), `CreateOrderValidator` (phone key required case-insensitive, warehouse required); closeout E2E proved historical pricing (catalog 1500→9999, stored order total stays 4500) |
 | 10. MediatR events | MediatR 14.2.0 across Core/API/Sales/Inventory, `ConfigureMediatR` assembly scanning, immutable `OrderCreatedEvent` record in `ERP.Core/Events`, publish inside the sales transaction (handler failure ⇒ rollback), `OrderCreatedEventHandler` in Inventory (decrement or throw `InsufficientStockException` → 409); live E2E: stock 10→7 on sale, 100-unit order → 409 with stock unchanged and zero new order rows |
 | 11. Sales frontend | `CatalogItemDto`/`CatalogService` + `GET /api/items` (read-only catalog for price lookups), `SalesService` (via `ApiService`: `getOrders()`/`getOrder()`/`createOrder()`/`getCatalogItems()`), `SALES_ROUTES` lazy chunk (`/sales` → `OrderList`, `/sales/create` → `OrderCreate`), `OrderCreate` (typed `FormBuilder` form: warehouse picker, customer name/phone, `FormArray` item rows with catalog dropdown + per-warehouse availability hints + zero-stock options disabled, live total via `valueChanges`, Ukrainian 409 message; rows `track $index` per NG0956), `OrderList` (`UiTable`: number/date/phone/sum/status-label columns, "+ Нове замовлення" → `/sales/create`), sidebar `💰 Продажі`; 22 spec files / 46 tests green; manual E2E passed (3-row order → redirect → history shows new row) |
+| 12. Testing/audit | `ERP.IntegrationTests` over shared Testcontainers PostgreSQL (`TestFixture`, delta-based assertions), audit logging of MediatR events (`[Audit]` lines), refactor pass |
+| 13. Inventory refactor | Warehouse CRUD end-to-end (PUT/DELETE + table + accordion + transfer dialog), order status flow (`PATCH /api/orders/{id}/status`, Admin/Manager only, `InvalidOrderStatusTransitionException` → 409), cancel compensation (nullable `Order.WarehouseId` + `RefundRequired` + `OrderCancelledEvent` in one Sales transaction: Paid→Cancelled returns stock + refund flag, Shipped→Cancelled forbidden), order list with expandable rows, cancelled-visible-by-default + filter, hand-rolled phone mask, shared `formatMoney`/`formatPhone`/`sort`, `UiTable` `align`, header page title from route `title` |
+| 14. Product catalog | `POST /api/items` (plain `[Authorize]` so warehouse workers can quick-create; `ItemName255` migration) + `/catalog` page with sortable `UiTable` + quick-create mini-form in the stock operation modal (create-and-receive in one flow) |
+| 15. Stock movements | `StockMovement` journal entity (`AddStockMovements` migration) + logging in adjust/transfer/order-created/order-cancelled handlers (`CreatedBy` from `User.Identity.Name`; order-driven rows use `"Замовлення #id"`) + `GET /api/stocks/movements` (paged, warehouse/type/date filters, newest-first, transfer matches either leg) + `/movements` journal page (filters + pager + In/Out/Transfer badges) |
+| 16. Dashboard analytics | `ERP.Modules.Analytics` read-only module + `GET /api/analytics/summary` (items/warehouses/active-orders-this-month KPIs) + `GET /api/analytics/low-stock?threshold=5` (thinnest-first, Core/Inventory read-joins) + dashboard wired to live data (KPI cards with skeleton loaders + inline errors, warnings table with red `bg-red-50` zero-stock rows via additive `UiTable.rowClass`, quantity right-aligned like catalog prices); 43 backend / 160 frontend tests green |
 
 ## Getting Started
 
@@ -103,7 +111,7 @@ dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inv
 dotnet ef database update --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`), `sales` (`"Orders"`, `"OrderItems"`) plus `__EFMigrationsHistory`.
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the three above).
 
 ### 4. Run the backend
 
@@ -122,7 +130,16 @@ npm install
 npm start   # ng serve → http://localhost:4200
 ```
 
-Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `http://localhost:5001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`).
+Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `https://localhost:7001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`).
+
+### 6. Run the tests
+
+```bash
+# Backend (stop a running ERP.API first — it locks DLLs and breaks the build)
+dotnet test ERP.IntegrationTests
+# Frontend
+cd erp-frontend && npx ng test --watch=false && npx ng build
+```
 
 ## API Reference
 
@@ -135,12 +152,20 @@ Base URL: `http://localhost:5001`
 | GET | `/api/warehouses` | Admin, Manager | List warehouses |
 | GET | `/api/warehouses/{id}` | Admin, Manager | Warehouse by id |
 | POST | `/api/warehouses` | Admin, Manager | Create warehouse (validated: name 3–100 chars) |
+| PUT | `/api/warehouses/{id}` | Admin, Manager | Update warehouse |
+| DELETE | `/api/warehouses/{id}` | Admin, Manager | Delete warehouse (blocked while stock rows reference it) |
 | GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Stock rows with item names/codes (Core join) |
-| POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — creates row or adjusts quantity (quantity ≥ 0) |
+| POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — creates row or adjusts quantity (quantity ≥ 0); writes an Inbound/Outbound journal row |
+| POST | `/api/stocks/transfer` | Admin, Manager | Move quantity between warehouses; writes a Transfer journal row |
+| GET | `/api/stocks/movements` | any authenticated | Stock journal (paged; `warehouseId`/`type`/`from`/`to` filters, newest-first; transfers match either leg) |
 | POST | `/api/orders` | any authenticated | `{ warehouseId, customerInfo: { phone, ... }, items: [{ itemId, quantity }] }` → 201 with totals; phone required (case-insensitive key), prices snapshotted historically, stock decremented via event (409 on insufficient stock, order rolled back) |
-| GET | `/api/orders` | any authenticated | Order history (paged) |
+| GET | `/api/orders` | any authenticated | Order history (paged, cancelled visible by default + status filter; includes items) |
 | GET | `/api/orders/{id}` | any authenticated | Order details by id |
+| PATCH | `/api/orders/{id}/status` | Admin, Manager | Status transition (Paid→Cancelled returns stock + sets refund flag, Shipped→Cancelled forbidden → 409) |
 | GET | `/api/items` | any authenticated | Catalog for the order builder (id, code, name, basePrice) |
+| POST | `/api/items` | any authenticated | Create catalog item (quick-create from the stock modal) |
+| GET | `/api/analytics/summary` | any authenticated | Dashboard KPIs: items count, warehouses count, active orders this month |
+| GET | `/api/analytics/low-stock?threshold=5` | any authenticated | Positions with `quantity <= threshold` (default 5), thinnest-first, with item/warehouse names |
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
@@ -148,10 +173,12 @@ Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize
 
 ## Configuration Notes
 
-- Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`.
-- Frontend API base URL: `erp-frontend/src/app/core/services/api.service.ts` (`http://localhost:5001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `KeyNotFoundException` → 404).
+- Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `KeyNotFoundException` → 404).
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
+- DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
+- Test env quirks: stop a stale `ERP.API` process before `dotnet test` (it locks DLLs and breaks the build); stale 401s or stale lazy chunks are fixed by backend restart + hard refresh. Integration tests share one Testcontainers PostgreSQL container — isolate rows by unique prefixes and assert on deltas.
+- Frontend conventions: OnPush + signals + `inject()`, `ApiService` over raw `HttpClient`, camelCase TS mirroring C# DTOs, Ukrainian UI/messages, `withComponentInputBinding()`, specs colocated with new files.
 
 ## Adding a new module (developer guide)
 
@@ -192,10 +219,10 @@ Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
 
 ## Roadmap (not implemented yet)
 
-- Stage 12: Integration tests (transactional rollback), refactor, docs for CRM/HR/Finance modules
+- Stage 17: User profile/settings
 
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–11 checked off)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–16 checked off; Stage 17 planned)
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas
