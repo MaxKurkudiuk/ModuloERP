@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { formatMoney } from '../../../../shared/utils/format';
+import { SortDirection, sortRows } from '../../../../shared/utils/sort';
 import { CatalogItem, CreateItemRequest } from '../../models/catalog.models';
 import { CatalogService } from '../../services/catalog';
 
@@ -18,6 +19,38 @@ export class ItemList implements OnInit {
   private readonly catalog = inject(CatalogService);
 
   readonly items = signal<CatalogItem[]>([]);
+
+  // Column sorting: null = backend order (by name), click toggles asc → desc.
+  readonly sortKey = signal<'code' | 'name' | 'basePrice' | null>(null);
+  readonly sortDir = signal<SortDirection>('asc');
+
+  readonly sortedItems = computed(() => {
+    const key = this.sortKey();
+    if (key === null) {
+      return this.items();
+    }
+    return sortRows(
+      this.items(),
+      (i) => (key === 'basePrice' ? Number(i.basePrice) : i[key]),
+      this.sortDir(),
+    );
+  });
+
+  toggleSort(key: 'code' | 'name' | 'basePrice'): void {
+    if (this.sortKey() === key) {
+      this.sortDir.update((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      this.sortKey.set(key);
+      this.sortDir.set('asc');
+    }
+  }
+
+  sortArrow(key: 'code' | 'name' | 'basePrice'): string {
+    if (this.sortKey() !== key) {
+      return '';
+    }
+    return this.sortDir() === 'asc' ? '▲' : '▼';
+  }
 
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);

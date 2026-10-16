@@ -189,4 +189,18 @@ describe('OrderList', () => {
     const missing = { ...SAMPLE_ORDER, customerInfo: '{}' };
     expect(component.displayPhone(missing)).toBe('—');
   });
+
+  it('sorts orders by total ascending, then descending on second click', () => {
+    component.orders.set([
+      { ...SAMPLE_ORDER, id: 2, totalAmount: 500 },
+      { ...SAMPLE_ORDER, id: 1, totalAmount: 100 },
+    ]);
+
+    expect(component.visibleOrders().map((o) => o.id)).toEqual([2, 1]);
+    component.toggleSort('totalAmount');
+    expect(component.visibleOrders().map((o) => o.id)).toEqual([1, 2]);
+    component.toggleSort('totalAmount');
+    expect(component.visibleOrders().map((o) => o.id)).toEqual([2, 1]);
+    expect(component.sortArrow('totalAmount')).toBe('▼');
+  });
 });

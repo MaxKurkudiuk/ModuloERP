@@ -92,4 +92,18 @@ describe('ItemList', () => {
   it('formats prices with the hryvnia sign', () => {
     expect(component.money(25999).replace(/ /g, ' ')).toBe('25 999 ₴');
   });
+
+  it('sorts items by price ascending, then descending on second click', () => {
+    component.items.set([
+      { id: 1, code: 'SKU-002', name: 'Миша', basePrice: 50 },
+      { id: 2, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 },
+    ]);
+
+    expect(component.sortedItems().map((i) => i.id)).toEqual([1, 2]);
+    component.toggleSort('basePrice');
+    expect(component.sortedItems().map((i) => i.id)).toEqual([1, 2]);
+    component.toggleSort('basePrice');
+    expect(component.sortedItems().map((i) => i.id)).toEqual([2, 1]);
+    expect(component.sortArrow('basePrice')).toBe('▼');
+  });
 });

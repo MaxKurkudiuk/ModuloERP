@@ -7,6 +7,7 @@ import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { CreateWarehouseRequest, StockRow, Warehouse } from '../../models/inventory.models';
 import { InventoryService } from '../../services/inventory';
+import { SortDirection, sortRows } from '../../../../shared/utils/sort';
 
 // Accordion preview cap (Stage 13.3): 5 rows keeps the expansion compact —
 // an ERP warehouse can hold hundreds of SKUs; the full list lives on the page.
@@ -30,15 +31,40 @@ export class WarehouseList implements OnInit {
   readonly warehouses = signal<Warehouse[]>([]);
   readonly search = signal('');
 
+  // Column sorting: null = backend order, click toggles asc → desc.
+  readonly sortKey = signal<'name' | 'location' | null>(null);
+  readonly sortDir = signal<SortDirection>('asc');
+
   readonly filteredWarehouses = computed(() => {
     const q = this.search().trim().toLowerCase();
-    if (q === '') {
-      return this.warehouses();
+    const filtered =
+      q === ''
+        ? this.warehouses()
+        : this.warehouses().filter(
+            (w) => w.name.toLowerCase().includes(q) || w.location.toLowerCase().includes(q),
+          );
+    const key = this.sortKey();
+    if (key === null) {
+      return filtered;
     }
-    return this.warehouses().filter(
-      (w) => w.name.toLowerCase().includes(q) || w.location.toLowerCase().includes(q),
-    );
+    return sortRows(filtered, (w) => w[key], this.sortDir());
   });
+
+  toggleSort(key: 'name' | 'location'): void {
+    if (this.sortKey() === key) {
+      this.sortDir.update((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      this.sortKey.set(key);
+      this.sortDir.set('asc');
+    }
+  }
+
+  sortArrow(key: 'name' | 'location'): string {
+    if (this.sortKey() !== key) {
+      return '';
+    }
+    return this.sortDir() === 'asc' ? '▲' : '▼';
+  }
 
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);

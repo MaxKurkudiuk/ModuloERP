@@ -193,4 +193,18 @@ describe('WarehouseList', () => {
     expect(navigations).toEqual([[['/inventory', 3, 'stocks']]]);
     expect(component.isExpanded(3)).toBe(false);
   });
+
+  it('sorts warehouses by name ascending, then descending on second click', () => {
+    component.warehouses.set([
+      { id: 2, name: 'Схід', location: 'Харків' },
+      { id: 1, name: 'Центральний', location: 'Київ' },
+    ]);
+
+    expect(component.filteredWarehouses().map((w) => w.id)).toEqual([2, 1]);
+    component.toggleSort('name');
+    expect(component.filteredWarehouses().map((w) => w.id)).toEqual([2, 1]);
+    component.toggleSort('name');
+    expect(component.filteredWarehouses().map((w) => w.id)).toEqual([1, 2]);
+    expect(component.sortArrow('name')).toBe('▼');
+  });
 });
