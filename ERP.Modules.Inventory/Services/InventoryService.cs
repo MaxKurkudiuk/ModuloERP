@@ -115,7 +115,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         }).ToList();
     }
 
-    public async Task<StockDto> AdjustStockAsync(AdjustStockDto dto)
+    public async Task<StockDto> AdjustStockAsync(AdjustStockDto dto, string createdBy)
     {
         var warehouse = await _inventoryDb.Warehouses
             .FirstOrDefaultAsync(w => w.Id == dto.WarehouseId)
@@ -151,6 +151,19 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
             stock.UpdatedAt = DateTime.UtcNow;
         }
 
+        // Journal (Stage 15.2): the movement shares this SaveChanges, so stock
+        // and log commit atomically. Sign decides the type: receive vs write-off.
+        _inventoryDb.StockMovements.Add(new StockMovement
+        {
+            SourceWarehouseId = dto.WarehouseId,
+            TargetWarehouseId = null,
+            ItemId = dto.ItemId,
+            Type = dto.Quantity >= 0 ? StockMovementType.Inbound : StockMovementType.Outbound,
+            Quantity = Math.Abs(dto.Quantity),
+            CreatedBy = NormalizeActor(createdBy),
+            CreatedAt = DateTime.UtcNow,
+        });
+
         await _inventoryDb.SaveChangesAsync();
 
         var item = await _coreDb.Items
@@ -170,7 +183,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
 
     // Atomic warehouse-to-warehouse move: both legs commit together, so a
     // failure can never lose units between two separate adjust calls.
-    public async Task<StockDto> TransferStockAsync(TransferStockDto dto)
+    public async Task<StockDto> TransferStockAsync(TransferStockDto dto, string createdBy)
     {
         var fromWarehouse = await _inventoryDb.Warehouses
             .FirstOrDefaultAsync(w => w.Id == dto.FromWarehouseId)
@@ -213,6 +226,19 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
                 target.UpdatedAt = DateTime.UtcNow;
             }
 
+            // Journal (Stage 15.2): one Transfer row per move, inside the same
+            // transaction — a rollback wipes the log together with the legs.
+            _inventoryDb.StockMovements.Add(new StockMovement
+            {
+                SourceWarehouseId = dto.FromWarehouseId,
+                TargetWarehouseId = dto.ToWarehouseId,
+                ItemId = dto.ItemId,
+                Type = StockMovementType.Transfer,
+                Quantity = dto.Quantity,
+                CreatedBy = NormalizeActor(createdBy),
+                CreatedAt = DateTime.UtcNow,
+            });
+
             await _inventoryDb.SaveChangesAsync();
             await transaction.CommitAsync();
 
@@ -243,4 +269,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         Name = warehouse.Name,
         Location = warehouse.Location,
     };
+
+    private static string NormalizeActor(string createdBy)
+        => string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim();
 }

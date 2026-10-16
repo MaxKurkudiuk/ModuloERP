@@ -21,11 +21,12 @@
 ---
 
 ## 🔄 Крок 2. Бекенд: Інтеграція в бізнес-логіку операцій
-* [ ] **Впровадити логування в існуючі сервіси:**
-  * Додати запис у таблицю `StockMovements` всередині транзакції оприбуткування.
-  * Додати запис всередині транзакції списання.
-  * Додати запис всередині транзакції переміщення (фіксувати як один рядок типу `Transfer` із заповненими `SourceWarehouseId` та `TargetWarehouseId`).
-* [ ] **Розширити покриття тестами:** Додати перевірку створення логу в `StockTransferTests`.
+* [x] **Впровадити логування в існуючі сервіси:** (`InventoryService`, `StocksController`, `IInventoryService`)
+  * `AdjustStockAsync`: запис `Inbound` (знак ≥ 0) / `Outbound` (від'ємний), `Quantity = |delta|`, в тому ж `SaveChanges` — сток і журнал компустяться атомарно.
+  * `TransferStockAsync`: один рядок `Transfer` із заповненими `SourceWarehouseId` + `TargetWarehouseId` всередині існуючої явної транзакції — rollback стирає журнал разом з ногами.
+  * `CreatedBy` йде окремим параметром з контролера (`User.Identity?.Name`, JWT кладе username в `ClaimTypes.Name`; fallback `"system"` + trim у сервісі) — не з DTO, щоб його не можна було підробити.
+* [x] **Розширити покриття тестами:** `StockTransferTests.TransferStock_CreatesSingleTransferMovementLog` + новий `StockMovementTests` (Inbound/Outbound через HTTP). Усі три перевіряють атрибуцію `CreatedBy == "test-manager"`. `dotnet test` 34/34.
+* [ ] ⚠️ Відомий прогалина (поза планом): `OrderCreatedEventHandler` / `OrderCancelledEventHandler` мутають стоки напряму через `DbContext` в обхід сервісу — продажі/скасування в журнал поки не пишуть. Кандидат на наступний крок, якщо потрібна повна звірка журналу із залишками.
 
 ---
 

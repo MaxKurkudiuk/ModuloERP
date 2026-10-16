@@ -22,7 +22,7 @@ public class StocksController(
 
     [HttpPost("adjust")]
     public async Task<ActionResult<StockDto>> AdjustStock(AdjustStockDto request)
-        => Ok(await _inventory.AdjustStockAsync(request));
+        => Ok(await _inventory.AdjustStockAsync(request, User.Identity?.Name ?? "system"));
 
     [HttpPost("transfer")]
     public async Task<ActionResult<StockDto>> TransferStock(TransferStockDto request)
@@ -37,6 +37,6 @@ public class StocksController(
             return ValidationProblem(ModelState);
         }
 
-        return Ok(await _inventory.TransferStockAsync(request));
+        return Ok(await _inventory.TransferStockAsync(request, User.Identity?.Name ?? "system"));
     }
 }

@@ -5,6 +5,7 @@ using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Inventory.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -89,7 +90,7 @@ public class StockTransferTests(TestFixture fixture)
 
     [Fact]
     public async Task TransferStock_UnknownWarehouse_Returns404()
-    {
+    {        
         var client = _fixture.Client;
         var token = await _fixture.LoginAsManagerAsync();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -105,6 +106,41 @@ public class StockTransferTests(TestFixture fixture)
         });
 
         Assert.Equal(HttpStatusCode.NotFound, transfer.StatusCode);
+    }
+
+    [Fact]
+    public async Task TransferStock_CreatesSingleTransferMovementLog()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var itemId = await CreateItemAsync($"STOCK-TR-{Guid.NewGuid():N}");
+        var fromId = await CreateWarehouseAsync(client, $"WH tr-from {Guid.NewGuid():N}");
+        var toId = await CreateWarehouseAsync(client, $"WH tr-to {Guid.NewGuid():N}");
+        await AdjustAsync(client, fromId, itemId, 10);
+
+        // The receive above logs its own Inbound row; the transfer must add
+        // exactly one Transfer row attributed to the manager.
+        var transfer = await client.PostAsJsonAsync("/api/stocks/transfer", new
+        {
+            fromWarehouseId = fromId,
+            toWarehouseId = toId,
+            itemId,
+            quantity = 4,
+        });
+        transfer.EnsureSuccessStatusCode();
+
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var movements = await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().StockMovements
+            .Where(m => m.ItemId == itemId && (m.SourceWarehouseId == fromId || m.TargetWarehouseId == toId))
+            .ToListAsync();
+
+        var logged = Assert.Single(movements, m => m.Type == StockMovementType.Transfer);
+        Assert.Equal(fromId, logged.SourceWarehouseId);
+        Assert.Equal(toId, logged.TargetWarehouseId);
+        Assert.Equal(4, logged.Quantity);
+        Assert.Equal("test-manager", logged.CreatedBy);
     }
 
     private async Task<int> CreateWarehouseAsync(HttpClient client, string name)
