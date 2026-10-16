@@ -181,6 +181,21 @@ public class StockMovementTests(TestFixture fixture)
     }
 
     [Fact]
+    public async Task GetMovements_DateWithoutTimeZone_DoesNotFail()
+    {
+        // The frontend date picker sends bare local bounds ("2026-10-16T00:00:00",
+        // no offset), which Npgsql rejects against timestamptz — must be 200, not 500.
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var response = await client.GetAsync(
+            "/api/stocks/movements?fromDate=2020-01-01T00:00:00&toDate=2999-12-31T23:59:59");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task GetMovements_Anonymous_Returns401()
     {
         var client = _fixture.Client;

@@ -40,8 +40,12 @@ describe('MovementsService', () => {
     expect(req.request.params.get('pageSize')).toBe('20');
     expect(req.request.params.get('warehouseId')).toBe('3');
     expect(req.request.params.get('type')).toBe('2');
-    expect(req.request.params.get('fromDate')).toBe('2026-10-01T00:00:00');
-    expect(req.request.params.get('toDate')).toBe('2026-10-16T23:59:59');
+    expect(req.request.params.get('fromDate')).toBe(
+      new Date('2026-10-01T00:00:00').toISOString(),
+    );
+    expect(req.request.params.get('toDate')).toBe(
+      new Date('2026-10-16T23:59:59').toISOString(),
+    );
     req.flush({ items: [], totalCount: 0, page: 2, pageSize: 20 });
     http.verify();
   });

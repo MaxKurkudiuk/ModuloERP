@@ -39,7 +39,8 @@
   * `Include/Join` для назв: склади — зі свого контексту, товари (`ItemCode`, `ItemName`) — read-join до Core тим самим прийомом, що `GetStocksByWarehouseAsync`; відсутні — `"—"`.
   * Enum серіалізується числом (дефолтний `AddControllers()`, як і `OrderStatus`) — фронт 15.4 мапитиме числа.
   * Auth — ті ж ролі контролера (`Admin,Manager,WarehouseWorker`); без токена → 401.
-  * Покрито 4 тестами в `StockMovementTests` (порядок + джойни, фільтри склад/тип/дата, пагінація, 401). `dotnet test` 38/38.
+  * Фікс дат (баг з UI): фронт шле межі локальної доби як UTC ISO (з `Z`), бекенд нормалізує будь-який `Kind` в UTC (`EnsureUtc`) — Npgsql відкидає `Unspecified`-параметри проти `timestamptz` з HTTP 500. Покрито тестом `GetMovements_DateWithoutTimeZone_DoesNotFail`.
+  * Покрито 5 тестами в `StockMovementTests` (порядок + джойни, фільтри склад/тип/дата, дата без зони, пагінація, 401). `dotnet test` 39/39.
 
 ---
 

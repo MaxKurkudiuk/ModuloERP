@@ -136,11 +136,11 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         }
         if (query.FromDate.HasValue)
         {
-            filtered = filtered.Where(m => m.CreatedAt >= query.FromDate.Value);
+            filtered = filtered.Where(m => m.CreatedAt >= EnsureUtc(query.FromDate.Value));
         }
         if (query.ToDate.HasValue)
         {
-            filtered = filtered.Where(m => m.CreatedAt <= query.ToDate.Value);
+            filtered = filtered.Where(m => m.CreatedAt <= EnsureUtc(query.ToDate.Value));
         }
 
         var total = await filtered.CountAsync();
@@ -353,4 +353,13 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
 
     private static string NormalizeActor(string createdBy)
         => string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim();
+
+    // Npgsql rejects Unspecified-Kind parameters against timestamptz columns
+    // (HTTP 500); normalize so any client date shape is safe to compare.
+    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
 }

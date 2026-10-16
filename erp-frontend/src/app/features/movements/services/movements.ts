@@ -26,12 +26,13 @@ export class MovementsService {
 }
 
 // <input type="date"> gives a bare yyyy-MM-dd; the backend compares against
-// full timestamps, so an empty value means "no bound", otherwise the whole day
-// counts (toDate is inclusive through 23:59:59).
+// UTC timestamps, so an empty value means "no bound", otherwise the whole
+// *local* day counts (sent as UTC ISO — with a Z suffix, which also keeps
+// Npgsql happy against its timestamptz column).
 function toStartOfDay(date: string): string | undefined {
-  return date === '' ? undefined : `${date}T00:00:00`;
+  return date === '' ? undefined : new Date(`${date}T00:00:00`).toISOString();
 }
 
 function toEndOfDay(date: string): string | undefined {
-  return date === '' ? undefined : `${date}T23:59:59`;
+  return date === '' ? undefined : new Date(`${date}T23:59:59`).toISOString();
 }
