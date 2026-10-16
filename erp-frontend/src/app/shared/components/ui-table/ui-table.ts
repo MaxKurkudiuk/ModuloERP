@@ -7,6 +7,9 @@ export interface TableColumn {
   align?: 'left' | 'center' | 'right';
 }
 
+// Optional per-row class (e.g. alert highlighting); defaults to no extra class.
+export type TableRowClass = (row: Record<string, unknown>) => string;
+
 @Component({
   selector: 'app-ui-table',
   imports: [],
@@ -17,6 +20,7 @@ export class UiTable {
   @Input() data: Record<string, unknown>[] = [];
   @Input() columns: TableColumn[] = [];
   @Input() showActions = false;
+  @Input() rowClass: TableRowClass = () => '';
 
   get columnCount(): number {
     return this.columns.length + (this.showActions ? 1 : 0);

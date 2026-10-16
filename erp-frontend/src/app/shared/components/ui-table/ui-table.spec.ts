@@ -25,4 +25,8 @@ describe('UiTable', () => {
     expect(component.cellAlign({ key: 'n', label: 'N', type: 'number' })).toBe('text-right');
     expect(component.cellAlign({ key: 't', label: 'T' })).toBe('text-left');
   });
+
+  it('applies no row class by default', () => {
+    expect(component.rowClass({ quantity: 0 })).toBe('');
+  });
 });
