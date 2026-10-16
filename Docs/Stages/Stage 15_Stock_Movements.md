@@ -26,7 +26,7 @@
   * `TransferStockAsync`: один рядок `Transfer` із заповненими `SourceWarehouseId` + `TargetWarehouseId` всередині існуючої явної транзакції — rollback стирає журнал разом з ногами.
   * `CreatedBy` йде окремим параметром з контролера (`User.Identity?.Name`, JWT кладе username в `ClaimTypes.Name`; fallback `"system"` + trim у сервісі) — не з DTO, щоб його не можна було підробити.
 * [x] **Розширити покриття тестами:** `StockTransferTests.TransferStock_CreatesSingleTransferMovementLog` + новий `StockMovementTests` (Inbound/Outbound через HTTP). Усі три перевіряють атрибуцію `CreatedBy == "test-manager"`. `dotnet test` 34/34.
-* [ ] ⚠️ Відомий прогалина (поза планом): `OrderCreatedEventHandler` / `OrderCancelledEventHandler` мутають стоки напряму через `DbContext` в обхід сервісу — продажі/скасування в журнал поки не пишуть. Кандидат на наступний крок, якщо потрібна повна звірка журналу із залишками.
+* [x] **Журналювання замовлень (доповнення 15.2):** `OrderCreatedEventHandler` пише по одному `Outbound`-рядку на позицію, `OrderCancelledEventHandler` — по одному `Inbound`-рядку (компенсація), обидва в тому ж `SaveChanges`. Події не несуть username, тому `CreatedBy = "Замовлення #id"` — ручні операції видно за іменем користувача, системні — за номером замовлення. Перевірено розширенням `SuccessfulSaleTests` (Outbound + атрибуція) і `CancelPendingOrder` (Inbound повернення + Outbound продажу).
 
 ---
 
