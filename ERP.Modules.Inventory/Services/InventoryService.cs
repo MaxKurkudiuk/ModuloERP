@@ -115,6 +115,87 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         }).ToList();
     }
 
+    // Journal (Stage 15.3): newest first, warehouse filter matches either leg
+    // (a transfer belongs to both sides' history). Names are joined from the
+    // Inventory and Core contexts — same read-join pattern as stocks.
+    public async Task<PagedResult<StockMovementDto>> GetMovementsAsync(StockMovementQuery query)
+    {
+        var page = query.Page < 1 ? 1 : query.Page;
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
+        var filtered = _inventoryDb.StockMovements.AsNoTracking().AsQueryable();
+        if (query.WarehouseId.HasValue)
+        {
+            var warehouseId = query.WarehouseId.Value;
+            filtered = filtered.Where(m =>
+                m.SourceWarehouseId == warehouseId || m.TargetWarehouseId == warehouseId);
+        }
+        if (query.Type.HasValue)
+        {
+            filtered = filtered.Where(m => m.Type == query.Type.Value);
+        }
+        if (query.FromDate.HasValue)
+        {
+            filtered = filtered.Where(m => m.CreatedAt >= query.FromDate.Value);
+        }
+        if (query.ToDate.HasValue)
+        {
+            filtered = filtered.Where(m => m.CreatedAt <= query.ToDate.Value);
+        }
+
+        var total = await filtered.CountAsync();
+
+        var rows = await filtered
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        var warehouseIds = rows.Select(m => m.SourceWarehouseId)
+            .Concat(rows.Where(m => m.TargetWarehouseId.HasValue).Select(m => m.TargetWarehouseId!.Value))
+            .Distinct()
+            .ToList();
+        var warehouses = await _inventoryDb.Warehouses
+            .AsNoTracking()
+            .Where(w => warehouseIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id);
+
+        var itemIds = rows.Select(m => m.ItemId).Distinct().ToList();
+        var items = await _coreDb.Items
+            .AsNoTracking()
+            .Where(i => itemIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id);
+
+        return new PagedResult<StockMovementDto>
+        {
+            Items = rows.Select(m =>
+            {
+                warehouses.TryGetValue(m.SourceWarehouseId, out var source);
+                warehouses.TryGetValue(m.TargetWarehouseId ?? -1, out var target);
+                items.TryGetValue(m.ItemId, out var item);
+                return new StockMovementDto
+                {
+                    Id = m.Id,
+                    Type = m.Type,
+                    Quantity = m.Quantity,
+                    CreatedBy = m.CreatedBy,
+                    CreatedAt = m.CreatedAt,
+                    ItemId = m.ItemId,
+                    ItemCode = item?.Code ?? "—",
+                    ItemName = item?.Name ?? "—",
+                    SourceWarehouseId = m.SourceWarehouseId,
+                    SourceWarehouseName = source?.Name ?? "—",
+                    TargetWarehouseId = m.TargetWarehouseId,
+                    TargetWarehouseName = target?.Name,
+                };
+            }).ToList(),
+            TotalCount = total,
+            Page = page,
+            PageSize = pageSize,
+        };
+    }
+
     public async Task<StockDto> AdjustStockAsync(AdjustStockDto dto, string createdBy)
     {
         var warehouse = await _inventoryDb.Warehouses

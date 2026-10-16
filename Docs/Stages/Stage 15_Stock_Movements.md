@@ -31,11 +31,15 @@
 ---
 
 ## 📡 Крок 3. Бекенд: API Ендпоінти
-* [ ] **Реалізувати `GET /api/stocks/movements`:**
-  * Загальний список рухів з підтримкою пагінації (`page`, `pageSize`).
-  * Додати фільтрацію за `WarehouseId` (для перегляду історії конкретного складу).
-  * Додати фільтрацію за датами (`fromDate`, `toDate`) та типом операції.
-  * Налаштувати `Include/Join` для підтягування назв товарів (`Item.Name`, `Item.Sku`) та назв складів.
+* [x] **Реалізувати `GET /api/stocks/movements`:** (`StockMovementDto`, `StockMovementQuery`, `PagedResult<T>`, `IInventoryService.GetMovementsAsync`, `StocksController.GetMovements`)
+  * Загальний список рухів з підтримкою пагінації (`page`, `pageSize`; дефолти 1/20, `pageSize` клампиться 1…100; відповідь `{ items, totalCount, page, pageSize }`).
+  * Фільтрація за `WarehouseId` — збігається з будь-якою ногою (переміщення належить історії обох складів).
+  * Фільтрація за датами (`fromDate`, `toDate` по `CreatedAt`) та типом операції (`type`: 0/1/2 або ім'ям enum).
+  * Сортування — нові зверху (`CreatedAt` desc, тайбрейк `Id` desc).
+  * `Include/Join` для назв: склади — зі свого контексту, товари (`ItemCode`, `ItemName`) — read-join до Core тим самим прийомом, що `GetStocksByWarehouseAsync`; відсутні — `"—"`.
+  * Enum серіалізується числом (дефолтний `AddControllers()`, як і `OrderStatus`) — фронт 15.4 мапитиме числа.
+  * Auth — ті ж ролі контролера (`Admin,Manager,WarehouseWorker`); без токена → 401.
+  * Покрито 4 тестами в `StockMovementTests` (порядок + джойни, фільтри склад/тип/дата, пагінація, 401). `dotnet test` 38/38.
 
 ---
 

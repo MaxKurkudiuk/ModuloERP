@@ -20,6 +20,11 @@ public class StocksController(
     public async Task<ActionResult<IReadOnlyList<StockDto>>> GetStocks(int warehouseId)
         => Ok(await _inventory.GetStocksByWarehouseAsync(warehouseId));
 
+    [HttpGet("movements")]
+    public async Task<ActionResult<PagedResult<StockMovementDto>>> GetMovements(
+        [FromQuery] StockMovementQuery query)
+        => Ok(await _inventory.GetMovementsAsync(query));
+
     [HttpPost("adjust")]
     public async Task<ActionResult<StockDto>> AdjustStock(AdjustStockDto request)
         => Ok(await _inventory.AdjustStockAsync(request, User.Identity?.Name ?? "system"));
