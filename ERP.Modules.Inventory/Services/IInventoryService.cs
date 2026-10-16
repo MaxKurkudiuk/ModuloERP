@@ -11,6 +11,7 @@ public interface IInventoryService
     Task<WarehouseDto> UpdateWarehouseAsync(int id, UpdateWarehouseDto dto);
     Task DeleteWarehouseAsync(int id);
     Task<IReadOnlyList<StockDto>> GetStocksByWarehouseAsync(int warehouseId);
-    Task<StockDto> AdjustStockAsync(AdjustStockDto dto);
-    Task<StockDto> TransferStockAsync(TransferStockDto dto);
+    Task<PagedResult<StockMovementDto>> GetMovementsAsync(StockMovementQuery query);
+    Task<StockDto> AdjustStockAsync(AdjustStockDto dto, string createdBy);
+    Task<StockDto> TransferStockAsync(TransferStockDto dto, string createdBy);
 }

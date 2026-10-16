@@ -5,6 +5,7 @@ using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Inventory.Entities;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,21 @@ public class OrderStatusTests(TestFixture fixture)
         Assert.Equal(3, body.GetProperty("status").GetInt32());
         Assert.False(body.GetProperty("refundRequired").GetBoolean());
         Assert.Equal(10, await StockOfAsync(warehouseId, itemId));
+
+        // Journal (Stage 15.2): the cancel compensation leaves one Inbound row
+        // attributed to the order (the sale itself logged one Outbound row;
+        // the initial receive logged an Inbound row under the manager's name).
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var movements = scope.ServiceProvider.GetRequiredService<InventoryDbContext>().StockMovements
+                .Where(m => m.SourceWarehouseId == warehouseId && m.ItemId == itemId)
+                .ToList();
+            var returned = Assert.Single(movements,
+                m => m.Type == StockMovementType.Inbound
+                    && m.CreatedBy == $"Замовлення #{orderId}");
+            Assert.Equal(3, returned.Quantity);
+            Assert.Single(movements, m => m.Type == StockMovementType.Outbound);
+        }
     }
 
     [Fact]

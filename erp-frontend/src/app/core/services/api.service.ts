@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -11,8 +11,21 @@ export class ApiService {
 
   constructor(private http: HttpClient) {}
 
-  get<T>(endpoint: string): Observable<T> {
-    return this.http.get<T>(`${this.baseUrl}/${endpoint}`);
+  // Optional query skips null/undefined/empty values, the rest go as strings.
+  get<T>(
+    endpoint: string,
+    query?: Record<string, string | number | boolean | null | undefined>,
+  ): Observable<T> {
+    let params: HttpParams | undefined;
+    if (query) {
+      params = new HttpParams();
+      for (const [key, value] of Object.entries(query)) {
+        if (value !== null && value !== undefined && value !== '') {
+          params = params.set(key, String(value));
+        }
+      }
+    }
+    return this.http.get<T>(`${this.baseUrl}/${endpoint}`, { params });
   }
 
   post<T>(endpoint: string, body: unknown): Observable<T> {

@@ -115,7 +115,88 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         }).ToList();
     }
 
-    public async Task<StockDto> AdjustStockAsync(AdjustStockDto dto)
+    // Journal (Stage 15.3): newest first, warehouse filter matches either leg
+    // (a transfer belongs to both sides' history). Names are joined from the
+    // Inventory and Core contexts — same read-join pattern as stocks.
+    public async Task<PagedResult<StockMovementDto>> GetMovementsAsync(StockMovementQuery query)
+    {
+        var page = query.Page < 1 ? 1 : query.Page;
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
+        var filtered = _inventoryDb.StockMovements.AsNoTracking().AsQueryable();
+        if (query.WarehouseId.HasValue)
+        {
+            var warehouseId = query.WarehouseId.Value;
+            filtered = filtered.Where(m =>
+                m.SourceWarehouseId == warehouseId || m.TargetWarehouseId == warehouseId);
+        }
+        if (query.Type.HasValue)
+        {
+            filtered = filtered.Where(m => m.Type == query.Type.Value);
+        }
+        if (query.FromDate.HasValue)
+        {
+            filtered = filtered.Where(m => m.CreatedAt >= EnsureUtc(query.FromDate.Value));
+        }
+        if (query.ToDate.HasValue)
+        {
+            filtered = filtered.Where(m => m.CreatedAt <= EnsureUtc(query.ToDate.Value));
+        }
+
+        var total = await filtered.CountAsync();
+
+        var rows = await filtered
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        var warehouseIds = rows.Select(m => m.SourceWarehouseId)
+            .Concat(rows.Where(m => m.TargetWarehouseId.HasValue).Select(m => m.TargetWarehouseId!.Value))
+            .Distinct()
+            .ToList();
+        var warehouses = await _inventoryDb.Warehouses
+            .AsNoTracking()
+            .Where(w => warehouseIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id);
+
+        var itemIds = rows.Select(m => m.ItemId).Distinct().ToList();
+        var items = await _coreDb.Items
+            .AsNoTracking()
+            .Where(i => itemIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id);
+
+        return new PagedResult<StockMovementDto>
+        {
+            Items = rows.Select(m =>
+            {
+                warehouses.TryGetValue(m.SourceWarehouseId, out var source);
+                warehouses.TryGetValue(m.TargetWarehouseId ?? -1, out var target);
+                items.TryGetValue(m.ItemId, out var item);
+                return new StockMovementDto
+                {
+                    Id = m.Id,
+                    Type = m.Type,
+                    Quantity = m.Quantity,
+                    CreatedBy = m.CreatedBy,
+                    CreatedAt = m.CreatedAt,
+                    ItemId = m.ItemId,
+                    ItemCode = item?.Code ?? "—",
+                    ItemName = item?.Name ?? "—",
+                    SourceWarehouseId = m.SourceWarehouseId,
+                    SourceWarehouseName = source?.Name ?? "—",
+                    TargetWarehouseId = m.TargetWarehouseId,
+                    TargetWarehouseName = target?.Name,
+                };
+            }).ToList(),
+            TotalCount = total,
+            Page = page,
+            PageSize = pageSize,
+        };
+    }
+
+    public async Task<StockDto> AdjustStockAsync(AdjustStockDto dto, string createdBy)
     {
         var warehouse = await _inventoryDb.Warehouses
             .FirstOrDefaultAsync(w => w.Id == dto.WarehouseId)
@@ -151,6 +232,19 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
             stock.UpdatedAt = DateTime.UtcNow;
         }
 
+        // Journal (Stage 15.2): the movement shares this SaveChanges, so stock
+        // and log commit atomically. Sign decides the type: receive vs write-off.
+        _inventoryDb.StockMovements.Add(new StockMovement
+        {
+            SourceWarehouseId = dto.WarehouseId,
+            TargetWarehouseId = null,
+            ItemId = dto.ItemId,
+            Type = dto.Quantity >= 0 ? StockMovementType.Inbound : StockMovementType.Outbound,
+            Quantity = Math.Abs(dto.Quantity),
+            CreatedBy = NormalizeActor(createdBy),
+            CreatedAt = DateTime.UtcNow,
+        });
+
         await _inventoryDb.SaveChangesAsync();
 
         var item = await _coreDb.Items
@@ -170,7 +264,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
 
     // Atomic warehouse-to-warehouse move: both legs commit together, so a
     // failure can never lose units between two separate adjust calls.
-    public async Task<StockDto> TransferStockAsync(TransferStockDto dto)
+    public async Task<StockDto> TransferStockAsync(TransferStockDto dto, string createdBy)
     {
         var fromWarehouse = await _inventoryDb.Warehouses
             .FirstOrDefaultAsync(w => w.Id == dto.FromWarehouseId)
@@ -213,6 +307,19 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
                 target.UpdatedAt = DateTime.UtcNow;
             }
 
+            // Journal (Stage 15.2): one Transfer row per move, inside the same
+            // transaction — a rollback wipes the log together with the legs.
+            _inventoryDb.StockMovements.Add(new StockMovement
+            {
+                SourceWarehouseId = dto.FromWarehouseId,
+                TargetWarehouseId = dto.ToWarehouseId,
+                ItemId = dto.ItemId,
+                Type = StockMovementType.Transfer,
+                Quantity = dto.Quantity,
+                CreatedBy = NormalizeActor(createdBy),
+                CreatedAt = DateTime.UtcNow,
+            });
+
             await _inventoryDb.SaveChangesAsync();
             await transaction.CommitAsync();
 
@@ -242,5 +349,17 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         Id = warehouse.Id,
         Name = warehouse.Name,
         Location = warehouse.Location,
+    };
+
+    private static string NormalizeActor(string createdBy)
+        => string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim();
+
+    // Npgsql rejects Unspecified-Kind parameters against timestamptz columns
+    // (HTTP 500); normalize so any client date shape is safe to compare.
+    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
 }

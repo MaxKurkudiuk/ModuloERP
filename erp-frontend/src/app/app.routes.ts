@@ -30,6 +30,11 @@ export const routes: Routes = [
         path: 'catalog',
         loadChildren: () =>
           import('./features/catalog/catalog.routes').then((m) => m.CATALOG_ROUTES),
+      },
+      {
+        path: 'movements',
+        loadChildren: () =>
+          import('./features/movements/movements.routes').then((m) => m.MOVEMENTS_ROUTES),
       }
     ]
   }

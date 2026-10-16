@@ -51,6 +51,50 @@ namespace ERP.Modules.Inventory.Data.Migrations
                     b.ToTable("Stocks", "inventory");
                 });
 
+            modelBuilder.Entity("ERP.Modules.Inventory.Entities.StockMovement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SourceWarehouseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TargetWarehouseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("SourceWarehouseId");
+
+                    b.HasIndex("TargetWarehouseId");
+
+                    b.HasIndex("Type");
+
+                    b.ToTable("StockMovements", "inventory");
+                });
+
             modelBuilder.Entity("ERP.Modules.Inventory.Entities.Warehouse", b =>
                 {
                     b.Property<int>("Id")
@@ -86,6 +130,24 @@ namespace ERP.Modules.Inventory.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Warehouse");
+                });
+
+            modelBuilder.Entity("ERP.Modules.Inventory.Entities.StockMovement", b =>
+                {
+                    b.HasOne("ERP.Modules.Inventory.Entities.Warehouse", "SourceWarehouse")
+                        .WithMany()
+                        .HasForeignKey("SourceWarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ERP.Modules.Inventory.Entities.Warehouse", "TargetWarehouse")
+                        .WithMany()
+                        .HasForeignKey("TargetWarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("SourceWarehouse");
+
+                    b.Navigation("TargetWarehouse");
                 });
 #pragma warning restore 612, 618
         }

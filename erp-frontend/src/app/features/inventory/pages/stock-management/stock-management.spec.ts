@@ -160,6 +160,16 @@ describe('StockManagement', () => {
     expect(component.itemError()).toBe('Оберіть товар зі списку.');
   });
 
+  it('links to the journal preset with the current warehouse', () => {
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector(
+      'a[href*="/movements"]',
+    ) as HTMLAnchorElement;
+
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toContain('warehouseId=1');
+  });
+
   it('quick-creates an item and auto-selects it in the picker', () => {
     component.startQuickCreate();
     component.quickForm.controls.code.setValue('SKU-099');

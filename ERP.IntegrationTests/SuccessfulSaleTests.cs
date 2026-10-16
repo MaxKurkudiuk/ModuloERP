@@ -5,6 +5,7 @@ using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Inventory.Entities;
 using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,5 +80,13 @@ public class SuccessfulSaleTests
         var remaining = await services.GetRequiredService<InventoryDbContext>().Stocks
             .SingleAsync(s => s.WarehouseId == warehouseId && s.ItemId == itemId);
         Assert.Equal(7, remaining.Quantity);
+
+        // Journal (Stage 15.2): the sale leaves one Outbound row attributed to the order.
+        var logged = await services.GetRequiredService<InventoryDbContext>().StockMovements
+            .SingleAsync(m => m.SourceWarehouseId == warehouseId
+                && m.ItemId == itemId
+                && m.Type == StockMovementType.Outbound);
+        Assert.Equal(3, logged.Quantity);
+        Assert.Equal($"Замовлення #{created.Id}", logged.CreatedBy);
     }
 }
