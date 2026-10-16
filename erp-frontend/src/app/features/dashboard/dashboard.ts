@@ -25,7 +25,7 @@ export class Dashboard implements OnInit {
     { key: 'itemCode', label: 'Артикул' },
     { key: 'itemName', label: 'Назва товару' },
     { key: 'warehouseName', label: 'Склад' },
-    { key: 'quantity', label: 'Залишок', align: 'center' as const },
+    { key: 'quantity', label: 'Залишок', align: 'right' as const },
   ];
 
   readonly lowStockRows = computed<Record<string, unknown>[]>(() =>
