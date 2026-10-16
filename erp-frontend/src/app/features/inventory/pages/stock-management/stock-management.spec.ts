@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 
+import { CatalogService } from '../../../catalog/services/catalog';
 import { CatalogItem } from '../../../sales/models/sales.models';
 import {
   StockRow,
@@ -34,9 +35,22 @@ describe('StockManagement', () => {
   let component: StockManagement;
   let fixture: ComponentFixture<StockManagement>;
   let transfers: TransferStockRequest[];
+  let created: unknown[];
+  let catalogStub: {
+    getItems: () => Observable<unknown>;
+    createItem: (item: unknown) => Observable<CatalogItem>;
+  };
 
   beforeEach(async () => {
     transfers = [];
+    created = [];
+    catalogStub = {
+      getItems: () => of([]),
+      createItem: (item: unknown) => {
+        created.push(item);
+        return of({ id: 99, code: 'SKU-099', name: 'Новий', basePrice: 10 });
+      },
+    };
     const inventoryStub = {
       getStocks: () => of(STOCKS.map((s) => ({ ...s }))),
       getCatalogItems: () => of(CATALOG.map((c) => ({ ...c }))),
@@ -50,7 +64,11 @@ describe('StockManagement', () => {
     };
     await TestBed.configureTestingModule({
       imports: [StockManagement],
-      providers: [provideRouter([]), { provide: InventoryService, useValue: inventoryStub }],
+      providers: [
+        provideRouter([]),
+        { provide: InventoryService, useValue: inventoryStub },
+        { provide: CatalogService, useValue: catalogStub },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(StockManagement);
@@ -140,5 +158,42 @@ describe('StockManagement', () => {
     component.save();
 
     expect(component.itemError()).toBe('Оберіть товар зі списку.');
+  });
+
+  it('quick-creates an item and auto-selects it in the picker', () => {
+    component.startQuickCreate();
+    component.quickForm.controls.code.setValue('SKU-099');
+    component.quickForm.controls.name.setValue('Новий товар');
+    component.quickForm.controls.basePrice.setValue(10);
+
+    component.saveQuickItem();
+
+    expect(created).toEqual([{ code: 'SKU-099', name: 'Новий товар', basePrice: 10 }]);
+    expect(component.isCreatingItem()).toBe(false);
+    expect(component.selectedItem()?.id).toBe(99);
+    expect(component.catalog().some((c) => c.id === 99)).toBe(true);
+  });
+
+  it('shows the backend message when the quick-created code is taken', () => {
+    catalogStub.createItem = () => throwError(() => ({ error: { detail: 'Taken.' } }));
+    component.startQuickCreate();
+    component.quickForm.controls.code.setValue('SKU-001');
+    component.quickForm.controls.name.setValue('Дублікат');
+    component.quickForm.controls.basePrice.setValue(10);
+
+    component.saveQuickItem();
+
+    expect(component.quickError()).toBe('Taken.');
+    expect(component.isCreatingItem()).toBe(true);
+    expect(component.selectedItem()).toBeNull();
+  });
+
+  it('does not quick-create an invalid form', () => {
+    component.startQuickCreate();
+
+    component.saveQuickItem();
+
+    expect(created).toEqual([]);
+    expect(component.quickForm.invalid).toBe(true);
   });
 });

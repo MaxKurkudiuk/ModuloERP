@@ -25,40 +25,89 @@
 <app-ui-modal [(isOpen)]="showModal" title="Оприбуткування / списання / переміщення">
   <form [formGroup]="form" (ngSubmit)="save()" class="space-y-4">
     <div class="relative">
-      <label class="block text-sm font-medium text-slate-700 mb-1" for="item-search">
-        Товар
-      </label>
-      <input
-        id="item-search"
-        [formControl]="searchControl"
-        placeholder="Почніть вводити назву або SKU..."
-        autocomplete="off"
-        (focus)="showDropdown.set(true)"
-        (blur)="showDropdown.set(false)"
-        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-      @if (showDropdown() && filteredCatalog().length > 0) {
-        <ul class="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-slate-300 bg-white shadow-lg">
-          @for (c of filteredCatalog(); track c.id) {
-            <li>
-              <button
-                type="button"
-                (mousedown)="selectItem(c)"
-                class="block w-full px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100"
-              >
-                {{ c.code }} · {{ c.name }}
-              </button>
-            </li>
+      <div class="mb-1 flex items-center justify-between">
+        <label class="block text-sm font-medium text-slate-700" for="item-search">
+          Товар
+        </label>
+        @if (!isCreatingItem()) {
+          <button
+            type="button"
+            (click)="startQuickCreate()"
+            class="text-sm font-medium text-blue-600 hover:text-blue-800"
+          >
+            + Створити новий товар
+          </button>
+        }
+      </div>
+      @if (isCreatingItem()) {
+        <div class="space-y-3 rounded-md border border-blue-200 bg-blue-50/50 p-3">
+          <app-ui-input
+            [control]="quickForm.controls.code"
+            label="Артикул (SKU)"
+            placeholder="Формат: SKU-000"
+          />
+          <app-ui-input
+            [control]="quickForm.controls.name"
+            label="Назва"
+            placeholder="Напр. Ноутбук"
+          />
+          <app-ui-input
+            [control]="quickForm.controls.basePrice"
+            label="Ціна"
+            type="number"
+            [min]="0"
+            placeholder="Напр. 100"
+          />
+          @if (quickError()) {
+            <p class="text-sm text-red-600">{{ quickError() }}</p>
           }
-        </ul>
-      }
-      @if (itemError() !== null) {
-        <p class="text-red-500 text-sm mt-1">{{ itemError() }}</p>
-      }
-      @if (selectedItem() !== null && !isLoading()) {
-        <p class="mt-1 text-sm text-slate-500">
-          Доступно на складі: {{ availableHint() ?? 0 }} шт.
-        </p>
+          <div class="flex justify-end gap-3 pt-2">
+            <app-ui-button variant="secondary" (click)="cancelQuickCreate()">
+              Скасувати
+            </app-ui-button>
+            <app-ui-button
+              type="button"
+              (click)="saveQuickItem()"
+              [isLoading]="isQuickSaving()"
+              [disabled]="isQuickSaving() || quickForm.invalid"
+            >
+              Зберегти картку
+            </app-ui-button>
+          </div>
+        </div>
+      } @else {
+        <input
+          id="item-search"
+          [formControl]="searchControl"
+          placeholder="Почніть вводити назву або SKU..."
+          autocomplete="off"
+          (focus)="showDropdown.set(true)"
+          (blur)="showDropdown.set(false)"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        @if (showDropdown() && filteredCatalog().length > 0) {
+          <ul class="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-slate-300 bg-white shadow-lg">
+            @for (c of filteredCatalog(); track c.id) {
+              <li>
+                <button
+                  type="button"
+                  (mousedown)="selectItem(c)"
+                  class="block w-full px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100"
+                >
+                  {{ c.code }} · {{ c.name }}
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (itemError() !== null) {
+          <p class="text-red-500 text-sm mt-1">{{ itemError() }}</p>
+        }
+        @if (selectedItem() !== null && !isLoading()) {
+          <p class="mt-1 text-sm text-slate-500">
+            Доступно на складі: {{ availableHint() ?? 0 }} шт.
+          </p>
+        }
       }
     </div>
     <app-ui-input
