@@ -5,16 +5,18 @@
 ---
 
 ## 🏗 Крок 1. Бекенд: Модель даних та міграція
-* [ ] **Створити сутність `StockMovement`:**
-  * `Id` (Guid / int) — первинний ключ.
-  * `SourceWarehouseId` (int) — склад, з якого пішов товар (або на який прийшов при оприбуткуванні).
-  * `TargetWarehouseId` (int, Nullable) — склад-отримувач (тільки для `Transfer`).
-  * `ItemId` (int) — зв'язок з каталогом товарів.
+* [x] **Створити сутність `StockMovement`:** (`ERP.Modules.Inventory/Entities/StockMovement.cs`, `StockMovementType.cs`, `Data/Configurations/StockMovementConfiguration.cs`, `DbSet` в `InventoryDbContext`)
+  * `Id` (int) — первинний ключ (як у `Stock`/`Warehouse`).
+  * `SourceWarehouseId` (int) — склад операції (для оприбуткування/списання — той, на якому провели; для переміщення — звідки).
+  * `TargetWarehouseId` (int, Nullable) — тільки для `Transfer`.
+  * `ItemId` (int) — логічне посилання на `core_items.Id` (без cross-context FK — той самий прийом, що в `Stock`; назви товарів дістаються окремим запитом до Core, як у `GetStocksByWarehouseAsync`).
   * `Type` (Enum) — `Inbound` (Оприбуткування), `Outbound` (Списання), `Transfer` (Переміщення).
-  * `Quantity` (int) — кількість зміненого товару.
-  * `CreatedBy` (string/Guid) — ім'я або ID користувача, який здійснив операцію.
-  * `CreatedAt` (DateTime) — дата та точний час операції.
-* [ ] **Згенерувати та застосувати міграцію бази даних.**
+  * `Quantity` (int) — кількість зміненого товару (додатне; перевірка — на кроці 15.2 у сервісі).
+  * `CreatedBy` (string, max 256) — ім'я користувача, який здійснив операцію.
+  * `CreatedAt` (DateTime, UTC) — дата та точний час операції.
+  * Аудит-правило: зв'язки на склади — `DeleteBehavior.Restrict` (журнал переживає видалення складу, на відміну від `Stock` з cascade).
+  * Індекси під фільтри кроку 15.3: `SourceWarehouseId`, `TargetWarehouseId`, `CreatedAt`, `Type`.
+* [x] **Згенерувати та застосувати міграцію бази даних.** (`AddStockMovements`: тільки `CreateTable`, без втрат даних; накладено на dev-БД; `dotnet test` 31/31.)
 
 ---
 
