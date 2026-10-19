@@ -75,6 +75,44 @@
     }
   </div>
 
+  <app-ui-modal
+    [isOpen]="isEmailConfirmOpen()"
+    (isOpenChange)="cancelEmailChange()"
+    title="Підтвердіть зміну email"
+  >
+    <div class="space-y-4">
+      <p class="text-sm text-slate-600">
+        Email є логіном для входу. Введіть поточний пароль, щоб змінити його на
+        <span class="font-medium text-slate-900">{{ pendingEmail() }}</span>.
+      </p>
+
+      <app-ui-input
+        [control]="emailPassword"
+        label="Поточний пароль"
+        type="password"
+      />
+
+      @if (emailConfirmError() !== null) {
+        <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {{ emailConfirmError() }}
+        </p>
+      }
+
+      <div class="flex justify-end gap-2 pt-2">
+        <app-ui-button variant="secondary" (click)="cancelEmailChange()">
+          Скасувати
+        </app-ui-button>
+        <app-ui-button
+          [isLoading]="isConfirmingEmail()"
+          [disabled]="isConfirmingEmail()"
+          (click)="confirmEmailChange()"
+        >
+          Підтвердити
+        </app-ui-button>
+      </div>
+    </div>
+  </app-ui-modal>
+
   <div class="bg-white rounded-lg border p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>

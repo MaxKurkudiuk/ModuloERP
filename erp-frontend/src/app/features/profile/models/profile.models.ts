@@ -24,4 +24,6 @@ export interface UpdateProfileRequest {
   firstName: string | null;
   lastName: string | null;
   email: string;
+  // Only sent when the email changes (Stage 18.4).
+  currentPassword?: string | null;
 }

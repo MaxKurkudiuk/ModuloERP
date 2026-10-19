@@ -6,11 +6,12 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
+import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import {
   matchPasswordValidator,
   passwordStrengthValidator,
 } from '../../../../shared/utils/password';
-import { Profile } from '../../models/profile.models';
+import { Profile, UpdateProfileRequest } from '../../models/profile.models';
 import { ProfileService } from '../../services/profile';
 
 // Ukrainian role labels — same wording as the registration form.
@@ -36,7 +37,7 @@ type PersonalFormValue = {
 
 @Component({
   selector: 'app-user-profile',
-  imports: [ReactiveFormsModule, UiButton, UiInput],
+  imports: [ReactiveFormsModule, UiButton, UiInput, UiModal],
   templateUrl: './user-profile.html',
   styleUrl: './user-profile.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -52,6 +53,17 @@ export class UserProfile implements OnInit {
 
   readonly isSavingProfile = signal(false);
   readonly personalError = signal<string | null>(null);
+
+  // Changing the login email requires the current password (Stage 18.4).
+  readonly isEmailConfirmOpen = signal(false);
+  readonly isConfirmingEmail = signal(false);
+  readonly emailConfirmError = signal<string | null>(null);
+  readonly pendingEmail = signal<string | null>(null);
+  readonly emailPassword = new FormControl('', {
+    nonNullable: true,
+    validators: [Validators.required],
+  });
+  private pendingUpdate: UpdateProfileRequest | null = null;
 
   readonly isPasswordFormOpen = signal(false);
   readonly isSavingPassword = signal(false);
@@ -162,28 +174,74 @@ export class UserProfile implements OnInit {
     }
 
     const value = this.personalForm.getRawValue();
-    this.isSavingProfile.set(true);
-    this.personalError.set(null);
-    this.profileService
-      .updateInfo({
-        username: value.username,
-        firstName: value.firstName || null,
-        lastName: value.lastName || null,
-        email: value.email,
-      })
-      .subscribe({
-        next: (profile) => {
-          this.isSavingProfile.set(false);
-          this.profile.set(profile);
-          this.auth.updateUsername(profile.username);
-          this.fillPersonalForm(profile);
-          this.toasts.show('Дані профілю оновлено.');
-        },
-        error: (err: unknown) => {
-          this.isSavingProfile.set(false);
-          this.personalError.set(readErrorMessage(err, 'Не вдалося оновити дані профілю.'));
-        },
-      });
+    const request: UpdateProfileRequest = {
+      username: value.username,
+      firstName: value.firstName || null,
+      lastName: value.lastName || null,
+      email: value.email,
+    };
+
+    // Email is the login identity: ask for the current password first.
+    if (value.email.toLowerCase() !== (this.profile()?.email ?? '').toLowerCase()) {
+      this.pendingUpdate = request;
+      this.pendingEmail.set(value.email);
+      this.emailPassword.reset();
+      this.emailConfirmError.set(null);
+      this.isEmailConfirmOpen.set(true);
+      return;
+    }
+
+    this.submitProfileUpdate(request, false);
+  }
+
+  confirmEmailChange(): void {
+    if (this.emailPassword.invalid) {
+      this.emailPassword.markAsTouched();
+      return;
+    }
+    const pending = this.pendingUpdate;
+    if (pending === null) {
+      return;
+    }
+    this.submitProfileUpdate(
+      { ...pending, currentPassword: this.emailPassword.value },
+      true,
+    );
+  }
+
+  cancelEmailChange(): void {
+    this.isEmailConfirmOpen.set(false);
+    this.pendingUpdate = null;
+    this.pendingEmail.set(null);
+    this.emailPassword.reset();
+    this.emailConfirmError.set(null);
+  }
+
+  private submitProfileUpdate(request: UpdateProfileRequest, fromModal: boolean): void {
+    const loading = fromModal ? this.isConfirmingEmail : this.isSavingProfile;
+    const error = fromModal ? this.emailConfirmError : this.personalError;
+    loading.set(true);
+    error.set(null);
+
+    this.profileService.updateInfo(request).subscribe({
+      next: (profile) => {
+        loading.set(false);
+        this.profile.set(profile);
+        this.auth.updateUsername(profile.username);
+        this.fillPersonalForm(profile);
+        if (fromModal) {
+          this.isEmailConfirmOpen.set(false);
+          this.pendingUpdate = null;
+          this.pendingEmail.set(null);
+          this.emailPassword.reset();
+        }
+        this.toasts.show('Дані профілю оновлено.');
+      },
+      error: (err: unknown) => {
+        loading.set(false);
+        error.set(readErrorMessage(err, 'Не вдалося оновити дані профілю.'));
+      },
+    });
   }
 
   togglePasswordForm(): void {

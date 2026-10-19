@@ -27,6 +27,7 @@ public class UpdateProfileTests(TestFixture fixture)
             firstName = "  Ірина  ",
             lastName = "  Шевченко ",
             email = newEmail.ToUpperInvariant(),
+            currentPassword = Password,
         });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -43,6 +44,73 @@ public class UpdateProfileTests(TestFixture fixture)
 
         Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(client, email));
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(client, newEmail));
+    }
+
+    [Fact]
+    public async Task UpdateInfo_ChangedEmailWithoutPassword_Returns400()
+    {
+        var client = _fixture.Client;
+        var (token, email) = await RegisterAndLoginAsync(client, "nopwd");
+
+        var response = await PutAsync(client, token, new
+        {
+            username = "nopwd",
+            firstName = (string?)null,
+            lastName = (string?)null,
+            email = $"changed-{Guid.NewGuid():N}@erp.local",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains("CurrentPassword", errors.Keys);
+
+        var me = await GetMeAsync(client, token);
+        Assert.Equal(email, me.GetProperty("email").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateInfo_ChangedEmailWrongPassword_Returns400()
+    {
+        var client = _fixture.Client;
+        var (token, email) = await RegisterAndLoginAsync(client, "wrongpwd");
+        var newEmail = $"changed-{Guid.NewGuid():N}@erp.local";
+
+        var response = await PutAsync(client, token, new
+        {
+            username = "wrongpwd",
+            firstName = (string?)null,
+            lastName = (string?)null,
+            email = newEmail,
+            currentPassword = "Wrong_Pass1!",
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains("CurrentPassword", errors.Keys);
+
+        var me = await GetMeAsync(client, token);
+        Assert.Equal(email, me.GetProperty("email").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(client, newEmail));
+    }
+
+    [Fact]
+    public async Task UpdateInfo_NonEmailChanges_DoNotRequirePassword()
+    {
+        var client = _fixture.Client;
+        var (token, email) = await RegisterAndLoginAsync(client, "nopwdneeded");
+
+        var response = await PutAsync(client, token, new
+        {
+            username = "renamed-without-password",
+            firstName = "Іван",
+            lastName = "Петренко",
+            email,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("renamed-without-password", profile.GetProperty("username").GetString());
+        Assert.Equal("Іван", profile.GetProperty("firstName").GetString());
     }
 
     [Fact]
@@ -78,6 +146,7 @@ public class UpdateProfileTests(TestFixture fixture)
             firstName = (string?)null,
             lastName = (string?)null,
             email = ownerEmail,
+            currentPassword = Password,
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

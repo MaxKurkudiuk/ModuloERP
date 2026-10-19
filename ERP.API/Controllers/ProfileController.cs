@@ -79,6 +79,22 @@ public class ProfileController(
         var email = request.Email.Trim().ToLowerInvariant();
         if (!string.Equals(user.Email, email, StringComparison.Ordinal))
         {
+            // Verify ownership before the uniqueness check, so an attacker
+            // cannot probe which emails are registered.
+            if (string.IsNullOrWhiteSpace(request.CurrentPassword))
+            {
+                ModelState.AddModelError(
+                    nameof(UpdateProfileDto.CurrentPassword), "Введіть поточний пароль.");
+                return ValidationProblem(ModelState);
+            }
+
+            if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
+            {
+                ModelState.AddModelError(
+                    nameof(UpdateProfileDto.CurrentPassword), "Поточний пароль неправильний.");
+                return ValidationProblem(ModelState);
+            }
+
             var taken = await _db.Users.AnyAsync(u => u.Id != user.Id && u.Email == email);
             if (taken)
             {

@@ -130,7 +130,7 @@ describe('UserProfile', () => {
     expect(personalSubmit().disabled).toBe(true);
   });
 
-  it('saves trimmed personal data and refreshes the profile', () => {
+  it('saves trimmed personal data without asking for a password', () => {
     let sent: UpdateProfileRequest | null = null;
     profileStub.updateInfo = (request) => {
       sent = request;
@@ -146,7 +146,7 @@ describe('UserProfile', () => {
       username: '  iryna  ',
       firstName: '  Ірина  ',
       lastName: ' Шевченко ',
-      email: ' iryna@erp.local ',
+      email: ' manager@erp.local ',
     });
     fixture.detectChanges();
 
@@ -156,19 +156,119 @@ describe('UserProfile', () => {
       username: 'iryna',
       firstName: 'Ірина',
       lastName: 'Шевченко',
-      email: 'iryna@erp.local',
+      email: 'manager@erp.local',
     });
-    expect(component.profile()?.email).toBe('iryna@erp.local');
+    expect(component.isEmailConfirmOpen()).toBe(false);
+    expect(component.profile()?.firstName).toBe('Ірина');
     expect(component.personalForm.getRawValue()).toEqual({
       username: 'iryna',
       firstName: 'Ірина',
       lastName: 'Шевченко',
-      email: 'iryna@erp.local',
+      email: 'manager@erp.local',
     });
     expect(component.personalForm.pristine).toBe(true);
     expect(component.isSavingProfile()).toBe(false);
     expect(updatedUsernames).toEqual(['iryna']);
     expect(toasts.toasts().map((t) => t.message)).toContain('Дані профілю оновлено.');
+  });
+
+  it('asks for the current password when the email changes', () => {
+    let sent: UpdateProfileRequest | null = null;
+    profileStub.updateInfo = (request) => {
+      sent = request;
+      return of(PROFILE);
+    };
+    component.personalForm.controls.email.setValue('iryna@erp.local');
+
+    component.savePersonalData();
+
+    expect(sent).toBeNull();
+    expect(component.isEmailConfirmOpen()).toBe(true);
+    expect(component.pendingEmail()).toBe('iryna@erp.local');
+    expect(component.personalForm.getRawValue().email).toBe('iryna@erp.local');
+  });
+
+  it('confirms the email change with the current password', () => {
+    let sent: UpdateProfileRequest | null = null;
+    profileStub.updateInfo = (request) => {
+      sent = request;
+      return of({
+        ...PROFILE,
+        username: request.username,
+        firstName: request.firstName,
+        lastName: request.lastName,
+        email: request.email,
+      });
+    };
+    component.personalForm.controls.email.setValue('iryna@erp.local');
+    component.savePersonalData();
+    component.emailPassword.setValue('Erp_Old123!');
+
+    component.confirmEmailChange();
+
+    expect(sent).toEqual({
+      username: 'manager',
+      firstName: 'Олена',
+      lastName: 'Коваль',
+      email: 'iryna@erp.local',
+      currentPassword: 'Erp_Old123!',
+    });
+    expect(component.isEmailConfirmOpen()).toBe(false);
+    expect(component.isConfirmingEmail()).toBe(false);
+    expect(component.pendingEmail()).toBeNull();
+    expect(component.emailPassword.value).toBe('');
+    expect(component.profile()?.email).toBe('iryna@erp.local');
+    expect(toasts.toasts().map((t) => t.message)).toContain('Дані профілю оновлено.');
+  });
+
+  it('shows a wrong current password inside the modal', () => {
+    profileStub.updateInfo = () =>
+      throwError(() => ({
+        error: { errors: { CurrentPassword: ['Поточний пароль неправильний.'] } },
+      }));
+    component.personalForm.controls.email.setValue('iryna@erp.local');
+    component.savePersonalData();
+    component.emailPassword.setValue('Wrong_Pass1!');
+
+    component.confirmEmailChange();
+
+    expect(component.emailConfirmError()).toBe('Поточний пароль неправильний.');
+    expect(component.isEmailConfirmOpen()).toBe(true);
+    expect(component.isConfirmingEmail()).toBe(false);
+    expect(component.pendingEmail()).toBe('iryna@erp.local');
+  });
+
+  it('requires the current password before confirming', () => {
+    let called = false;
+    profileStub.updateInfo = () => {
+      called = true;
+      return of(PROFILE);
+    };
+    component.personalForm.controls.email.setValue('iryna@erp.local');
+    component.savePersonalData();
+
+    component.confirmEmailChange();
+
+    expect(called).toBe(false);
+    expect(component.emailPassword.touched).toBe(true);
+    expect(component.isEmailConfirmOpen()).toBe(true);
+  });
+
+  it('cancels the email change without updating anything', () => {
+    let called = false;
+    profileStub.updateInfo = () => {
+      called = true;
+      return of(PROFILE);
+    };
+    component.personalForm.controls.email.setValue('iryna@erp.local');
+    component.savePersonalData();
+
+    component.cancelEmailChange();
+
+    expect(called).toBe(false);
+    expect(component.isEmailConfirmOpen()).toBe(false);
+    expect(component.pendingEmail()).toBeNull();
+    expect(component.emailPassword.value).toBe('');
   });
 
   it('sends blank names as null', () => {
@@ -187,7 +287,7 @@ describe('UserProfile', () => {
       username: 'iryna',
       firstName: '   ',
       lastName: '',
-      email: 'iryna@erp.local',
+      email: 'manager@erp.local',
     });
 
     component.savePersonalData();
@@ -196,7 +296,7 @@ describe('UserProfile', () => {
       username: 'iryna',
       firstName: null,
       lastName: null,
-      email: 'iryna@erp.local',
+      email: 'manager@erp.local',
     });
   });
 
@@ -206,11 +306,14 @@ describe('UserProfile', () => {
         error: { errors: { Email: ['Цей email вже використовується.'] } },
       }));
     component.personalForm.controls.email.setValue('taken@erp.local');
-
     component.savePersonalData();
+    component.emailPassword.setValue('Erp_Old123!');
 
-    expect(component.personalError()).toBe('Цей email вже використовується.');
-    expect(component.isSavingProfile()).toBe(false);
+    component.confirmEmailChange();
+
+    expect(component.emailConfirmError()).toBe('Цей email вже використовується.');
+    expect(component.isEmailConfirmOpen()).toBe(true);
+    expect(component.isConfirmingEmail()).toBe(false);
   });
 
   it('keeps the password button disabled until the form is valid', () => {
