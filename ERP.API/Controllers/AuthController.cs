@@ -1,6 +1,7 @@
 using ERP.Core.Data;
 using ERP.Core.DTOs;
 using ERP.Core.Entities;
+using ERP.Core.Enums;
 using ERP.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,7 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
     private readonly IJwtTokenService _tokens = tokens;
 
     [HttpPost("register")]
-    public async Task<ActionResult<AuthResponseDto>> Register(RegisterRequestDto request)
+    public async Task<ActionResult<RegisterResponseDto>> Register(RegisterRequestDto request)
     {
         var email = request.Email.Trim().ToLowerInvariant();
 
@@ -24,18 +25,32 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
             return Conflict("Email is already registered.");
         }
 
+        var firstName = request.FirstName.Trim();
+        var lastName = request.LastName.Trim();
+
         var user = new User
         {
-            Username = request.Username.Trim(),
+            FirstName = firstName,
+            LastName = lastName,
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            Role = request.Role
+            Role = request.Role,
+            Status = UserStatus.PendingApproval
         };
 
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
 
-        return Ok(ToResponse(user));
+        // No token: self-registered accounts stay locked until an administrator
+        // activates them (Stage 18.5).
+        return Accepted(new RegisterResponseDto
+        {
+            FirstName = firstName,
+            LastName = lastName,
+            Email = user.Email,
+            Role = user.Role.ToString(),
+            Status = user.Status.ToString()
+        });
     }
 
     [HttpPost("login")]
@@ -49,13 +64,22 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
             return Unauthorized("Invalid email or password.");
         }
 
+        if (user.Status != UserStatus.Active)
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                "Account is pending administrator approval.");
+        }
+
         return Ok(ToResponse(user));
     }
 
     private AuthResponseDto ToResponse(User user) => new()
     {
         Token = _tokens.GenerateToken(user),
-        Username = user.Username,
+        FirstName = user.FirstName,
+        LastName = user.LastName,
+        Email = user.Email,
         Role = user.Role.ToString()
     };
 }

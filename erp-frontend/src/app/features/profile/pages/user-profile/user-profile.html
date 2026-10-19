@@ -1,0 +1,183 @@
+<div class="space-y-6">
+  <h2 class="text-2xl font-bold text-slate-800">Мій профіль</h2>
+
+  <div class="bg-white rounded-lg border p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-lg font-semibold text-slate-800">Особисті дані</h3>
+
+      @if (profile(); as p) {
+        <span class="flex items-center gap-2 text-sm text-slate-500">
+          Роль:
+          <span
+            [class]="
+              'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+              roleBadgeClass(p.role)
+            "
+          >
+            {{ roleLabel(p.role) }}
+          </span>
+        </span>
+      }
+    </div>
+
+    @if (isLoading()) {
+      <p class="mt-4 text-sm text-slate-500">Завантаження…</p>
+    } @else if (loadError() !== null) {
+      <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        {{ loadError() }}
+      </p>
+    } @else {
+      <form
+        class="mt-4 max-w-[420px] space-y-4"
+        [formGroup]="personalForm"
+        (ngSubmit)="savePersonalData()"
+      >
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <app-ui-input
+            [control]="personalForm.controls.firstName"
+            label="Ім'я"
+            placeholder="Напр. Іван"
+          />
+          <app-ui-input
+            [control]="personalForm.controls.lastName"
+            label="Прізвище"
+            placeholder="Напр. Петренко"
+          />
+        </div>
+        <app-ui-input
+          [control]="personalForm.controls.email"
+          label="Робочий Email"
+          type="email"
+          placeholder="ivan@erp.local"
+        />
+
+        @if (personalError() !== null) {
+          <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {{ personalError() }}
+          </p>
+        }
+
+        <div class="pt-2">
+          <app-ui-button
+            type="submit"
+            [disabled]="personalForm.invalid || !hasPersonalChanges() || isSavingProfile()"
+            [isLoading]="isSavingProfile()"
+          >
+            Зберегти зміни
+          </app-ui-button>
+        </div>
+      </form>
+    }
+  </div>
+
+  <app-ui-modal
+    [isOpen]="isEmailConfirmOpen()"
+    (isOpenChange)="cancelEmailChange()"
+    title="Підтвердіть зміну email"
+  >
+    <div class="space-y-4">
+      <p class="text-sm text-slate-600">
+        Email є логіном для входу. Введіть поточний пароль, щоб змінити його на
+        <span class="font-medium text-slate-900">{{ pendingEmail() }}</span>.
+      </p>
+
+      <app-ui-input
+        [control]="emailPassword"
+        label="Поточний пароль"
+        type="password"
+      />
+
+      @if (emailConfirmError() !== null) {
+        <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {{ emailConfirmError() }}
+        </p>
+      }
+
+      <div class="flex justify-end gap-2 pt-2">
+        <app-ui-button variant="secondary" (click)="cancelEmailChange()">
+          Скасувати
+        </app-ui-button>
+        <app-ui-button
+          [isLoading]="isConfirmingEmail()"
+          [disabled]="isConfirmingEmail()"
+          (click)="confirmEmailChange()"
+        >
+          Підтвердити
+        </app-ui-button>
+      </div>
+    </div>
+  </app-ui-modal>
+
+  <div class="bg-white rounded-lg border p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>
+
+      <button
+        type="button"
+        (click)="togglePasswordForm()"
+        [attr.aria-expanded]="isPasswordFormOpen()"
+        aria-controls="password-form"
+        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:text-blue-800"
+      >
+        @if (isPasswordFormOpen()) {
+          <span aria-hidden="true">🔒</span> Згорнути
+        } @else {
+          <span aria-hidden="true">🔗</span> Змінити пароль
+        }
+      </button>
+    </div>
+
+    <div
+      class="grid transition-[grid-template-rows] duration-300 ease-out"
+      [style.grid-template-rows]="isPasswordFormOpen() ? '1fr' : '0fr'"
+      [attr.inert]="isPasswordFormOpen() ? null : ''"
+    >
+      <div class="overflow-hidden">
+        <form
+          id="password-form"
+          class="max-w-[400px] space-y-4 pt-4"
+          [formGroup]="passwordForm"
+          (ngSubmit)="changePassword()"
+        >
+          <div class="space-y-4">
+            <app-ui-input
+              [control]="passwordForm.controls.currentPassword"
+              label="Поточний пароль"
+              type="password"
+            />
+            <app-ui-input
+              [control]="passwordForm.controls.newPassword"
+              label="Новий пароль"
+              type="password"
+            />
+            <app-ui-input
+              [control]="passwordForm.controls.confirmNewPassword"
+              label="Підтвердження пароля"
+              type="password"
+            />
+          </div>
+
+          <p class="text-xs text-slate-500">
+            Мінімум 8 символів, щонайменше одна цифра та один спеціальний символ.
+          </p>
+
+          @if (passwordError() !== null) {
+            <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {{ passwordError() }}
+            </p>
+          }
+
+          <div class="pt-2 [&_button]:w-full">
+            <app-ui-button
+              type="submit"
+              [disabled]="passwordForm.invalid"
+              [isLoading]="isSavingPassword()"
+            >
+              Оновити пароль
+            </app-ui-button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>

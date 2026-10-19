@@ -40,4 +40,18 @@ describe('UiInput', () => {
     component.control.setErrors({ phoneInvalid: true });
     expect(component.errorMessage).toBe('Невалідний номер телефону');
   });
+
+  it('explains password composition and mismatch errors', () => {
+    component.control = new FormControl('');
+    component.control.markAsTouched();
+
+    component.control.setErrors({ passwordDigit: true });
+    expect(component.errorMessage).toBe('Пароль повинен містити щонайменше одну цифру');
+
+    component.control.setErrors({ passwordSpecial: true });
+    expect(component.errorMessage).toBe('Пароль повинен містити щонайменше один спецсимвол');
+
+    component.control.setErrors({ passwordMismatch: true });
+    expect(component.errorMessage).toBe('Паролі не збігаються');
+  });
 });

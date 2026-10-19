@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
+using ERP.Core.Enums;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -70,17 +71,35 @@ public class TestFixture : IAsyncLifetime
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "test-manager",
+            firstName = "Тест",
+            lastName = "Менеджер",
             email,
             password,
             role = 1, // Manager
         });
         register.EnsureSuccessStatusCode();
 
+        // Self-registration is pending since Stage 18.5; tests approve it
+        // directly through the shared DbContext instead of an admin UI.
+        await ActivateUserAsync(email);
+
         var login = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });
         login.EnsureSuccessStatusCode();
 
         var body = await login.Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("token").GetString()!;
+    }
+
+    /// <summary>
+    /// Marks a self-registered account as approved, replacing the not-yet-built
+    /// administrator approval screen in integration tests.
+    /// </summary>
+    public async Task ActivateUserAsync(string email)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Email == email);
+        user.Status = UserStatus.Active;
+        await db.SaveChangesAsync();
     }
 }

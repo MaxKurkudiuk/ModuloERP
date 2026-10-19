@@ -3,11 +3,14 @@
 @token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwiZW1haWwiOiJ3b3JrZXJAdGVzdC5sb2NhbCIsImh0dHA6Ly9zY2hlbWFzLnhtbHNvYXAub3JnL3dzLzIwMDUvMDUvaWRlbnRpdHkvY2xhaW1zL25hbWUiOiJ3b3JrZXIxIiwiaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS93cy8yMDA4LzA2L2lkZW50aXR5L2NsYWltcy9yb2xlIjoiV2FyZWhvdXNlV29ya2VyIiwiZXhwIjoxNzkxMjg1NTE2LCJpc3MiOiJNb2R1bG9FUlAuQVBJIiwiYXVkIjoiTW9kdWxvRVJQLkFuZ3VsYXIifQ.OJDv7OUavpajtC7frIKxYZpqNpykcHdoLkCb4RknsV0"
 
 ### Register Admin (role 0 = Admin)
+# Since Stage 18.5 every registration is created as PendingApproval and
+# returns 202 without a token; login stays 403 until an admin approves it.
 POST {{ERP.API_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
-  "username": "admin",
+  "firstName": "Іван",
+  "lastName": "Петренко",
   "email": "admin@test.local",
   "password": "Admin123!",
   "role": 0
@@ -18,7 +21,8 @@ POST {{ERP.API_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
-  "username": "worker1",
+  "firstName": "Марія",
+  "lastName": "Коваль",
   "email": "worker@test.local",
   "password": "Worker123!"
 }

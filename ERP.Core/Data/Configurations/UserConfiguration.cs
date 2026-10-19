@@ -8,7 +8,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 {
     public void Configure(EntityTypeBuilder<User> entity)
     {
-        entity.Property(e => e.Username)
+        entity.Property(e => e.FirstName)
+            .HasMaxLength(100);
+
+        entity.Property(e => e.LastName)
             .HasMaxLength(100);
 
         entity.Property(e => e.Email)
@@ -21,6 +24,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(256);
 
         entity.Property(e => e.Role)
+            .HasConversion<string>()
+            .HasMaxLength(32);
+
+        entity.Property(e => e.Status)
             .HasConversion<string>()
             .HasMaxLength(32);
     }
