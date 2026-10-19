@@ -42,13 +42,13 @@
   </div>
 
   <form
-    class="bg-white rounded-lg border p-6 space-y-4"
+    class="bg-white rounded-lg border p-6 space-y-4 max-w-[450px]"
     [formGroup]="passwordForm"
     (ngSubmit)="changePassword()"
   >
     <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div class="space-y-4">
       <app-ui-input
         [control]="passwordForm.controls.currentPassword"
         label="Поточний пароль"
@@ -76,7 +76,7 @@
       </p>
     }
 
-    <div class="flex justify-end pt-2">
+    <div class="pt-2 [&_button]:w-full">
       <app-ui-button
         type="submit"
         [disabled]="passwordForm.invalid"
@@ -86,4 +86,26 @@
       </app-ui-button>
     </div>
   </form>
+
+  <div class="bg-white rounded-lg border p-6">
+    <h3 class="text-lg font-semibold text-slate-800">Налаштування</h3>
+    <p class="mt-1 text-sm text-slate-500">Тема інтерфейсу</p>
+
+    <div class="mt-4 flex flex-wrap gap-3" role="radiogroup" aria-label="Тема інтерфейсу">
+      @for (option of themeOptions; track option.value) {
+        <label [class]="themeOptionClass(option.value)">
+          <input
+            type="radio"
+            name="theme"
+            [value]="option.value"
+            [checked]="theme() === option.value"
+            (change)="setTheme(option.value)"
+            class="h-4 w-4"
+          />
+          <span aria-hidden="true">{{ option.emoji }}</span>
+          <span>{{ option.label }}</span>
+        </label>
+      }
+    </div>
+  </div>
 </div>

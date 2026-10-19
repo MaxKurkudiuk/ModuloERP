@@ -6,6 +6,14 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <!-- Applies the stored theme before first paint (ThemeService owns the key). -->
+  <script>
+    try {
+      if (localStorage.getItem('erp_theme') === 'dark') {
+        document.documentElement.classList.add('dark');
+      }
+    } catch {}
+  </script>
 </head>
 <body>
   <app-root></app-root>
