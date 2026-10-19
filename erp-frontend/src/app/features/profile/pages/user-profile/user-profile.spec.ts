@@ -2,7 +2,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
 
 import { ToastService } from '../../../../core/services/toast.service';
-import { ChangePasswordRequest, Profile } from '../../models/profile.models';
+import { AuthService } from '../../../../core/services/auth.service';
+import { ChangePasswordRequest, Profile, UpdateProfileRequest } from '../../models/profile.models';
 import { ProfileService } from '../../services/profile';
 import { UserProfile } from './user-profile';
 
@@ -19,19 +20,37 @@ describe('UserProfile', () => {
   let component: UserProfile;
   let fixture: ComponentFixture<UserProfile>;
   let toasts: ToastService;
+  let updatedUsernames: string[];
   let profileStub: {
     getMe: () => Observable<Profile>;
     changePassword: (request: ChangePasswordRequest) => Observable<void>;
+    updateInfo: (request: UpdateProfileRequest) => Observable<Profile>;
   };
 
   beforeEach(async () => {
+    updatedUsernames = [];
     profileStub = {
       getMe: () => of({ ...PROFILE }),
       changePassword: () => of(undefined),
+      updateInfo: (request) =>
+        of({
+          ...PROFILE,
+          firstName: request.firstName,
+          lastName: request.lastName,
+          email: request.email,
+        }),
     };
     await TestBed.configureTestingModule({
       imports: [UserProfile],
-      providers: [{ provide: ProfileService, useValue: profileStub }],
+      providers: [
+        { provide: ProfileService, useValue: profileStub },
+        {
+          provide: AuthService,
+          useValue: {
+            updateUsername: (username: string) => updatedUsernames.push(username),
+          },
+        },
+      ],
     }).compileComponents();
 
     toasts = TestBed.inject(ToastService);
@@ -44,19 +63,23 @@ describe('UserProfile', () => {
     expect(component).toBeTruthy();
   });
 
-  it('loads and renders the personal data on init', () => {
+  it('loads and prefills the personal data on init', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
     expect(component.profile()).toEqual(PROFILE);
     expect(component.isLoading()).toBe(false);
-    expect(text).toContain('Олена');
-    expect(text).toContain('Коваль');
+    expect(component.personalForm.getRawValue()).toEqual({
+      username: 'manager',
+      firstName: 'Олена',
+      lastName: 'Коваль',
+      email: 'manager@erp.local',
+    });
+    expect(component.personalForm.pristine).toBe(true);
     expect(text).toContain('Менеджер');
-    expect(text).toContain('manager@erp.local');
   });
 
   it('renders the role as a badge', () => {
-    const badge = (fixture.nativeElement as HTMLElement).querySelector('dd span');
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('span.rounded-full');
 
     expect(badge?.textContent?.trim()).toBe('Менеджер');
     expect(badge?.className).toContain('bg-blue-100');
@@ -72,15 +95,17 @@ describe('UserProfile', () => {
     expect(component.roleBadgeClass(99)).toContain('bg-slate-100');
   });
 
-  it('shows a dash for accounts without a stored name', () => {
-    component.profile.set({ ...PROFILE, firstName: null, lastName: '  ' });
-    fixture.detectChanges();
+  it('prefills empty names for accounts without a stored name', () => {
+    profileStub.getMe = () => of({ ...PROFILE, firstName: null, lastName: '  ' });
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('—');
-    expect(component.displayName(null)).toBe('—');
-    expect(component.displayName('  ')).toBe('—');
-    expect(component.displayName('Іван')).toBe('Іван');
+    component.loadProfile();
+
+    expect(component.personalForm.getRawValue()).toEqual({
+      username: 'manager',
+      firstName: '',
+      lastName: '  ',
+      email: 'manager@erp.local',
+    });
   });
 
   it('shows an inline error when the profile is unreachable', () => {
@@ -93,11 +118,103 @@ describe('UserProfile', () => {
     expect(component.isLoading()).toBe(false);
   });
 
+  it('keeps "Зберегти зміни" disabled until the data changes', () => {
+    expect(personalSubmit().disabled).toBe(true);
+
+    component.personalForm.controls.username.setValue('iryna');
+    fixture.detectChanges();
+    expect(personalSubmit().disabled).toBe(false);
+
+    component.personalForm.controls.email.setValue('not-an-email');
+    fixture.detectChanges();
+    expect(personalSubmit().disabled).toBe(true);
+  });
+
+  it('saves trimmed personal data and refreshes the profile', () => {
+    let sent: UpdateProfileRequest | null = null;
+    profileStub.updateInfo = (request) => {
+      sent = request;
+      return of({
+        ...PROFILE,
+        username: request.username,
+        firstName: request.firstName,
+        lastName: request.lastName,
+        email: request.email,
+      });
+    };
+    component.personalForm.setValue({
+      username: '  iryna  ',
+      firstName: '  Ірина  ',
+      lastName: ' Шевченко ',
+      email: ' iryna@erp.local ',
+    });
+    fixture.detectChanges();
+
+    component.savePersonalData();
+
+    expect(sent).toEqual({
+      username: 'iryna',
+      firstName: 'Ірина',
+      lastName: 'Шевченко',
+      email: 'iryna@erp.local',
+    });
+    expect(component.profile()?.email).toBe('iryna@erp.local');
+    expect(component.personalForm.getRawValue()).toEqual({
+      username: 'iryna',
+      firstName: 'Ірина',
+      lastName: 'Шевченко',
+      email: 'iryna@erp.local',
+    });
+    expect(component.personalForm.pristine).toBe(true);
+    expect(component.isSavingProfile()).toBe(false);
+    expect(updatedUsernames).toEqual(['iryna']);
+    expect(toasts.toasts().map((t) => t.message)).toContain('Дані профілю оновлено.');
+  });
+
+  it('sends blank names as null', () => {
+    let sent: UpdateProfileRequest | null = null;
+    profileStub.updateInfo = (request) => {
+      sent = request;
+      return of({
+        ...PROFILE,
+        username: request.username,
+        firstName: null,
+        lastName: null,
+        email: request.email,
+      });
+    };
+    component.personalForm.setValue({
+      username: 'iryna',
+      firstName: '   ',
+      lastName: '',
+      email: 'iryna@erp.local',
+    });
+
+    component.savePersonalData();
+
+    expect(sent).toEqual({
+      username: 'iryna',
+      firstName: null,
+      lastName: null,
+      email: 'iryna@erp.local',
+    });
+  });
+
+  it('shows the backend message when the email is already taken', () => {
+    profileStub.updateInfo = () =>
+      throwError(() => ({
+        error: { errors: { Email: ['Цей email вже використовується.'] } },
+      }));
+    component.personalForm.controls.email.setValue('taken@erp.local');
+
+    component.savePersonalData();
+
+    expect(component.personalError()).toBe('Цей email вже використовується.');
+    expect(component.isSavingProfile()).toBe(false);
+  });
+
   it('keeps the password button disabled until the form is valid', () => {
-    const submit = () =>
-      (fixture.nativeElement as HTMLElement).querySelector(
-        'button[type="submit"]',
-      ) as HTMLButtonElement;
+    const submit = passwordSubmit;
 
     expect(submit().disabled).toBe(true);
 
@@ -201,7 +318,7 @@ describe('UserProfile', () => {
 
   it('keeps the password block narrow with stacked fields and a bottom submit', () => {
     const form = (fixture.nativeElement as HTMLElement).querySelector(
-      'form',
+      '#password-form',
     ) as HTMLFormElement;
     const fields = Array.from(form.querySelectorAll('app-ui-input'));
     const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
@@ -227,6 +344,18 @@ describe('UserProfile', () => {
 
     expect(text()).toContain("Це поле обов'язкове");
   });
+
+  function personalSubmit(): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(
+      'form:not(#password-form) button[type="submit"]',
+    ) as HTMLButtonElement;
+  }
+
+  function passwordSubmit(): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(
+      '#password-form button[type="submit"]',
+    ) as HTMLButtonElement;
+  }
 
   function passwordToggle(): HTMLButtonElement {
     return (fixture.nativeElement as HTMLElement).querySelector(

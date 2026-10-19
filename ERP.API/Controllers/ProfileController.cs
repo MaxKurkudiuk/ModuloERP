@@ -12,11 +12,15 @@ namespace ERP.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class ProfileController(CoreDbContext db, IValidator<ChangePasswordDto> passwordValidator)
+public class ProfileController(
+    CoreDbContext db,
+    IValidator<ChangePasswordDto> passwordValidator,
+    IValidator<UpdateProfileDto> profileValidator)
     : ControllerBase
 {
     private readonly CoreDbContext _db = db;
     private readonly IValidator<ChangePasswordDto> _passwordValidator = passwordValidator;
+    private readonly IValidator<UpdateProfileDto> _profileValidator = profileValidator;
 
     [HttpGet("me")]
     public async Task<ActionResult<ProfileDto>> GetMe()
@@ -35,6 +39,60 @@ public class ProfileController(CoreDbContext db, IValidator<ChangePasswordDto> p
         {
             return NotFound();
         }
+
+        return Ok(new ProfileDto
+        {
+            Email = user.Email,
+            Username = user.Username,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Role = user.Role,
+            CreatedAt = user.CreatedAt
+        });
+    }
+
+    [HttpPut("update-info")]
+    public async Task<ActionResult<ProfileDto>> UpdateInfo(UpdateProfileDto request)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return Unauthorized("JWT token does not contain a valid user id.");
+        }
+
+        var validation = await _profileValidator.ValidateAsync(request);
+        if (!validation.IsValid)
+        {
+            foreach (var failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+            return ValidationProblem(ModelState);
+        }
+
+        var user = await _db.Users.SingleOrDefaultAsync(u => u.Id == userId.Value);
+        if (user is null)
+        {
+            return NotFound();
+        }
+
+        var email = request.Email.Trim().ToLowerInvariant();
+        if (!string.Equals(user.Email, email, StringComparison.Ordinal))
+        {
+            var taken = await _db.Users.AnyAsync(u => u.Id != user.Id && u.Email == email);
+            if (taken)
+            {
+                ModelState.AddModelError(
+                    nameof(UpdateProfileDto.Email), "Цей email вже використовується.");
+                return ValidationProblem(ModelState);
+            }
+        }
+
+        user.Username = request.Username.Trim();
+        user.FirstName = NormalizeName(request.FirstName);
+        user.LastName = NormalizeName(request.LastName);
+        user.Email = email;
+        await _db.SaveChangesAsync();
 
         return Ok(new ProfileDto
         {
@@ -86,6 +144,9 @@ public class ProfileController(CoreDbContext db, IValidator<ChangePasswordDto> p
 
         return Ok();
     }
+
+    private static string? NormalizeName(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private int? CurrentUserId()
     {

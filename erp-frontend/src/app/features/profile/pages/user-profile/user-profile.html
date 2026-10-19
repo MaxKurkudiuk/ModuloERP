@@ -2,7 +2,23 @@
   <h2 class="text-2xl font-bold text-slate-800">Мій профіль</h2>
 
   <div class="bg-white rounded-lg border p-6">
-    <h3 class="text-lg font-semibold text-slate-800">Особисті дані</h3>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-lg font-semibold text-slate-800">Особисті дані</h3>
+
+      @if (profile(); as p) {
+        <span class="flex items-center gap-2 text-sm text-slate-500">
+          Роль:
+          <span
+            [class]="
+              'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+              roleBadgeClass(p.role)
+            "
+          >
+            {{ roleLabel(p.role) }}
+          </span>
+        </span>
+      }
+    </div>
 
     @if (isLoading()) {
       <p class="mt-4 text-sm text-slate-500">Завантаження…</p>
@@ -10,34 +26,52 @@
       <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         {{ loadError() }}
       </p>
-    } @else if (profile(); as p) {
-      <dl class="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2">
-        <div>
-          <dt class="text-sm text-slate-500">Ім'я</dt>
-          <dd class="mt-1 text-sm font-medium text-slate-900">{{ displayName(p.firstName) }}</dd>
+    } @else {
+      <form
+        class="mt-4 max-w-[420px] space-y-4"
+        [formGroup]="personalForm"
+        (ngSubmit)="savePersonalData()"
+      >
+        <app-ui-input
+          [control]="personalForm.controls.username"
+          label="Ім'я користувача"
+          placeholder="Напр. ivan"
+        />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <app-ui-input
+            [control]="personalForm.controls.firstName"
+            label="Ім'я"
+            placeholder="Напр. Іван"
+          />
+          <app-ui-input
+            [control]="personalForm.controls.lastName"
+            label="Прізвище"
+            placeholder="Напр. Петренко"
+          />
         </div>
-        <div>
-          <dt class="text-sm text-slate-500">Прізвище</dt>
-          <dd class="mt-1 text-sm font-medium text-slate-900">{{ displayName(p.lastName) }}</dd>
+        <app-ui-input
+          [control]="personalForm.controls.email"
+          label="Робочий Email"
+          type="email"
+          placeholder="ivan@erp.local"
+        />
+
+        @if (personalError() !== null) {
+          <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {{ personalError() }}
+          </p>
+        }
+
+        <div class="pt-2">
+          <app-ui-button
+            type="submit"
+            [disabled]="personalForm.invalid || !hasPersonalChanges() || isSavingProfile()"
+            [isLoading]="isSavingProfile()"
+          >
+            Зберегти зміни
+          </app-ui-button>
         </div>
-        <div>
-          <dt class="text-sm text-slate-500">Роль</dt>
-          <dd class="mt-1">
-            <span
-              [class]="
-                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                roleBadgeClass(p.role)
-              "
-            >
-              {{ roleLabel(p.role) }}
-            </span>
-          </dd>
-        </div>
-        <div>
-          <dt class="text-sm text-slate-500">Робочий Email</dt>
-          <dd class="mt-1 text-sm font-medium text-slate-900">{{ p.email }}</dd>
-        </div>
-      </dl>
+      </form>
     }
   </div>
 

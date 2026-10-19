@@ -16,3 +16,12 @@ export interface ChangePasswordRequest {
   newPassword: string;
   confirmNewPassword: string;
 }
+
+// Mirrors UpdateProfileDto (PUT /api/profile/update-info). Blank names are sent
+// as null so the backend stores them consistently.
+export interface UpdateProfileRequest {
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+}

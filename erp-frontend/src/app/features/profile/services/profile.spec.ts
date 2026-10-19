@@ -42,6 +42,33 @@ describe('ProfileService', () => {
     http.verify();
   });
 
+  it('puts the editable profile fields', () => {
+    const request = {
+      username: 'iryna',
+      firstName: 'Ірина',
+      lastName: null,
+      email: 'iryna@erp.local',
+    };
+
+    service.updateInfo(request).subscribe((profile) => {
+      expect(profile.email).toBe('iryna@erp.local');
+      expect(profile.firstName).toBe('Ірина');
+    });
+
+    const req = http.expectOne((r) => r.url.endsWith('profile/update-info'));
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual(request);
+    req.flush({
+      email: 'iryna@erp.local',
+      username: 'manager',
+      firstName: 'Ірина',
+      lastName: null,
+      role: 1,
+      createdAt: '2026-10-19T12:00:00Z',
+    });
+    http.verify();
+  });
+
   it('posts the password change payload', () => {
     const request = {
       currentPassword: 'Erp_Old123!',

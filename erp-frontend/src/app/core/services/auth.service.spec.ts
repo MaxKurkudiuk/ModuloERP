@@ -64,6 +64,19 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(true);
   });
 
+  it('updates the displayed username and persists it', () => {
+    const service = TestBed.inject(AuthService);
+    service.login({ email: 'admin@erp.local', password: 'Erp_Test123!' }).subscribe();
+
+    service.updateUsername('renamed-admin');
+
+    expect(service.currentUser()).toEqual({ ...seedUser, username: 'renamed-admin' });
+    expect(JSON.parse(localStorage.getItem('erp_auth_user')!)).toEqual({
+      username: 'renamed-admin',
+      role: 'Admin',
+    });
+  });
+
   it('logout clears the session and navigates to /login', () => {
     const service = TestBed.inject(AuthService);
     service.login({ email: 'admin@erp.local', password: 'Erp_Test123!' }).subscribe();

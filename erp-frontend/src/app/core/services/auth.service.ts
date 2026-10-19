@@ -45,6 +45,18 @@ export class AuthService {
     this.router.navigateByUrl(returnUrl && returnUrl.startsWith('/') ? returnUrl : '/dashboard');
   }
 
+  updateUsername(username: string): void {
+    const current = this.currentUser();
+    if (current === null) {
+      return;
+    }
+    localStorage.setItem(
+      AUTH_USER_KEY,
+      JSON.stringify({ username, role: current.role }),
+    );
+    this.currentUser.set({ ...current, username });
+  }
+
   private setSession(user: AuthUser): void {
     // The token lives under AUTH_TOKEN_KEY as a raw JWT string — that is the exact
     // key/value shape authInterceptor reads when attaching the Bearer header.

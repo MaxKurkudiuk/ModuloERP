@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Observable } from 'rxjs';
+import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
@@ -25,6 +27,13 @@ const ROLE_BADGE_CLASSES: Record<number, string> = {
   2: 'bg-slate-200 text-slate-700',
 };
 
+type PersonalFormValue = {
+  username: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+};
+
 @Component({
   selector: 'app-user-profile',
   imports: [ReactiveFormsModule, UiButton, UiInput],
@@ -35,14 +44,58 @@ const ROLE_BADGE_CLASSES: Record<number, string> = {
 export class UserProfile implements OnInit {
   private readonly profileService = inject(ProfileService);
   private readonly toasts = inject(ToastService);
+  private readonly auth = inject(AuthService);
 
   readonly profile = signal<Profile | null>(null);
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
 
+  readonly isSavingProfile = signal(false);
+  readonly personalError = signal<string | null>(null);
+
   readonly isPasswordFormOpen = signal(false);
   readonly isSavingPassword = signal(false);
   readonly passwordError = signal<string | null>(null);
+
+  // Editable personal data (Stage 18.3). Role stays read-only.
+  readonly personalForm = new FormGroup({
+    username: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(100)],
+    }),
+    firstName: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(100)],
+    }),
+    lastName: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.maxLength(100)],
+    }),
+    email: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.email, Validators.maxLength(254)],
+    }),
+  });
+
+  private readonly personalValue = toSignal(
+    this.personalForm.valueChanges as Observable<PersonalFormValue>,
+    { initialValue: this.personalForm.getRawValue() },
+  );
+
+  // The save button activates on an actual edit, not merely on focus/blur.
+  readonly hasPersonalChanges = computed(() => {
+    const profile = this.profile();
+    if (profile === null) {
+      return false;
+    }
+    const value = this.personalValue();
+    return (
+      (value.username.trim() || null) !== (profile.username || null) ||
+      (value.firstName.trim() || null) !== (profile.firstName ?? null) ||
+      (value.lastName.trim() || null) !== (profile.lastName ?? null) ||
+      value.email.trim().toLowerCase() !== profile.email.toLowerCase()
+    );
+  });
 
   // Mirrors ChangePasswordValidator: current required, new ≥ 8 with a digit and
   // a special character, confirmation equal to the new password.
@@ -83,6 +136,7 @@ export class UserProfile implements OnInit {
     this.profileService.getMe().subscribe({
       next: (profile) => {
         this.profile.set(profile);
+        this.fillPersonalForm(profile);
         this.isLoading.set(false);
       },
       error: () => {
@@ -91,6 +145,45 @@ export class UserProfile implements OnInit {
         this.isLoading.set(false);
       },
     });
+  }
+
+  savePersonalData(): void {
+    // Trim before validating so accidental surrounding spaces do not make a
+    // valid email look invalid; the trimmed values are what gets displayed too.
+    const controls = this.personalForm.controls;
+    controls.username.setValue(controls.username.value.trim(), { emitEvent: false });
+    controls.firstName.setValue(controls.firstName.value.trim(), { emitEvent: false });
+    controls.lastName.setValue(controls.lastName.value.trim(), { emitEvent: false });
+    controls.email.setValue(controls.email.value.trim(), { emitEvent: false });
+
+    if (this.personalForm.invalid) {
+      this.personalForm.markAllAsTouched();
+      return;
+    }
+
+    const value = this.personalForm.getRawValue();
+    this.isSavingProfile.set(true);
+    this.personalError.set(null);
+    this.profileService
+      .updateInfo({
+        username: value.username,
+        firstName: value.firstName || null,
+        lastName: value.lastName || null,
+        email: value.email,
+      })
+      .subscribe({
+        next: (profile) => {
+          this.isSavingProfile.set(false);
+          this.profile.set(profile);
+          this.auth.updateUsername(profile.username);
+          this.fillPersonalForm(profile);
+          this.toasts.show('Дані профілю оновлено.');
+        },
+        error: (err: unknown) => {
+          this.isSavingProfile.set(false);
+          this.personalError.set(readErrorMessage(err, 'Не вдалося оновити дані профілю.'));
+        },
+      });
   }
 
   togglePasswordForm(): void {
@@ -117,7 +210,7 @@ export class UserProfile implements OnInit {
       },
       error: (err: unknown) => {
         this.isSavingPassword.set(false);
-        this.passwordError.set(readErrorMessage(err));
+        this.passwordError.set(readErrorMessage(err, 'Не вдалося змінити пароль.'));
       },
     });
   }
@@ -130,16 +223,21 @@ export class UserProfile implements OnInit {
     return ROLE_BADGE_CLASSES[role] ?? 'bg-slate-100 text-slate-600';
   }
 
-  // Names are optional (accounts from before Stage 17) — show a dash instead
-  // of blank space.
-  displayName(value: string | null): string {
-    return value !== null && value.trim() !== '' ? value : '—';
+  private fillPersonalForm(profile: Profile): void {
+    // reset() (instead of patchValue) clears dirty/touched so "Зберегти зміни"
+    // starts disabled after every load or successful save.
+    this.personalForm.reset({
+      username: profile.username,
+      firstName: profile.firstName ?? '',
+      lastName: profile.lastName ?? '',
+      email: profile.email,
+    });
   }
 }
 
-// Surfaces backend ValidationProblem messages (e.g. wrong current password);
-// falls back to a generic Ukrainian message.
-function readErrorMessage(err: unknown): string {
+// Surfaces backend ValidationProblem messages (e.g. email already taken);
+// falls back to the caller's generic Ukrainian message.
+function readErrorMessage(err: unknown, fallback: string): string {
   const error = (err as { error?: unknown } | null)?.error;
   if (typeof error === 'object' && error !== null) {
     const problem = error as { detail?: unknown; errors?: unknown };
@@ -153,5 +251,5 @@ function readErrorMessage(err: unknown): string {
       return problem.detail;
     }
   }
-  return 'Не вдалося змінити пароль.';
+  return fallback;
 }
