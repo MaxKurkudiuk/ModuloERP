@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
 
-import { Profile } from '../../models/profile.models';
+import { ToastService } from '../../../../core/services/toast.service';
+import { ChangePasswordRequest, Profile } from '../../models/profile.models';
 import { ProfileService } from '../../services/profile';
 import { UserProfile } from './user-profile';
 
@@ -17,15 +18,23 @@ const PROFILE: Profile = {
 describe('UserProfile', () => {
   let component: UserProfile;
   let fixture: ComponentFixture<UserProfile>;
-  let profileStub: { getMe: () => Observable<Profile> };
+  let toasts: ToastService;
+  let profileStub: {
+    getMe: () => Observable<Profile>;
+    changePassword: (request: ChangePasswordRequest) => Observable<void>;
+  };
 
   beforeEach(async () => {
-    profileStub = { getMe: () => of({ ...PROFILE }) };
+    profileStub = {
+      getMe: () => of({ ...PROFILE }),
+      changePassword: () => of(undefined),
+    };
     await TestBed.configureTestingModule({
       imports: [UserProfile],
       providers: [{ provide: ProfileService, useValue: profileStub }],
     }).compileComponents();
 
+    toasts = TestBed.inject(ToastService);
     fixture = TestBed.createComponent(UserProfile);
     component = fixture.componentInstance;
     await fixture.whenStable();
@@ -83,4 +92,89 @@ describe('UserProfile', () => {
     expect(component.loadError()).toBe('Не вдалося завантажити профіль.');
     expect(component.isLoading()).toBe(false);
   });
+
+  it('keeps the password button disabled until the form is valid', () => {
+    const submit = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        'button[type="submit"]',
+      ) as HTMLButtonElement;
+
+    expect(submit().disabled).toBe(true);
+
+    fillPasswordForm();
+    fixture.detectChanges();
+
+    expect(component.passwordForm.valid).toBe(true);
+    expect(submit().disabled).toBe(false);
+  });
+
+  it('flags a mismatched confirmation', () => {
+    fillPasswordForm('Erp_New456!', 'Erp_New456?');
+
+    expect(component.passwordForm.controls.confirmNewPassword.errors).toEqual({
+      passwordMismatch: true,
+    });
+    expect(component.passwordForm.invalid).toBe(true);
+
+    // Fixing the new password re-validates the confirmation against it.
+    component.passwordForm.controls.newPassword.setValue('Erp_New456?');
+    expect(component.passwordForm.controls.confirmNewPassword.errors).toBeNull();
+  });
+
+  it('flags weak new passwords', () => {
+    fillPasswordForm('short1!', 'short1!');
+    expect(component.passwordForm.controls.newPassword.errors).toHaveProperty('minlength');
+
+    fillPasswordForm('abcdefgh!', 'abcdefgh!');
+    expect(component.passwordForm.controls.newPassword.errors).toEqual({ passwordDigit: true });
+
+    fillPasswordForm('abcdefgh1', 'abcdefgh1');
+    expect(component.passwordForm.controls.newPassword.errors).toEqual({ passwordSpecial: true });
+  });
+
+  it('submits the payload, resets the form, and toasts success', () => {
+    let sent: ChangePasswordRequest | null = null;
+    profileStub.changePassword = (request) => {
+      sent = request;
+      return of(undefined);
+    };
+    fillPasswordForm();
+
+    component.changePassword();
+
+    expect(sent).toEqual({
+      currentPassword: 'Erp_Old123!',
+      newPassword: 'Erp_New456!',
+      confirmNewPassword: 'Erp_New456!',
+    });
+    expect(component.passwordForm.getRawValue()).toEqual({
+      currentPassword: '',
+      newPassword: '',
+      confirmNewPassword: '',
+    });
+    expect(component.isSavingPassword()).toBe(false);
+    expect(toasts.toasts().map((t) => t.message)).toContain('Пароль успішно змінено.');
+  });
+
+  it('shows the backend message when the current password is wrong', () => {
+    profileStub.changePassword = () =>
+      throwError(() => ({
+        error: { errors: { CurrentPassword: ['Поточний пароль неправильний.'] } },
+      }));
+    fillPasswordForm();
+
+    component.changePassword();
+
+    expect(component.passwordError()).toBe('Поточний пароль неправильний.');
+    expect(component.isSavingPassword()).toBe(false);
+    expect(component.passwordForm.controls.currentPassword.value).toBe('Erp_Old123!');
+  });
+
+  function fillPasswordForm(newPassword = 'Erp_New456!', confirm = 'Erp_New456!'): void {
+    component.passwordForm.setValue({
+      currentPassword: 'Erp_Old123!',
+      newPassword,
+      confirmNewPassword: confirm,
+    });
+  }
 });

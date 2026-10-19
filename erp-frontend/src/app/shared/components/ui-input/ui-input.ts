@@ -46,6 +46,15 @@ export class UiInput {
     if (control.errors['maxlength']) {
       return `Максимум ${control.errors['maxlength'].requiredLength} символів`;
     }
+    if (control.errors['passwordDigit']) {
+      return 'Пароль повинен містити щонайменше одну цифру';
+    }
+    if (control.errors['passwordSpecial']) {
+      return 'Пароль повинен містити щонайменше один спецсимвол';
+    }
+    if (control.errors['passwordMismatch']) {
+      return 'Паролі не збігаються';
+    }
     return 'Некоректне значення';
   }
 }

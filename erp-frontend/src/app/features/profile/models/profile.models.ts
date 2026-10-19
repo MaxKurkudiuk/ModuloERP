@@ -9,3 +9,10 @@ export interface Profile {
   role: number;
   createdAt: string;
 }
+
+// Mirrors ChangePasswordDto (POST /api/profile/change-password).
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+  confirmNewPassword: string;
+}

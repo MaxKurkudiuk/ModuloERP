@@ -41,4 +41,20 @@ describe('ProfileService', () => {
     });
     http.verify();
   });
+
+  it('posts the password change payload', () => {
+    const request = {
+      currentPassword: 'Erp_Old123!',
+      newPassword: 'Erp_New456!',
+      confirmNewPassword: 'Erp_New456!',
+    };
+
+    service.changePassword(request).subscribe();
+
+    const req = http.expectOne((r) => r.url.endsWith('profile/change-password'));
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(request);
+    req.flush(null);
+    http.verify();
+  });
 });
