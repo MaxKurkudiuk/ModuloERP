@@ -11,6 +11,12 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         entity.Property(e => e.Username)
             .HasMaxLength(100);
 
+        entity.Property(e => e.FirstName)
+            .HasMaxLength(100);
+
+        entity.Property(e => e.LastName)
+            .HasMaxLength(100);
+
         entity.Property(e => e.Email)
             .HasMaxLength(254);
 

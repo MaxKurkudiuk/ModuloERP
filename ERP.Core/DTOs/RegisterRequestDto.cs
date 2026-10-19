@@ -9,6 +9,13 @@ public class RegisterRequestDto
     [MaxLength(100)]
     public string Username { get; set; } = string.Empty;
 
+    // Optional display name (Stage 17); older accounts may have neither part set.
+    [MaxLength(100)]
+    public string? FirstName { get; set; }
+
+    [MaxLength(100)]
+    public string? LastName { get; set; }
+
     [Required]
     [EmailAddress]
     [MaxLength(254)]

@@ -27,6 +27,8 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
         var user = new User
         {
             Username = request.Username.Trim(),
+            FirstName = NormalizeName(request.FirstName),
+            LastName = NormalizeName(request.LastName),
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = request.Role
@@ -58,4 +60,7 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
         Username = user.Username,
         Role = user.Role.ToString()
     };
+
+    private static string? NormalizeName(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
