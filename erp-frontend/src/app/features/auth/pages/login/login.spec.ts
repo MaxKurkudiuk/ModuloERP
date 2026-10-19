@@ -11,7 +11,7 @@ describe('Login', () => {
   let redirectedTo: (string | undefined)[];
 
   const authUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
-  let loginResponse: 'ok' | 'unauthorized' = 'ok';
+  let loginResponse: 'ok' | 'unauthorized' | 'pending' = 'ok';
 
   beforeEach(async () => {
     redirectedTo = [];
@@ -25,7 +25,9 @@ describe('Login', () => {
             login: () =>
               loginResponse === 'ok'
                 ? of(authUser)
-                : throwError(() => ({ status: 401 })),
+                : throwError(() => ({
+                    status: loginResponse === 'pending' ? 403 : 401,
+                  })),
             redirectAfterAuth: (returnUrl?: string) => {
               redirectedTo.push(returnUrl);
             },
@@ -67,6 +69,15 @@ describe('Login', () => {
     component.submit();
 
     expect(component.error()).toBe('Невірний email або пароль');
+    expect(redirectedTo).toEqual([]);
+  });
+
+  it('shows a pending-approval message on 403 without navigating', () => {
+    loginResponse = 'pending';
+    component.form.setValue({ email: 'ivan@erp.local', password: 'Secret123!' });
+    component.submit();
+
+    expect(component.error()).toBe('Акаунт очікує підтвердження адміністратором');
     expect(redirectedTo).toEqual([]);
   });
 

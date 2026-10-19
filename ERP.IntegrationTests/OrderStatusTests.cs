@@ -266,11 +266,14 @@ public class OrderStatusTests(TestFixture fixture)
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
             username = "test-worker",
+            firstName = "Тест",
+            lastName = "Комірник",
             email,
             password,
             role = 2, // WarehouseWorker
         });
         register.EnsureSuccessStatusCode();
+        await _fixture.ActivateUserAsync(email);
 
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
         login.EnsureSuccessStatusCode();

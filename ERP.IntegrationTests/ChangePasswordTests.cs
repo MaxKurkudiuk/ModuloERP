@@ -131,11 +131,14 @@ public class ChangePasswordTests(TestFixture fixture)
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
             username = "pwd-user",
+            firstName = "Тест",
+            lastName = "Пароль",
             email,
             password = OldPassword,
             role = 1,
         });
         register.EnsureSuccessStatusCode();
+        await _fixture.ActivateUserAsync(email);
 
         var login = await client.PostAsJsonAsync(
             "/api/auth/login", new { email, password = OldPassword });

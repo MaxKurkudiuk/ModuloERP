@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -31,16 +31,23 @@ const DEFAULT_ROLE = 2;
 export class Register {
   private readonly auth = inject(AuthService);
 
-  // Bound from ?returnUrl=... via withComponentInputBinding (app.config.ts).
-  readonly returnUrl = input<string>();
-
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);
+  // Set after successful sign-up: no session is started, the account is pending.
+  readonly success = signal<string | null>(null);
   readonly roleOptions = ROLE_OPTIONS;
   readonly role = signal<number>(DEFAULT_ROLE);
 
   readonly form = new FormGroup({
     username: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(100)],
+    }),
+    firstName: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(100)],
+    }),
+    lastName: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(100)],
     }),
@@ -64,6 +71,8 @@ export class Register {
     this.auth
       .register({
         username: this.form.controls.username.value.trim(),
+        firstName: this.form.controls.firstName.value.trim(),
+        lastName: this.form.controls.lastName.value.trim(),
         email: this.form.controls.email.value.trim(),
         password: this.form.controls.password.value,
         role: this.role(),
@@ -71,7 +80,9 @@ export class Register {
       .subscribe({
         next: () => {
           this.isLoading.set(false);
-          this.auth.redirectAfterAuth(this.returnUrl());
+          // Drop the password from component state and show the pending notice.
+          this.form.reset();
+          this.success.set('Акаунт створено. Очікуйте підтвердження адміністратором.');
         },
         error: (err: unknown) => {
           this.isLoading.set(false);

@@ -9,12 +9,14 @@ public class RegisterRequestDto
     [MaxLength(100)]
     public string Username { get; set; } = string.Empty;
 
-    // Optional display name (Stage 17); older accounts may have neither part set.
-    [MaxLength(100)]
-    public string? FirstName { get; set; }
+    // Required since Stage 18.5; older accounts may still have no names.
+    [Required(ErrorMessage = "Введіть ім'я.")]
+    [MaxLength(100, ErrorMessage = "Ім'я не може перевищувати 100 символів.")]
+    public string FirstName { get; set; } = string.Empty;
 
-    [MaxLength(100)]
-    public string? LastName { get; set; }
+    [Required(ErrorMessage = "Введіть прізвище.")]
+    [MaxLength(100, ErrorMessage = "Прізвище не може перевищувати 100 символів.")]
+    public string LastName { get; set; } = string.Empty;
 
     [Required]
     [EmailAddress]

@@ -29,5 +29,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         entity.Property(e => e.Role)
             .HasConversion<string>()
             .HasMaxLength(32);
+
+        entity.Property(e => e.Status)
+            .HasConversion<string>()
+            .HasMaxLength(32);
     }
 }

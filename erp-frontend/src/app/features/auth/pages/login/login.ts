@@ -53,7 +53,14 @@ export class Login {
         },
         error: (err: unknown) => {
           this.isLoading.set(false);
-          this.error.set(isHttpError(err, 401) ? 'Невірний email або пароль' : 'Не вдалося увійти');
+          if (isHttpError(err, 401)) {
+            this.error.set('Невірний email або пароль');
+          } else if (isHttpError(err, 403)) {
+            // Stage 18.5: self-registered accounts stay pending until approved.
+            this.error.set('Акаунт очікує підтвердження адміністратором');
+          } else {
+            this.error.set('Не вдалося увійти');
+          }
         },
       });
   }

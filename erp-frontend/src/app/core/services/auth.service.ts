@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { AUTH_TOKEN_KEY } from '../interceptors/auth.interceptor';
-import { AuthUser, LoginRequest, RegisterRequest } from '../models/auth.models';
+import { AuthUser, LoginRequest, RegisterRequest, RegisterResult } from '../models/auth.models';
 import { ApiService } from './api.service';
 
 const AUTH_USER_KEY = 'erp_auth_user';
@@ -23,10 +23,10 @@ export class AuthService {
       .pipe(tap((user) => this.setSession(user)));
   }
 
-  register(request: RegisterRequest): Observable<AuthUser> {
-    return this.api
-      .post<AuthUser>('auth/register', request)
-      .pipe(tap((user) => this.setSession(user)));
+  register(request: RegisterRequest): Observable<RegisterResult> {
+    // Registration does not start a session: the account is pending admin
+    // approval. Login remains the only path to a token.
+    return this.api.post<RegisterResult>('auth/register', request);
   }
 
   logout(): void {

@@ -1,6 +1,6 @@
 // Auth DTOs shared by AuthService and the auth pages.
-// camelCase to match the ASP.NET Core JSON serialization of AuthResponseDto
-// ({ token, username, role }) and RegisterRequestDto.
+// camelCase to match the ASP.NET Core JSON serialization of AuthResponseDto,
+// RegisterRequestDto and RegisterResponseDto.
 
 export interface AuthUser {
   token: string;
@@ -17,7 +17,17 @@ export interface LoginRequest {
 // (ERP.API has no JsonStringEnumConverter).
 export interface RegisterRequest {
   username: string;
+  firstName: string;
+  lastName: string;
   email: string;
   password: string;
   role: number;
+}
+
+// Successful self-registration returns no token: the account is pending
+// administrator approval (Stage 18.5).
+export interface RegisterResult {
+  username: string;
+  role: string;
+  status: string;
 }

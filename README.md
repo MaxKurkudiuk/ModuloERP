@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–17 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings).
+> **Status:** Stages 1–18 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration).
 
 ## Tech Stack
 
@@ -16,8 +16,8 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 192 tests passing at Stage 17 closeout) |
-| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (53 tests passing at Stage 17 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 207 tests passing at Stage 18 closeout) |
+| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (71 tests passing at Stage 18 closeout) |
 
 ## Architecture
 
@@ -29,8 +29,8 @@ ModuloERP/
 │   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, MediatRExtansion
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, KeyNotFoundException → 404)
-├── ERP.Core/                # CoreDbContext (schema: core), User (+ optional FirstName/LastName), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, OrderCreatedEvent, OrderCancelledEvent, domain exceptions
-│   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames migrations
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, OrderCreatedEvent, OrderCancelledEvent, domain exceptions
+│   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement, validators, service, order event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements migrations
 ├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
@@ -49,13 +49,13 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 
 | Schema | Tables | Owner |
 |---|---|---|
-| `core` | `"Users"` (unique email, role stored as string), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
+| `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
 | `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
 | `sales` | `"Orders"` (string `Status`: New/Paid/Shipped/Cancelled, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 
 Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–17)
+## Implemented so far (Stages 1–18)
 
 | Stage | What was built |
 |---|---|
@@ -76,6 +76,7 @@ Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId
 | 15. Stock movements | `StockMovement` journal entity (`AddStockMovements` migration) + logging in adjust/transfer/order-created/order-cancelled handlers (`CreatedBy` from `User.Identity.Name`; order-driven rows use `"Замовлення #id"`) + `GET /api/stocks/movements` (paged, warehouse/type/date filters, newest-first, transfer matches either leg) + `/movements` journal page (filters + pager + In/Out/Transfer badges) |
 | 16. Dashboard analytics | `ERP.Modules.Analytics` read-only module + `GET /api/analytics/summary` (items/warehouses/active-orders-this-month KPIs) + `GET /api/analytics/low-stock?threshold=5` (thinnest-first, Core/Inventory read-joins) + dashboard wired to live data (KPI cards with skeleton loaders + inline errors, warnings table with red `bg-red-50` zero-stock rows via additive `UiTable.rowClass`, quantity right-aligned like catalog prices); 43 backend / 160 frontend tests green |
 | 17. User profile & settings | `GET /api/profile/me` (id from JWT; `Email`/`Username`/`FirstName`/`LastName`/`Role`/`CreatedAt`; optional names added to `User` via `AddUserNames`) + `POST /api/profile/change-password` (FluentValidation: ≥ 8 chars, digit, special char, matching confirmation; old password verified with BCrypt; `CurrentPassword` validation error on mismatch) + header account dropdown (CDK overlay: «Мій профіль» / «Вийти») + lazy `/profile` page (read-only personal card with Ukrainian role badge, password form with mirrored client validation and success toast, light/dark theme via `ThemeService` persisted in `localStorage`); 53 backend / 192 frontend tests green |
+| 18. Profile enhancements & registration approval | Theme switcher moved into the header account menu; password form collapsed into an accordion; profile page now edits username, first/last name and email via `PUT /api/profile/update-info` (save disabled until a real change, header username synced); changing email requires the current password, verified with BCrypt **before** the uniqueness check; registration requires first/last name and stores new accounts as `PendingApproval` (`AddUserStatus` migration keeps existing users `Active`), returns `202` without a token and blocks login with `403` until an administrator activates the account; 71 backend / 207 frontend tests green |
 
 ## Getting Started
 
@@ -131,7 +132,7 @@ npm install
 npm start   # ng serve → http://localhost:4200
 ```
 
-Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `https://localhost:7001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`).
+Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `https://localhost:7001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`); new accounts are created as `PendingApproval` and must be activated before login (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
 
 ### 6. Run the tests
 
@@ -148,8 +149,8 @@ Base URL: `http://localhost:5001`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| POST | `/api/auth/register` | — | `{ username, email, password, role }` (`role`: 0=Admin, 1=Manager, 2=WarehouseWorker) → creates user (BCrypt hash), email must be unique |
-| POST | `/api/auth/login` | — | `{ email, password }` → `{ token, username, role }` |
+| POST | `/api/auth/register` | — | `{ username, firstName, lastName, email, password, role }` (names required; `role`: 0=Admin, 1=Manager, 2=WarehouseWorker) → `202 { username, role, status }` **without a token**; creates a `PendingApproval` user (BCrypt hash), email must be unique |
+| POST | `/api/auth/login` | — | `{ email, password }` → `{ token, username, role }`; `403` while the account is `PendingApproval` |
 | GET | `/api/warehouses` | Admin, Manager | List warehouses |
 | GET | `/api/warehouses/{id}` | Admin, Manager | Warehouse by id |
 | POST | `/api/warehouses` | Admin, Manager | Create warehouse (validated: name 3–100 chars) |
@@ -168,11 +169,12 @@ Base URL: `http://localhost:5001`
 | GET | `/api/analytics/summary` | any authenticated | Dashboard KPIs: items count, warehouses count, active orders this month |
 | GET | `/api/analytics/low-stock?threshold=5` | any authenticated | Positions with `quantity <= threshold` (default 5), thinnest-first, with item/warehouse names |
 | GET | `/api/profile/me` | any authenticated | Current user profile (`email`, `username`, `firstName`, `lastName`, numeric `role`, `createdAt`) |
+| PUT | `/api/profile/update-info` | any authenticated | `{ username, firstName, lastName, email, currentPassword? }` → updated profile; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
-Typical smoke flow in Swagger: `register` → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items.
 
 ## Configuration Notes
 
@@ -228,5 +230,5 @@ Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–17 checked off)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–18 checked off)
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

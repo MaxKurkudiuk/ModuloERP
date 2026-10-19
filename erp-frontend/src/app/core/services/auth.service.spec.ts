@@ -55,6 +55,25 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(true);
   });
 
+  it('register does not create a session while approval is pending', () => {
+    const service = TestBed.inject(AuthService);
+
+    service
+      .register({
+        username: 'ivan',
+        firstName: 'Іван',
+        lastName: 'Петренко',
+        email: 'ivan@erp.local',
+        password: 'Secret123!',
+        role: 2,
+      })
+      .subscribe();
+
+    expect(localStorage.getItem(AUTH_TOKEN_KEY)).toBeNull();
+    expect(service.currentUser()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+  });
+
   it('restores the session from localStorage', () => {
     localStorage.setItem(AUTH_TOKEN_KEY, 'jwt-test');
     localStorage.setItem('erp_auth_user', JSON.stringify({ username: 'admin', role: 'Admin' }));

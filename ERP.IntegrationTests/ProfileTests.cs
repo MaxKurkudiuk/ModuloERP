@@ -29,6 +29,7 @@ public class ProfileTests(TestFixture fixture)
             role = 1, // Manager
         });
         register.EnsureSuccessStatusCode();
+        await _fixture.ActivateUserAsync(email);
 
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
         login.EnsureSuccessStatusCode();
@@ -90,11 +91,14 @@ public class ProfileTests(TestFixture fixture)
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
             username = prefix,
+            firstName = "Тест",
+            lastName = "Користувач",
             email,
             password,
             role = 1,
         });
         register.EnsureSuccessStatusCode();
+        await _fixture.ActivateUserAsync(email);
 
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
         login.EnsureSuccessStatusCode();
