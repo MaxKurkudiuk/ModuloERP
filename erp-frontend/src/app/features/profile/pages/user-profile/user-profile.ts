@@ -40,6 +40,7 @@ export class UserProfile implements OnInit {
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
 
+  readonly isPasswordFormOpen = signal(false);
   readonly isSavingPassword = signal(false);
   readonly passwordError = signal<string | null>(null);
 
@@ -92,6 +93,13 @@ export class UserProfile implements OnInit {
     });
   }
 
+  togglePasswordForm(): void {
+    this.isPasswordFormOpen.update((open) => !open);
+    if (!this.isPasswordFormOpen()) {
+      this.passwordError.set(null);
+    }
+  }
+
   changePassword(): void {
     if (this.passwordForm.invalid) {
       this.passwordForm.markAllAsTouched();
@@ -104,6 +112,7 @@ export class UserProfile implements OnInit {
       next: () => {
         this.isSavingPassword.set(false);
         this.passwordForm.reset();
+        this.isPasswordFormOpen.set(false);
         this.toasts.show('Пароль успішно змінено.');
       },
       error: (err: unknown) => {

@@ -41,49 +41,76 @@
     }
   </div>
 
-  <form
-    class="bg-white rounded-lg border p-6 space-y-4 max-w-[450px]"
-    [formGroup]="passwordForm"
-    (ngSubmit)="changePassword()"
-  >
-    <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>
+  <div class="bg-white rounded-lg border p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>
 
-    <div class="space-y-4">
-      <app-ui-input
-        [control]="passwordForm.controls.currentPassword"
-        label="Поточний пароль"
-        type="password"
-      />
-      <app-ui-input
-        [control]="passwordForm.controls.newPassword"
-        label="Новий пароль"
-        type="password"
-      />
-      <app-ui-input
-        [control]="passwordForm.controls.confirmNewPassword"
-        label="Підтвердження пароля"
-        type="password"
-      />
-    </div>
-
-    <p class="text-xs text-slate-500">
-      Мінімум 8 символів, щонайменше одна цифра та один спеціальний символ.
-    </p>
-
-    @if (passwordError() !== null) {
-      <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-        {{ passwordError() }}
-      </p>
-    }
-
-    <div class="pt-2 [&_button]:w-full">
-      <app-ui-button
-        type="submit"
-        [disabled]="passwordForm.invalid"
-        [isLoading]="isSavingPassword()"
+      <button
+        type="button"
+        (click)="togglePasswordForm()"
+        [attr.aria-expanded]="isPasswordFormOpen()"
+        aria-controls="password-form"
+        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:text-blue-800"
       >
-        Оновити пароль
-      </app-ui-button>
+        @if (isPasswordFormOpen()) {
+          <span aria-hidden="true">🔒</span> Згорнути
+        } @else {
+          <span aria-hidden="true">🔗</span> Змінити пароль
+        }
+      </button>
     </div>
-  </form>
+
+    <div
+      class="grid transition-[grid-template-rows] duration-300 ease-out"
+      [style.grid-template-rows]="isPasswordFormOpen() ? '1fr' : '0fr'"
+      [attr.inert]="isPasswordFormOpen() ? null : ''"
+    >
+      <div class="overflow-hidden">
+        <form
+          id="password-form"
+          class="max-w-[400px] space-y-4 pt-4"
+          [formGroup]="passwordForm"
+          (ngSubmit)="changePassword()"
+        >
+          <div class="space-y-4">
+            <app-ui-input
+              [control]="passwordForm.controls.currentPassword"
+              label="Поточний пароль"
+              type="password"
+            />
+            <app-ui-input
+              [control]="passwordForm.controls.newPassword"
+              label="Новий пароль"
+              type="password"
+            />
+            <app-ui-input
+              [control]="passwordForm.controls.confirmNewPassword"
+              label="Підтвердження пароля"
+              type="password"
+            />
+          </div>
+
+          <p class="text-xs text-slate-500">
+            Мінімум 8 символів, щонайменше одна цифра та один спеціальний символ.
+          </p>
+
+          @if (passwordError() !== null) {
+            <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {{ passwordError() }}
+            </p>
+          }
+
+          <div class="pt-2 [&_button]:w-full">
+            <app-ui-button
+              type="submit"
+              [disabled]="passwordForm.invalid"
+              [isLoading]="isSavingPassword()"
+            >
+              Оновити пароль
+            </app-ui-button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 </div>

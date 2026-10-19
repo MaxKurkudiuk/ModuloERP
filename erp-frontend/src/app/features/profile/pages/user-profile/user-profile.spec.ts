@@ -138,6 +138,7 @@ describe('UserProfile', () => {
       sent = request;
       return of(undefined);
     };
+    component.togglePasswordForm();
     fillPasswordForm();
 
     component.changePassword();
@@ -152,6 +153,7 @@ describe('UserProfile', () => {
       newPassword: '',
       confirmNewPassword: '',
     });
+    expect(component.isPasswordFormOpen()).toBe(false);
     expect(component.isSavingPassword()).toBe(false);
     expect(toasts.toasts().map((t) => t.message)).toContain('Пароль успішно змінено.');
   });
@@ -170,6 +172,33 @@ describe('UserProfile', () => {
     expect(component.passwordForm.controls.currentPassword.value).toBe('Erp_Old123!');
   });
 
+  it('starts with the password form collapsed', () => {
+    expect(component.isPasswordFormOpen()).toBe(false);
+    expect(passwordToggle().textContent).toContain('Змінити пароль');
+    expect(passwordToggle().getAttribute('aria-expanded')).toBe('false');
+    expect(passwordPanel().getAttribute('style')).toContain('grid-template-rows: 0fr');
+    expect(passwordPanel().hasAttribute('inert')).toBe(true);
+  });
+
+  it('expands and collapses the password form', () => {
+    passwordToggle().click();
+    fixture.detectChanges();
+
+    expect(component.isPasswordFormOpen()).toBe(true);
+    expect(passwordToggle().textContent).toContain('Згорнути');
+    expect(passwordToggle().getAttribute('aria-expanded')).toBe('true');
+    expect(passwordPanel().getAttribute('style')).toContain('grid-template-rows: 1fr');
+    expect(passwordPanel().hasAttribute('inert')).toBe(false);
+    expect(passwordPanel().className).toContain('transition-[grid-template-rows]');
+
+    passwordToggle().click();
+    fixture.detectChanges();
+
+    expect(component.isPasswordFormOpen()).toBe(false);
+    expect(passwordToggle().textContent).toContain('Змінити пароль');
+    expect(passwordPanel().getAttribute('style')).toContain('grid-template-rows: 0fr');
+  });
+
   it('keeps the password block narrow with stacked fields and a bottom submit', () => {
     const form = (fixture.nativeElement as HTMLElement).querySelector(
       'form',
@@ -177,7 +206,9 @@ describe('UserProfile', () => {
     const fields = Array.from(form.querySelectorAll('app-ui-input'));
     const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
 
-    expect(form.className).toContain('max-w-[450px]');
+    expect(form.className).toContain('max-w-[400px]');
+    expect(form.className).not.toContain('bg-white');
+    expect(form.className).not.toContain('border');
     expect(fields).toHaveLength(3);
     expect(fields[0].parentElement).toBe(fields[1].parentElement);
     expect(fields[1].parentElement).toBe(fields[2].parentElement);
@@ -196,6 +227,19 @@ describe('UserProfile', () => {
 
     expect(text()).toContain("Це поле обов'язкове");
   });
+
+  function passwordToggle(): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(
+      'button[aria-controls="password-form"]',
+    ) as HTMLButtonElement;
+  }
+
+  function passwordPanel(): HTMLElement {
+    const form = (fixture.nativeElement as HTMLElement).querySelector(
+      '#password-form',
+    ) as HTMLFormElement;
+    return form.closest('.grid') as HTMLElement;
+  }
 
   function fillPasswordForm(newPassword = 'Erp_New456!', confirm = 'Erp_New456!'): void {
     component.passwordForm.setValue({
