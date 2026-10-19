@@ -13,13 +13,13 @@
 ---
 
 ## 🔐 Крок 2. Бекенд: Ендпоінт зміни пароля
-* [ ] **Створити `ChangePasswordDto`:** Поля `CurrentPassword`, `NewPassword`, `ConfirmNewPassword`.
-* [ ] **Реалізувати FluentValidation:** 
-  * `NewPassword` — мінімум 8 символів, наявність цифр та спецсимволів.
-  * `ConfirmNewPassword` — має суворо збігатися з `NewPassword`.
-* [ ] **Реалізувати ендпоінт `POST /api/profile/change-password`:**
-  * Перевіряти коректність старого пароля перед заміною.
-  * Повертати `200 OK` або помилку валідації.
+* [x] **Створити `ChangePasswordDto`:** `CurrentPassword`, `NewPassword`, `ConfirmNewPassword` (`ERP.Core/DTOs`).
+* [x] **Реалізувати FluentValidation:** (`ChangePasswordValidator` у `ERP.Core/Validators` — підхоплюється наявним `AddValidatorsFromAssemblyContaining<CreateItemValidator>` без змін у DI)
+  * `NewPassword` — мінімум 8 символів, хоча б одна цифра (`[0-9]`), хоча б один спецсимвол (`[^a-zA-Z0-9]`); українські повідомлення.
+  * `ConfirmNewPassword` — `Equal(x => x.NewPassword)`; порожні поля відсікаються `NotEmpty`.
+* [x] **Реалізувати ендпоінт `POST /api/profile/change-password`:** (`ProfileController`)
+  * Спершу shape-валідація, потім перевірка старого пароля через `BCrypt.Verify` (слабкий новий пароль не розкриває, чи правильний старий) → невірний старий → `ValidationProblem` з ключем `CurrentPassword`; успіх → `200 OK` після `BCrypt.HashPassword` + `SaveChanges`.
+* [x] **Інтеграційні тести** (`ChangePasswordTests`): успіх (старий пароль більше не логінить, новий логінить), невірний поточний → 400 + пароль не змінено, слабкий новий (3 кейси) → 400, незбіг підтвердження → 400, анонім → 401. `dotnet test` 53/53.
 
 ---
 
