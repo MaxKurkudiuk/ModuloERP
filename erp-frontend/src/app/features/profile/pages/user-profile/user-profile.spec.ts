@@ -25,8 +25,6 @@ describe('UserProfile', () => {
   };
 
   beforeEach(async () => {
-    localStorage.removeItem('erp_theme');
-    document.documentElement.classList.remove('dark');
     profileStub = {
       getMe: () => of({ ...PROFILE }),
       changePassword: () => of(undefined),
@@ -40,11 +38,6 @@ describe('UserProfile', () => {
     fixture = TestBed.createComponent(UserProfile);
     component = fixture.componentInstance;
     await fixture.whenStable();
-  });
-
-  afterEach(() => {
-    localStorage.removeItem('erp_theme');
-    document.documentElement.classList.remove('dark');
   });
 
   it('should create', () => {
@@ -203,32 +196,6 @@ describe('UserProfile', () => {
 
     expect(text()).toContain("Це поле обов'язкове");
   });
-
-  it('renders both theme options with the current one selected', () => {
-    const radios = themeRadios();
-
-    expect(radios.map((r) => r.value)).toEqual(['light', 'dark']);
-    expect(radios[0].checked).toBe(true);
-    expect(radios[1].checked).toBe(false);
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Світла');
-    expect(text).toContain('Темна');
-  });
-
-  it('applies and persists the selected theme', () => {
-    themeRadios()[1].click();
-    fixture.detectChanges();
-
-    expect(component.theme()).toBe('dark');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('erp_theme')).toBe('dark');
-  });
-
-  function themeRadios(): HTMLInputElement[] {
-    return Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('input[name="theme"]'),
-    ) as HTMLInputElement[];
-  }
 
   function fillPasswordForm(newPassword = 'Erp_New456!', confirm = 'Erp_New456!'): void {
     component.passwordForm.setValue({

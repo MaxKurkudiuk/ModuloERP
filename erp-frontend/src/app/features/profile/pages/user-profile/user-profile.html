@@ -86,26 +86,4 @@
       </app-ui-button>
     </div>
   </form>
-
-  <div class="bg-white rounded-lg border p-6">
-    <h3 class="text-lg font-semibold text-slate-800">Налаштування</h3>
-    <p class="mt-1 text-sm text-slate-500">Тема інтерфейсу</p>
-
-    <div class="mt-4 flex flex-wrap gap-3" role="radiogroup" aria-label="Тема інтерфейсу">
-      @for (option of themeOptions; track option.value) {
-        <label [class]="themeOptionClass(option.value)">
-          <input
-            type="radio"
-            name="theme"
-            [value]="option.value"
-            [checked]="theme() === option.value"
-            (change)="setTheme(option.value)"
-            class="h-4 w-4"
-          />
-          <span aria-hidden="true">{{ option.emoji }}</span>
-          <span>{{ option.label }}</span>
-        </label>
-      }
-    </div>
-  </div>
 </div>

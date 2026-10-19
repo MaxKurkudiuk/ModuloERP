@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ToastService } from '../../../../core/services/toast.service';
-import { Theme, ThemeService } from '../../../../core/services/theme.service';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import {
@@ -26,11 +25,6 @@ const ROLE_BADGE_CLASSES: Record<number, string> = {
   2: 'bg-slate-200 text-slate-700',
 };
 
-const THEME_OPTIONS: { value: Theme; label: string; emoji: string }[] = [
-  { value: 'light', label: 'Світла', emoji: '☀️' },
-  { value: 'dark', label: 'Темна', emoji: '🌙' },
-];
-
 @Component({
   selector: 'app-user-profile',
   imports: [ReactiveFormsModule, UiButton, UiInput],
@@ -41,10 +35,6 @@ const THEME_OPTIONS: { value: Theme; label: string; emoji: string }[] = [
 export class UserProfile implements OnInit {
   private readonly profileService = inject(ProfileService);
   private readonly toasts = inject(ToastService);
-  private readonly themeService = inject(ThemeService);
-
-  readonly theme = this.themeService.theme;
-  readonly themeOptions = THEME_OPTIONS;
 
   readonly profile = signal<Profile | null>(null);
   readonly isLoading = signal(true);
@@ -135,17 +125,6 @@ export class UserProfile implements OnInit {
   // of blank space.
   displayName(value: string | null): string {
     return value !== null && value.trim() !== '' ? value : '—';
-  }
-
-  setTheme(theme: Theme): void {
-    this.themeService.setTheme(theme);
-  }
-
-  themeOptionClass(theme: Theme): string {
-    const base = 'flex cursor-pointer items-center gap-2 rounded-md border px-4 py-2 text-sm';
-    return this.theme() === theme
-      ? `${base} border-blue-500 bg-blue-50 font-medium text-blue-700`
-      : `${base} border-slate-300 text-slate-700 hover:bg-slate-50`;
   }
 }
 

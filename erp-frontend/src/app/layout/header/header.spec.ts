@@ -1,8 +1,9 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
 import { AuthService } from '../../core/services/auth.service';
+import { Theme, ThemeService } from '../../core/services/theme.service';
 import { Header } from './header';
 
 @Component({ selector: 'app-profile-stub', template: '<p>profile</p>' })
@@ -13,9 +14,11 @@ describe('Header', () => {
   let fixture: ComponentFixture<Header>;
   let router: Router;
   let loggedOut = false;
+  let theme = signal<Theme>('light');
 
   beforeEach(async () => {
     loggedOut = false;
+    theme = signal<Theme>('light');
     await TestBed.configureTestingModule({
       imports: [Header],
       providers: [
@@ -27,6 +30,13 @@ describe('Header', () => {
             logout: () => {
               loggedOut = true;
             },
+          },
+        },
+        {
+          provide: ThemeService,
+          useValue: {
+            theme,
+            setTheme: (value: Theme) => theme.set(value),
           },
         },
       ],
@@ -83,6 +93,29 @@ describe('Header', () => {
     expect(labels).toHaveLength(2);
     expect(labels[0]).toContain('Мій профіль');
     expect(labels[1]).toContain('Вийти');
+  });
+
+  it('switches the theme from the account menu without closing it', async () => {
+    await openMenu();
+
+    const options = Array.from(
+      document.querySelectorAll('[role="menuitemradio"]'),
+    ) as HTMLButtonElement[];
+
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      '☀️ Світла',
+      '🌙 Темна',
+    ]);
+    expect(options[0].getAttribute('aria-checked')).toBe('true');
+    expect(options[1].getAttribute('aria-checked')).toBe('false');
+
+    options[1].click();
+    fixture.detectChanges();
+
+    expect(theme()).toBe('dark');
+    expect(options[0].getAttribute('aria-checked')).toBe('false');
+    expect(options[1].getAttribute('aria-checked')).toBe('true');
+    expect(component.isMenuOpen()).toBe(true);
   });
 
   it('navigates to the profile page and closes the menu', async () => {

@@ -31,7 +31,7 @@
     <div
       role="menu"
       (click)="$event.stopPropagation()"
-      class="w-48 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+      class="w-56 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
     >
       <button
         type="button"
@@ -41,6 +41,31 @@
       >
         <span aria-hidden="true">👤</span> Мій профіль
       </button>
+
+      <div class="border-t border-slate-100 px-3 py-2">
+        <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Тема</p>
+        <div class="mt-2 flex gap-2">
+          <button
+            type="button"
+            role="menuitemradio"
+            [attr.aria-checked]="theme() === 'light'"
+            (click)="setTheme('light')"
+            [class]="themeOptionClass('light')"
+          >
+            <span aria-hidden="true">☀️</span> Світла
+          </button>
+          <button
+            type="button"
+            role="menuitemradio"
+            [attr.aria-checked]="theme() === 'dark'"
+            (click)="setTheme('dark')"
+            [class]="themeOptionClass('dark')"
+          >
+            <span aria-hidden="true">🌙</span> Темна
+          </button>
+        </div>
+      </div>
+
       <button
         type="button"
         role="menuitem"
