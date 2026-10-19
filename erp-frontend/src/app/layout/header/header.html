@@ -1,18 +1,54 @@
 <header class="h-16 bg-white border-b flex items-center justify-between px-6 shrink-0">
   <h1 class="text-lg font-semibold text-slate-800">{{ pageTitle() }}</h1>
 
-  <div class="flex items-center gap-4">
-    @let user = auth.currentUser();
-    <div class="text-right">
-      <p class="text-sm font-medium text-slate-800">{{ user?.username ?? 'Користувач' }}</p>
-      <p class="text-xs text-slate-500">{{ user?.role ?? 'Роль' }}</p>
-    </div>
-    <button
-      type="button"
-      (click)="auth.logout()"
-      class="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-700"
+  @let user = auth.currentUser();
+  <button
+    type="button"
+    cdkOverlayOrigin
+    #menuTrigger="cdkOverlayOrigin"
+    (click)="toggleMenu()"
+    [attr.aria-expanded]="isMenuOpen()"
+    aria-haspopup="menu"
+    class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-right hover:bg-slate-100"
+  >
+    <span>
+      <span class="block text-sm font-medium text-slate-800">{{ user?.username ?? 'Користувач' }}</span>
+      <span class="block text-xs text-slate-500">{{ user?.role ?? 'Роль' }}</span>
+    </span>
+    <span class="text-xs text-slate-400" aria-hidden="true">{{ isMenuOpen() ? '▲' : '▼' }}</span>
+  </button>
+
+  <ng-template
+    cdkConnectedOverlay
+    [cdkConnectedOverlayOrigin]="menuTrigger"
+    [cdkConnectedOverlayOpen]="isMenuOpen()"
+    [cdkConnectedOverlayPositions]="MENU_POSITIONS"
+    [cdkConnectedOverlayHasBackdrop]="true"
+    [cdkConnectedOverlayBackdropClass]="'cdk-overlay-transparent-backdrop'"
+    (backdropClick)="closeMenu()"
+    (detach)="closeMenu()"
+  >
+    <div
+      role="menu"
+      (click)="$event.stopPropagation()"
+      class="w-48 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
     >
-      Вийти
-    </button>
-  </div>
+      <button
+        type="button"
+        role="menuitem"
+        (click)="openProfile()"
+        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+      >
+        <span aria-hidden="true">👤</span> Мій профіль
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        (click)="logout()"
+        class="flex w-full items-center gap-2 border-t border-slate-100 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+      >
+        <span aria-hidden="true">🚪</span> Вийти
+      </button>
+    </div>
+  </ng-template>
 </header>
