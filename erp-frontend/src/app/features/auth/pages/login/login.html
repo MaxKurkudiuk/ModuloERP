@@ -15,9 +15,11 @@
     @if (error()) {
       <p class="text-sm text-red-600">{{ error() }}</p>
     }
-    <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
-      Увійти
-    </app-ui-button>
+    <div class="py-2">
+      <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
+        Увійти
+      </app-ui-button>
+    </div>
   </form>
 
   <p class="text-sm text-slate-600">
