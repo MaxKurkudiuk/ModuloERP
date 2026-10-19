@@ -34,7 +34,7 @@ public class StockMovementTests(TestFixture fixture)
         Assert.Equal(warehouseId, logged.SourceWarehouseId);
         Assert.Null(logged.TargetWarehouseId);
         Assert.Equal(5, logged.Quantity);
-        Assert.Equal("test-manager", logged.CreatedBy);
+        Assert.Equal("Тест Менеджер", logged.CreatedBy);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class StockMovementTests(TestFixture fixture)
         Assert.Equal(warehouseId, logged.SourceWarehouseId);
         Assert.Null(logged.TargetWarehouseId);
         Assert.Equal(4, logged.Quantity);
-        Assert.Equal("test-manager", logged.CreatedBy);
+        Assert.Equal("Тест Менеджер", logged.CreatedBy);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class StockMovementTests(TestFixture fixture)
             Assert.Equal(warehouseId, row.GetProperty("sourceWarehouseId").GetInt32());
             Assert.True(row.GetProperty("sourceWarehouseName").GetString()!.StartsWith("WH mv "));
             Assert.Equal(JsonValueKind.Null, row.GetProperty("targetWarehouseId").ValueKind);
-            Assert.Equal("test-manager", row.GetProperty("createdBy").GetString());
+            Assert.Equal("Тест Менеджер", row.GetProperty("createdBy").GetString());
         }
     }
 

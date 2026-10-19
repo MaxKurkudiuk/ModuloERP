@@ -71,7 +71,6 @@ public class TestFixture : IAsyncLifetime
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "test-manager",
             firstName = "Тест",
             lastName = "Менеджер",
             email,

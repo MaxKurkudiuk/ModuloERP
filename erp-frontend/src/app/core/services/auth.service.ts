@@ -45,23 +45,31 @@ export class AuthService {
     this.router.navigateByUrl(returnUrl && returnUrl.startsWith('/') ? returnUrl : '/dashboard');
   }
 
-  updateUsername(username: string): void {
+  updateProfileInfo(firstName: string | null, lastName: string | null, email: string): void {
     const current = this.currentUser();
     if (current === null) {
       return;
     }
     localStorage.setItem(
       AUTH_USER_KEY,
-      JSON.stringify({ username, role: current.role }),
+      JSON.stringify({ firstName, lastName, email, role: current.role }),
     );
-    this.currentUser.set({ ...current, username });
+    this.currentUser.set({ ...current, firstName, lastName, email });
   }
 
   private setSession(user: AuthUser): void {
     // The token lives under AUTH_TOKEN_KEY as a raw JWT string — that is the exact
     // key/value shape authInterceptor reads when attaching the Bearer header.
     localStorage.setItem(AUTH_TOKEN_KEY, user.token);
-    localStorage.setItem(AUTH_USER_KEY, JSON.stringify({ username: user.username, role: user.role }));
+    localStorage.setItem(
+      AUTH_USER_KEY,
+      JSON.stringify({
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        role: user.role,
+      }),
+    );
     this.currentUser.set(user);
   }
 }
@@ -73,11 +81,24 @@ function readStoredUser(): AuthUser | null {
     return null;
   }
   try {
-    const { username, role } = JSON.parse(profile) as { username: unknown; role: unknown };
-    if (typeof username !== 'string' || typeof role !== 'string') {
+    const raw = JSON.parse(profile) as Record<string, unknown>;
+    const role = raw['role'];
+    if (typeof role !== 'string') {
       return null;
     }
-    return { token, username, role };
+
+    // Legacy sessions (pre-18.6) stored { username, role }; keep them signed in
+    // by mapping the old username to the first-name slot.
+    const legacyName = typeof raw['username'] === 'string' ? raw['username'] : null;
+    const firstName =
+      typeof raw['firstName'] === 'string' ? raw['firstName'] : legacyName;
+    const lastName = typeof raw['lastName'] === 'string' ? raw['lastName'] : null;
+    const email = typeof raw['email'] === 'string' ? raw['email'] : '';
+
+    if (firstName === null && lastName === null && email === '') {
+      return null;
+    }
+    return { token, firstName, lastName, email, role };
   } catch {
     return null;
   }

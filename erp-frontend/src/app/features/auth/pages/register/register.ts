@@ -39,10 +39,6 @@ export class Register {
   readonly role = signal<number>(DEFAULT_ROLE);
 
   readonly form = new FormGroup({
-    username: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(100)],
-    }),
     firstName: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(100)],
@@ -70,7 +66,6 @@ export class Register {
     this.error.set(null);
     this.auth
       .register({
-        username: this.form.controls.username.value.trim(),
         firstName: this.form.controls.firstName.value.trim(),
         lastName: this.form.controls.lastName.value.trim(),
         email: this.form.controls.email.value.trim(),

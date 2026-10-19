@@ -25,7 +25,8 @@ describe('ProfileService', () => {
 
   it('fetches the current user profile', () => {
     service.getMe().subscribe((profile) => {
-      expect(profile.username).toBe('manager');
+      expect(profile.firstName).toBe('Олена');
+      expect(profile.lastName).toBe('Коваль');
       expect(profile.role).toBe(1);
     });
 
@@ -33,7 +34,6 @@ describe('ProfileService', () => {
     expect(req.request.method).toBe('GET');
     req.flush({
       email: 'manager@erp.local',
-      username: 'manager',
       firstName: 'Олена',
       lastName: 'Коваль',
       role: 1,
@@ -44,9 +44,8 @@ describe('ProfileService', () => {
 
   it('puts the editable profile fields', () => {
     const request = {
-      username: 'iryna',
       firstName: 'Ірина',
-      lastName: null,
+      lastName: 'Шевченко',
       email: 'iryna@erp.local',
     };
 
@@ -60,9 +59,8 @@ describe('ProfileService', () => {
     expect(req.request.body).toEqual(request);
     req.flush({
       email: 'iryna@erp.local',
-      username: 'manager',
       firstName: 'Ірина',
-      lastName: null,
+      lastName: 'Шевченко',
       role: 1,
       createdAt: '2026-10-19T12:00:00Z',
     });

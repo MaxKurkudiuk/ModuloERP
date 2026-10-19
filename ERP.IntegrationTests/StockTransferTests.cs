@@ -140,7 +140,7 @@ public class StockTransferTests(TestFixture fixture)
         Assert.Equal(fromId, logged.SourceWarehouseId);
         Assert.Equal(toId, logged.TargetWarehouseId);
         Assert.Equal(4, logged.Quantity);
-        Assert.Equal("test-manager", logged.CreatedBy);
+        Assert.Equal("Тест Менеджер", logged.CreatedBy);
     }
 
     private async Task<int> CreateWarehouseAsync(HttpClient client, string name)

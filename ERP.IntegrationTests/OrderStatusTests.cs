@@ -265,7 +265,6 @@ public class OrderStatusTests(TestFixture fixture)
 
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "test-worker",
             firstName = "Тест",
             lastName = "Комірник",
             email,

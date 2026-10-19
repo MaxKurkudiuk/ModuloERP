@@ -25,11 +25,13 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
             return Conflict("Email is already registered.");
         }
 
+        var firstName = request.FirstName.Trim();
+        var lastName = request.LastName.Trim();
+
         var user = new User
         {
-            Username = request.Username.Trim(),
-            FirstName = NormalizeName(request.FirstName),
-            LastName = NormalizeName(request.LastName),
+            FirstName = firstName,
+            LastName = lastName,
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = request.Role,
@@ -43,7 +45,9 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
         // activates them (Stage 18.5).
         return Accepted(new RegisterResponseDto
         {
-            Username = user.Username,
+            FirstName = firstName,
+            LastName = lastName,
+            Email = user.Email,
             Role = user.Role.ToString(),
             Status = user.Status.ToString()
         });
@@ -73,10 +77,9 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
     private AuthResponseDto ToResponse(User user) => new()
     {
         Token = _tokens.GenerateToken(user),
-        Username = user.Username,
+        FirstName = user.FirstName,
+        LastName = user.LastName,
+        Email = user.Email,
         Role = user.Role.ToString()
     };
-
-    private static string? NormalizeName(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

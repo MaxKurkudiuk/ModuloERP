@@ -10,7 +10,13 @@ describe('Login', () => {
   let fixture: ComponentFixture<Login>;
   let redirectedTo: (string | undefined)[];
 
-  const authUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
+  const authUser = {
+    token: 'jwt-test',
+    firstName: 'Адмін',
+    lastName: 'Тестовий',
+    email: 'admin@erp.local',
+    role: 'Admin',
+  };
   let loginResponse: 'ok' | 'unauthorized' | 'pending' = 'ok';
 
   beforeEach(async () => {

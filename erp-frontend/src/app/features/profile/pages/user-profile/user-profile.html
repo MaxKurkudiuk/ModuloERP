@@ -32,11 +32,6 @@
         [formGroup]="personalForm"
         (ngSubmit)="savePersonalData()"
       >
-        <app-ui-input
-          [control]="personalForm.controls.username"
-          label="Ім'я користувача"
-          placeholder="Напр. ivan"
-        />
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <app-ui-input
             [control]="personalForm.controls.firstName"

@@ -7,7 +7,13 @@ import { AuthService } from './auth.service';
 import { ApiService } from './api.service';
 
 describe('AuthService', () => {
-  const seedUser = { token: 'jwt-test', username: 'admin', role: 'Admin' };
+  const seedUser = {
+    token: 'jwt-test',
+    firstName: 'Адмін',
+    lastName: 'Тестовий',
+    email: 'admin@erp.local',
+    role: 'Admin',
+  };
   const navigated: unknown[][] = [];
   const navigatedByUrl: unknown[][] = [];
 
@@ -60,7 +66,6 @@ describe('AuthService', () => {
 
     service
       .register({
-        username: 'ivan',
         firstName: 'Іван',
         lastName: 'Петренко',
         email: 'ivan@erp.local',
@@ -76,22 +81,51 @@ describe('AuthService', () => {
 
   it('restores the session from localStorage', () => {
     localStorage.setItem(AUTH_TOKEN_KEY, 'jwt-test');
-    localStorage.setItem('erp_auth_user', JSON.stringify({ username: 'admin', role: 'Admin' }));
+    localStorage.setItem(
+      'erp_auth_user',
+      JSON.stringify({
+        firstName: 'Адмін',
+        lastName: 'Тестовий',
+        email: 'admin@erp.local',
+        role: 'Admin',
+      }),
+    );
 
     const service = TestBed.inject(AuthService);
     expect(service.currentUser()).toEqual(seedUser);
     expect(service.isAuthenticated()).toBe(true);
   });
 
-  it('updates the displayed username and persists it', () => {
+  it('migrates a legacy username session to first name', () => {
+    localStorage.setItem(AUTH_TOKEN_KEY, 'jwt-test');
+    localStorage.setItem('erp_auth_user', JSON.stringify({ username: 'admin', role: 'Admin' }));
+
+    const service = TestBed.inject(AuthService);
+    expect(service.currentUser()).toEqual({
+      token: 'jwt-test',
+      firstName: 'admin',
+      lastName: null,
+      email: '',
+      role: 'Admin',
+    });
+  });
+
+  it('updates the displayed profile info and persists it', () => {
     const service = TestBed.inject(AuthService);
     service.login({ email: 'admin@erp.local', password: 'Erp_Test123!' }).subscribe();
 
-    service.updateUsername('renamed-admin');
+    service.updateProfileInfo('Олена', 'Коваль', 'olena@erp.local');
 
-    expect(service.currentUser()).toEqual({ ...seedUser, username: 'renamed-admin' });
+    expect(service.currentUser()).toEqual({
+      ...seedUser,
+      firstName: 'Олена',
+      lastName: 'Коваль',
+      email: 'olena@erp.local',
+    });
     expect(JSON.parse(localStorage.getItem('erp_auth_user')!)).toEqual({
-      username: 'renamed-admin',
+      firstName: 'Олена',
+      lastName: 'Коваль',
+      email: 'olena@erp.local',
       role: 'Admin',
     });
   });

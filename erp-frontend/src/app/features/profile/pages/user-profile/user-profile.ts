@@ -29,7 +29,6 @@ const ROLE_BADGE_CLASSES: Record<number, string> = {
 };
 
 type PersonalFormValue = {
-  username: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -69,19 +68,15 @@ export class UserProfile implements OnInit {
   readonly isSavingPassword = signal(false);
   readonly passwordError = signal<string | null>(null);
 
-  // Editable personal data (Stage 18.3). Role stays read-only.
+  // Editable personal data (Stage 18.3/18.6). Role stays read-only.
   readonly personalForm = new FormGroup({
-    username: new FormControl('', {
+    firstName: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(100)],
     }),
-    firstName: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.maxLength(100)],
-    }),
     lastName: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.maxLength(100)],
+      validators: [Validators.required, Validators.maxLength(100)],
     }),
     email: new FormControl('', {
       nonNullable: true,
@@ -102,7 +97,6 @@ export class UserProfile implements OnInit {
     }
     const value = this.personalValue();
     return (
-      (value.username.trim() || null) !== (profile.username || null) ||
       (value.firstName.trim() || null) !== (profile.firstName ?? null) ||
       (value.lastName.trim() || null) !== (profile.lastName ?? null) ||
       value.email.trim().toLowerCase() !== profile.email.toLowerCase()
@@ -163,7 +157,6 @@ export class UserProfile implements OnInit {
     // Trim before validating so accidental surrounding spaces do not make a
     // valid email look invalid; the trimmed values are what gets displayed too.
     const controls = this.personalForm.controls;
-    controls.username.setValue(controls.username.value.trim(), { emitEvent: false });
     controls.firstName.setValue(controls.firstName.value.trim(), { emitEvent: false });
     controls.lastName.setValue(controls.lastName.value.trim(), { emitEvent: false });
     controls.email.setValue(controls.email.value.trim(), { emitEvent: false });
@@ -175,9 +168,8 @@ export class UserProfile implements OnInit {
 
     const value = this.personalForm.getRawValue();
     const request: UpdateProfileRequest = {
-      username: value.username,
-      firstName: value.firstName || null,
-      lastName: value.lastName || null,
+      firstName: value.firstName,
+      lastName: value.lastName,
       email: value.email,
     };
 
@@ -227,7 +219,7 @@ export class UserProfile implements OnInit {
       next: (profile) => {
         loading.set(false);
         this.profile.set(profile);
-        this.auth.updateUsername(profile.username);
+        this.auth.updateProfileInfo(profile.firstName, profile.lastName, profile.email);
         this.fillPersonalForm(profile);
         if (fromModal) {
           this.isEmailConfirmOpen.set(false);
@@ -285,7 +277,6 @@ export class UserProfile implements OnInit {
     // reset() (instead of patchValue) clears dirty/touched so "Зберегти зміни"
     // starts disabled after every load or successful save.
     this.personalForm.reset({
-      username: profile.username,
       firstName: profile.firstName ?? '',
       lastName: profile.lastName ?? '',
       email: profile.email,

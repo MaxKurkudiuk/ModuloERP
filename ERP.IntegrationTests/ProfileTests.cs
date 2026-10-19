@@ -21,7 +21,6 @@ public class ProfileTests(TestFixture fixture)
 
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "profile-manager",
             firstName = "  Олена  ",
             lastName = "Коваль",
             email,
@@ -44,7 +43,6 @@ public class ProfileTests(TestFixture fixture)
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(email, profile.GetProperty("email").GetString());
-        Assert.Equal("profile-manager", profile.GetProperty("username").GetString());
         Assert.Equal("Олена", profile.GetProperty("firstName").GetString());
         Assert.Equal("Коваль", profile.GetProperty("lastName").GetString());
         Assert.Equal(1, profile.GetProperty("role").GetInt32());
@@ -90,7 +88,6 @@ public class ProfileTests(TestFixture fixture)
 
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = prefix,
             firstName = "Тест",
             lastName = "Користувач",
             email,

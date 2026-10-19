@@ -9,7 +9,6 @@ POST {{ERP.API_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
-  "username": "admin",
   "firstName": "Іван",
   "lastName": "Петренко",
   "email": "admin@test.local",
@@ -22,7 +21,6 @@ POST {{ERP.API_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
-  "username": "worker1",
   "firstName": "Марія",
   "lastName": "Коваль",
   "email": "worker@test.local",

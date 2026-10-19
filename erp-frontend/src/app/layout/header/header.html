@@ -12,7 +12,7 @@
     class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-right hover:bg-slate-100"
   >
     <span>
-      <span class="block text-sm font-medium text-slate-800">{{ user?.username ?? 'Користувач' }}</span>
+      <span class="block text-sm font-medium text-slate-800">{{ displayName() }}</span>
       <span class="block text-xs text-slate-500">{{ user?.role ?? 'Роль' }}</span>
     </span>
     <span class="text-xs text-slate-400" aria-hidden="true">{{ isMenuOpen() ? '▲' : '▼' }}</span>

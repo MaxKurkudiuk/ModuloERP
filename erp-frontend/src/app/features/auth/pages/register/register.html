@@ -17,11 +17,6 @@
   } @else {
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
       <app-ui-input
-        [control]="form.controls.username"
-        label="Ім'я користувача"
-        placeholder="Напр. Іван"
-      />
-      <app-ui-input
         [control]="form.controls.firstName"
         label="Ім'я"
         placeholder="Напр. Іван"

@@ -12,7 +12,9 @@ describe('Register', () => {
   let registeredWith: RegisterRequest[];
 
   const registerResult: RegisterResult = {
-    username: 'ivan',
+    firstName: 'Іван',
+    lastName: 'Петренко',
+    email: 'ivan@erp.local',
     role: 'Manager',
     status: 'PendingApproval',
   };
@@ -51,7 +53,6 @@ describe('Register', () => {
 
   it('registers with names, the selected role and trimmed values', () => {
     component.form.setValue({
-      username: '  ivan  ',
       firstName: '  Іван  ',
       lastName: '  Петренко  ',
       email: 'ivan@erp.local',
@@ -62,7 +63,6 @@ describe('Register', () => {
 
     expect(registeredWith).toEqual([
       {
-        username: 'ivan',
         firstName: 'Іван',
         lastName: 'Петренко',
         email: 'ivan@erp.local',
@@ -75,7 +75,6 @@ describe('Register', () => {
 
   it('shows the pending-approval notice instead of starting a session', () => {
     component.form.setValue({
-      username: 'ivan',
       firstName: 'Іван',
       lastName: 'Петренко',
       email: 'ivan@erp.local',
@@ -95,7 +94,6 @@ describe('Register', () => {
   it('shows an error on 409', () => {
     registerResponse = 'conflict';
     component.form.setValue({
-      username: 'ivan',
       firstName: 'Іван',
       lastName: 'Петренко',
       email: 'ivan@erp.local',
@@ -109,7 +107,6 @@ describe('Register', () => {
 
   it('does not submit an invalid form', () => {
     component.form.setValue({
-      username: '',
       firstName: '',
       lastName: '',
       email: 'not-an-email',

@@ -43,7 +43,6 @@ public class ProfileController(
         return Ok(new ProfileDto
         {
             Email = user.Email,
-            Username = user.Username,
             FirstName = user.FirstName,
             LastName = user.LastName,
             Role = user.Role,
@@ -104,16 +103,14 @@ public class ProfileController(
             }
         }
 
-        user.Username = request.Username.Trim();
-        user.FirstName = NormalizeName(request.FirstName);
-        user.LastName = NormalizeName(request.LastName);
+        user.FirstName = request.FirstName.Trim();
+        user.LastName = request.LastName.Trim();
         user.Email = email;
         await _db.SaveChangesAsync();
 
         return Ok(new ProfileDto
         {
             Email = user.Email,
-            Username = user.Username,
             FirstName = user.FirstName,
             LastName = user.LastName,
             Role = user.Role,

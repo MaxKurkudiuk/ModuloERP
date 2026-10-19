@@ -61,7 +61,12 @@
   border-color: #334155;
 }
 
-.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+/* Tailwind v4 emits divide-y as `:where(.divide-y > :not(:last-child))` and
+   divide-gray-200 as `:where(.divide-gray-200 > :not(:last-child))`. The dark
+   override must mirror that (children except the last) — the old v3-style
+   `~ :not([hidden])` selector skipped the first child, so the first separator
+   kept the light gray-200 colour while later ones turned dark. */
+.dark .divide-gray-200 > :not(:last-child) {
   border-color: #334155;
 }
 

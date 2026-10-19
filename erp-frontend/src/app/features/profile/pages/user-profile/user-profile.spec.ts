@@ -9,7 +9,6 @@ import { UserProfile } from './user-profile';
 
 const PROFILE: Profile = {
   email: 'manager@erp.local',
-  username: 'manager',
   firstName: 'Олена',
   lastName: 'Коваль',
   role: 1,
@@ -20,7 +19,11 @@ describe('UserProfile', () => {
   let component: UserProfile;
   let fixture: ComponentFixture<UserProfile>;
   let toasts: ToastService;
-  let updatedUsernames: string[];
+  let updatedProfiles: Array<{
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+  }>;
   let profileStub: {
     getMe: () => Observable<Profile>;
     changePassword: (request: ChangePasswordRequest) => Observable<void>;
@@ -28,7 +31,7 @@ describe('UserProfile', () => {
   };
 
   beforeEach(async () => {
-    updatedUsernames = [];
+    updatedProfiles = [];
     profileStub = {
       getMe: () => of({ ...PROFILE }),
       changePassword: () => of(undefined),
@@ -47,7 +50,11 @@ describe('UserProfile', () => {
         {
           provide: AuthService,
           useValue: {
-            updateUsername: (username: string) => updatedUsernames.push(username),
+            updateProfileInfo: (
+              firstName: string | null,
+              lastName: string | null,
+              email: string,
+            ) => updatedProfiles.push({ firstName, lastName, email }),
           },
         },
       ],
@@ -69,7 +76,6 @@ describe('UserProfile', () => {
     expect(component.profile()).toEqual(PROFILE);
     expect(component.isLoading()).toBe(false);
     expect(component.personalForm.getRawValue()).toEqual({
-      username: 'manager',
       firstName: 'Олена',
       lastName: 'Коваль',
       email: 'manager@erp.local',
@@ -101,7 +107,6 @@ describe('UserProfile', () => {
     component.loadProfile();
 
     expect(component.personalForm.getRawValue()).toEqual({
-      username: 'manager',
       firstName: '',
       lastName: '  ',
       email: 'manager@erp.local',
@@ -121,7 +126,7 @@ describe('UserProfile', () => {
   it('keeps "Зберегти зміни" disabled until the data changes', () => {
     expect(personalSubmit().disabled).toBe(true);
 
-    component.personalForm.controls.username.setValue('iryna');
+    component.personalForm.controls.firstName.setValue('Ірина');
     fixture.detectChanges();
     expect(personalSubmit().disabled).toBe(false);
 
@@ -136,14 +141,12 @@ describe('UserProfile', () => {
       sent = request;
       return of({
         ...PROFILE,
-        username: request.username,
         firstName: request.firstName,
         lastName: request.lastName,
         email: request.email,
       });
     };
     component.personalForm.setValue({
-      username: '  iryna  ',
       firstName: '  Ірина  ',
       lastName: ' Шевченко ',
       email: ' manager@erp.local ',
@@ -153,7 +156,6 @@ describe('UserProfile', () => {
     component.savePersonalData();
 
     expect(sent).toEqual({
-      username: 'iryna',
       firstName: 'Ірина',
       lastName: 'Шевченко',
       email: 'manager@erp.local',
@@ -161,14 +163,15 @@ describe('UserProfile', () => {
     expect(component.isEmailConfirmOpen()).toBe(false);
     expect(component.profile()?.firstName).toBe('Ірина');
     expect(component.personalForm.getRawValue()).toEqual({
-      username: 'iryna',
       firstName: 'Ірина',
       lastName: 'Шевченко',
       email: 'manager@erp.local',
     });
     expect(component.personalForm.pristine).toBe(true);
     expect(component.isSavingProfile()).toBe(false);
-    expect(updatedUsernames).toEqual(['iryna']);
+    expect(updatedProfiles).toEqual([
+      { firstName: 'Ірина', lastName: 'Шевченко', email: 'manager@erp.local' },
+    ]);
     expect(toasts.toasts().map((t) => t.message)).toContain('Дані профілю оновлено.');
   });
 
@@ -194,7 +197,6 @@ describe('UserProfile', () => {
       sent = request;
       return of({
         ...PROFILE,
-        username: request.username,
         firstName: request.firstName,
         lastName: request.lastName,
         email: request.email,
@@ -207,7 +209,6 @@ describe('UserProfile', () => {
     component.confirmEmailChange();
 
     expect(sent).toEqual({
-      username: 'manager',
       firstName: 'Олена',
       lastName: 'Коваль',
       email: 'iryna@erp.local',
@@ -271,20 +272,13 @@ describe('UserProfile', () => {
     expect(component.emailPassword.value).toBe('');
   });
 
-  it('sends blank names as null', () => {
-    let sent: UpdateProfileRequest | null = null;
-    profileStub.updateInfo = (request) => {
-      sent = request;
-      return of({
-        ...PROFILE,
-        username: request.username,
-        firstName: null,
-        lastName: null,
-        email: request.email,
-      });
+  it('does not submit blank names', () => {
+    let called = false;
+    profileStub.updateInfo = () => {
+      called = true;
+      return of(PROFILE);
     };
     component.personalForm.setValue({
-      username: 'iryna',
       firstName: '   ',
       lastName: '',
       email: 'manager@erp.local',
@@ -292,12 +286,9 @@ describe('UserProfile', () => {
 
     component.savePersonalData();
 
-    expect(sent).toEqual({
-      username: 'iryna',
-      firstName: null,
-      lastName: null,
-      email: 'manager@erp.local',
-    });
+    expect(called).toBe(false);
+    expect(component.personalForm.controls.firstName.touched).toBe(true);
+    expect(component.personalForm.controls.lastName.touched).toBe(true);
   });
 
   it('shows the backend message when the email is already taken', () => {

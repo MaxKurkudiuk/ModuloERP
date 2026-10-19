@@ -7,14 +7,12 @@ public class UpdateProfileValidator : AbstractValidator<UpdateProfileDto>
 {
     public UpdateProfileValidator()
     {
-        RuleFor(x => x.Username)
-            .NotEmpty().WithMessage("Введіть ім'я користувача.")
-            .MaximumLength(100).WithMessage("Ім'я користувача не може перевищувати 100 символів.");
-
         RuleFor(x => x.FirstName)
+            .NotEmpty().WithMessage("Введіть ім'я.")
             .MaximumLength(100).WithMessage("Ім'я не може перевищувати 100 символів.");
 
         RuleFor(x => x.LastName)
+            .NotEmpty().WithMessage("Введіть прізвище.")
             .MaximumLength(100).WithMessage("Прізвище не може перевищувати 100 символів.");
 
         RuleFor(x => x.Email)

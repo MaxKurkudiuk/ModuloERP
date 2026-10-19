@@ -15,10 +15,22 @@ describe('Header', () => {
   let router: Router;
   let loggedOut = false;
   let theme = signal<Theme>('light');
+  let currentUser = signal<{
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+    role: string;
+  } | null>(null);
 
   beforeEach(async () => {
     loggedOut = false;
     theme = signal<Theme>('light');
+    currentUser = signal({
+      firstName: 'Олена',
+      lastName: 'Коваль',
+      email: 'olena@erp.local',
+      role: 'Admin',
+    });
     await TestBed.configureTestingModule({
       imports: [Header],
       providers: [
@@ -26,7 +38,7 @@ describe('Header', () => {
         {
           provide: AuthService,
           useValue: {
-            currentUser: () => ({ username: 'admin', role: 'Admin' }),
+            currentUser,
             logout: () => {
               loggedOut = true;
             },
@@ -57,10 +69,23 @@ describe('Header', () => {
     expect(component).toBeTruthy();
   });
 
-  it('shows the current username and role', () => {
+  it('shows the current full name and role', () => {
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.textContent).toContain('admin');
+    expect(compiled.textContent).toContain('Олена Коваль');
     expect(compiled.textContent).toContain('Admin');
+  });
+
+  it('falls back to the email for legacy accounts without names', () => {
+    currentUser.set({
+      firstName: null,
+      lastName: null,
+      email: 'legacy@erp.local',
+      role: 'Manager',
+    });
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('legacy@erp.local');
   });
 
   it('defaults the page title to Dashboard', () => {

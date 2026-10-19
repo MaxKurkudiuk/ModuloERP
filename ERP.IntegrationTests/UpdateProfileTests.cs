@@ -5,8 +5,8 @@ using System.Text.Json;
 
 namespace ERP.IntegrationTests;
 
-// Stage 18.3: PUT /api/profile/update-info edits username, names and the login
-// email. Every test registers its own users (unique emails) to stay isolated.
+// Stage 18.6: PUT /api/profile/update-info edits names and the login email.
+// Username is gone; first/last name are required on every update.
 [Collection("integration")]
 public class UpdateProfileTests(TestFixture fixture)
 {
@@ -15,7 +15,7 @@ public class UpdateProfileTests(TestFixture fixture)
     private const string Password = "Erp_Test123!";
 
     [Fact]
-    public async Task UpdateInfo_UpdatesUsernameNamesAndEmail()
+    public async Task UpdateInfo_UpdatesNamesAndEmail()
     {
         var client = _fixture.Client;
         var (token, email) = await RegisterAndLoginAsync(client, "edit");
@@ -23,7 +23,6 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "  edited-user  ",
             firstName = "  Ірина  ",
             lastName = "  Шевченко ",
             email = newEmail.ToUpperInvariant(),
@@ -32,15 +31,16 @@ public class UpdateProfileTests(TestFixture fixture)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("edited-user", profile.GetProperty("username").GetString());
         Assert.Equal("Ірина", profile.GetProperty("firstName").GetString());
         Assert.Equal("Шевченко", profile.GetProperty("lastName").GetString());
         Assert.Equal(newEmail, profile.GetProperty("email").GetString());
+        Assert.False(profile.TryGetProperty("username", out _));
 
         var me = await GetMeAsync(client, token);
-        Assert.Equal("edited-user", me.GetProperty("username").GetString());
         Assert.Equal("Ірина", me.GetProperty("firstName").GetString());
+        Assert.Equal("Шевченко", me.GetProperty("lastName").GetString());
         Assert.Equal(newEmail, me.GetProperty("email").GetString());
+        Assert.False(me.TryGetProperty("username", out _));
 
         Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(client, email));
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(client, newEmail));
@@ -54,9 +54,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "nopwd",
-            firstName = (string?)null,
-            lastName = (string?)null,
+            firstName = "Тест",
+            lastName = "Профіль",
             email = $"changed-{Guid.NewGuid():N}@erp.local",
         });
 
@@ -77,9 +76,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "wrongpwd",
-            firstName = (string?)null,
-            lastName = (string?)null,
+            firstName = "Тест",
+            lastName = "Профіль",
             email = newEmail,
             currentPassword = "Wrong_Pass1!",
         });
@@ -101,7 +99,6 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "renamed-without-password",
             firstName = "Іван",
             lastName = "Петренко",
             email,
@@ -109,8 +106,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("renamed-without-password", profile.GetProperty("username").GetString());
         Assert.Equal("Іван", profile.GetProperty("firstName").GetString());
+        Assert.Equal("Петренко", profile.GetProperty("lastName").GetString());
     }
 
     [Fact]
@@ -121,9 +118,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "case",
-            firstName = (string?)null,
-            lastName = (string?)null,
+            firstName = "Тест",
+            lastName = "Профіль",
             email = email.ToUpperInvariant(),
         });
 
@@ -142,9 +138,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, intruderToken, new
         {
-            username = "intruder",
-            firstName = (string?)null,
-            lastName = (string?)null,
+            firstName = "Тест",
+            lastName = "Профіль",
             email = ownerEmail,
             currentPassword = Password,
         });
@@ -167,9 +162,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "badmail",
-            firstName = (string?)null,
-            lastName = (string?)null,
+            firstName = "Тест",
+            lastName = "Профіль",
             email,
         });
 
@@ -186,9 +180,8 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await PutAsync(client, token, new
         {
-            username = "longname",
             firstName = new string('a', 101),
-            lastName = (string?)null,
+            lastName = "Профіль",
             email,
         });
 
@@ -198,45 +191,26 @@ public class UpdateProfileTests(TestFixture fixture)
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
-    public async Task UpdateInfo_InvalidUsername_Returns400(string username)
-    {
-        var client = _fixture.Client;
-        var (token, email) = await RegisterAndLoginAsync(client, "badname");
-
-        var response = await PutAsync(client, token, new
-        {
-            username,
-            firstName = (string?)null,
-            lastName = (string?)null,
-            email,
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var errors = await ReadErrorsAsync(response);
-        Assert.Contains("Username", errors.Keys);
-    }
-
-    [Fact]
-    public async Task UpdateInfo_BlankNames_AreStoredAsNull()
+    [InlineData("", "Петренко", "FirstName")]
+    [InlineData("   ", "Петренко", "FirstName")]
+    [InlineData("Іван", "", "LastName")]
+    [InlineData("Іван", "   ", "LastName")]
+    public async Task UpdateInfo_BlankNames_Returns400(
+        string firstName, string lastName, string expectedKey)
     {
         var client = _fixture.Client;
         var (token, email) = await RegisterAndLoginAsync(client, "blank");
 
         var response = await PutAsync(client, token, new
         {
-            username = "blank",
-            firstName = "   ",
-            lastName = "",
+            firstName,
+            lastName,
             email,
         });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var profile = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(JsonValueKind.Null, profile.GetProperty("firstName").ValueKind);
-        Assert.Equal(JsonValueKind.Null, profile.GetProperty("lastName").ValueKind);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await ReadErrorsAsync(response);
+        Assert.Contains(expectedKey, errors.Keys);
     }
 
     [Fact]
@@ -246,7 +220,6 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var response = await client.PutAsJsonAsync("/api/profile/update-info", new
         {
-            username = "anon",
             firstName = "Анонім",
             lastName = "Анонімов",
             email = $"anon-{Guid.NewGuid():N}@erp.local",
@@ -300,7 +273,6 @@ public class UpdateProfileTests(TestFixture fixture)
 
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = prefix,
             firstName = "Тест",
             lastName = "Профіль",
             email,

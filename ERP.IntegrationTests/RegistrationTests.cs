@@ -5,8 +5,9 @@ using System.Text.Json;
 
 namespace ERP.IntegrationTests;
 
-// Stage 18.5: public registration requires first/last name and creates a
-// pending account. Login stays blocked until an administrator activates it.
+// Stage 18.5/18.6: public registration requires first/last name (no username)
+// and creates a pending account. Login stays blocked until an administrator
+// activates it.
 [Collection("integration")]
 public class RegistrationTests(TestFixture fixture)
 {
@@ -19,7 +20,6 @@ public class RegistrationTests(TestFixture fixture)
     {
         var response = await _fixture.Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "no-names",
             email = UniqueEmail("no-names"),
             password = Password,
             role = 2,
@@ -36,7 +36,6 @@ public class RegistrationTests(TestFixture fixture)
     {
         var response = await _fixture.Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "blank-names",
             firstName = "   ",
             lastName = string.Empty,
             email = UniqueEmail("blank-names"),
@@ -51,13 +50,12 @@ public class RegistrationTests(TestFixture fixture)
     }
 
     [Fact]
-    public async Task Register_CreatesPendingAccountWithoutToken()
+    public async Task Register_CreatesPendingAccountWithoutTokenOrUsername()
     {
         var email = UniqueEmail("pending");
 
         var response = await _fixture.Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "pending-user",
             firstName = "Іван",
             lastName = "Петренко",
             email,
@@ -67,10 +65,13 @@ public class RegistrationTests(TestFixture fixture)
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("pending-user", body.GetProperty("username").GetString());
+        Assert.Equal("Іван", body.GetProperty("firstName").GetString());
+        Assert.Equal("Петренко", body.GetProperty("lastName").GetString());
+        Assert.Equal(email, body.GetProperty("email").GetString());
         Assert.Equal("WarehouseWorker", body.GetProperty("role").GetString());
         Assert.Equal("PendingApproval", body.GetProperty("status").GetString());
         Assert.False(body.TryGetProperty("token", out _));
+        Assert.False(body.TryGetProperty("username", out _));
 
         var login = await _fixture.Client.PostAsJsonAsync(
             "/api/auth/login", new { email, password = Password });
@@ -84,7 +85,6 @@ public class RegistrationTests(TestFixture fixture)
 
         var register = await _fixture.Client.PostAsJsonAsync("/api/auth/register", new
         {
-            username = "approved-user",
             firstName = "  Іван  ",
             lastName = "  Петренко  ",
             email,
@@ -98,8 +98,12 @@ public class RegistrationTests(TestFixture fixture)
         var login = await _fixture.Client.PostAsJsonAsync(
             "/api/auth/login", new { email, password = Password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-        var token = (await login.Content.ReadFromJsonAsync<JsonElement>())
-            .GetProperty("token").GetString()!;
+        var loginBody = await login.Content.ReadFromJsonAsync<JsonElement>();
+        var token = loginBody.GetProperty("token").GetString()!;
+        Assert.Equal("Іван", loginBody.GetProperty("firstName").GetString());
+        Assert.Equal("Петренко", loginBody.GetProperty("lastName").GetString());
+        Assert.Equal(email, loginBody.GetProperty("email").GetString());
+        Assert.False(loginBody.TryGetProperty("username", out _));
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/profile/me");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -109,6 +113,8 @@ public class RegistrationTests(TestFixture fixture)
 
         Assert.Equal("Іван", profile.GetProperty("firstName").GetString());
         Assert.Equal("Петренко", profile.GetProperty("lastName").GetString());
+        Assert.Equal(email, profile.GetProperty("email").GetString());
+        Assert.False(profile.TryGetProperty("username", out _));
     }
 
     private static string UniqueEmail(string prefix)

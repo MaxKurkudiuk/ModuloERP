@@ -1,5 +1,5 @@
 import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
@@ -29,6 +29,19 @@ export class Header {
   readonly isMenuOpen = signal(false);
   readonly theme = this.themeService.theme;
   readonly MENU_POSITIONS = MENU_POSITIONS;
+
+  // Stage 18.6: names are the identity; legacy accounts fall back to email.
+  readonly displayName = computed(() => {
+    const user = this.auth.currentUser();
+    if (user === null) {
+      return 'Користувач';
+    }
+    const fullName = [user.firstName, user.lastName]
+      .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+      .join(' ')
+      .trim();
+    return fullName || user.email || 'Користувач';
+  });
 
   constructor() {
     this.router.events
