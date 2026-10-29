@@ -1,0 +1,198 @@
+# 📋 План: Модуль закупівель та постачальників (`ERP.Modules.Purchasing`)
+
+Цей етап додає керування постачальниками, їхніми умовами й прайс-листами, замовлення на закупівлю та автоматичне поповнення складу за reorder-порогами. Модуль іде за тим самим шаблоном, що Inventory/Sales/Analytics: власна схема БД, власний `DbContext`, DTO + FluentValidation, контролери в `ERP.API`, lazy-loaded Angular-фіча та міжмодульна взаємодія через MediatR-події.
+
+> Джерело вимог: `Docs/Project upgrade plan_01.txt`, п. 1 «Модуль закупівель та постачальників (ERP.Modules.Purchasing)».
+
+> **Стан на старт (після Stage 19):** Inventory уже вміє оприбутковувати товар (`POST /api/stocks/adjust` → `StockMovement` типу `Inbound`) і має журнал рухів; Analytics віддає `GET /api/analytics/low-stock?threshold=5`; Warehouse/Core дають довідники складів і товарів. Постачальників, прайс-листів, замовлень на закупівлю та reorder-правил ще немає. Готові `UiTable`, `UiModal`, `UiButton`, `UiInput`, `formatMoney`/`formatCurrency`, сортування, темна тема й інтеграційні тести на Testcontainers PostgreSQL.
+
+---
+
+## 🧭 Ключові рішення етапу
+
+* **Окремий модуль і схема.** `ERP.Modules.Purchasing` → `PurchasingDbContext` зі схемою `purchasing`; `Core` та `Inventory` читаються лише для довідників/валідації, записи в чужі схеми — тільки через події.
+* **Отримання товару не пише в Inventory напряму.** Purchasing після коміту статусу `Received` публікує `PurchaseOrderReceivedEvent`; Inventory-обробник створює `Inbound`-рухи й збільшує залишки. Це зберігає слабкий зв'язок модулів.
+* **Ідемпотентність отримання.** У `StockMovement` додається nullable `Reference` (`PO-{id}`) з унікальним індексом `(Reference, ItemId)`; повторна подія або кнопка «Повторити проведення» не подвоює залишки.
+* **Reorder Point — правило Purchasing.** Поріг зберігається на пару `(WarehouseId, ItemId)` разом із цільовим залишком і постачальником. Генератор читає ті самі `inventory.Stocks`, що й Analytics, але дає per-item пороги, чого глобальний `threshold` Analytics не вміє.
+* **Чернетки без дублів.** Автогенерація групує потреби за `(SupplierId, WarehouseId)`, створює `Draft`-замовлення й пропускає позиції, які вже є у відкритому (`Draft`/`Ordered`) замовленні на цей склад.
+* **Історія важливіша за видалення.** Постачальники деактивуються (`IsActive=false`), а в замовленні зберігаються знімки назви постачальника, коду/назви товару та ціни на момент оформлення.
+* **Валюта фіксується, але не конвертується.** Закупівля ведеться у валюті постачальника; курс/гривневий еквівалент — справа Finance. Подія отримання несе `UnitCost` + `Currency`, щоб Finance міг створити `Purchase`-витрату без повторного читання Purchasing.
+
+---
+
+## 🏗 Крок 1. Бекенд: каркас модуля й підготовка Inventory
+
+* [ ] Створити class library `ERP.Modules.Purchasing` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` та read-only `ERP.Modules.Inventory`, `AssemblyMarker`.
+* [ ] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
+* [ ] `Data/PurchasingDbContext.cs`: `DbSet<Supplier>`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; `HasDefaultSchema("purchasing")`; `ApplyConfigurationsFromAssembly`.
+* [ ] Fluent-конфігурації: `numeric(14,2)` для цін/сум, `HasConversion<string>()` для статусів, унікальні індекси (`Suppliers.Code`, `SupplierItems (SupplierId, ItemId)`, `PurchaseOrders.Number`, `ReorderRules (WarehouseId, ItemId)`), індекси для фільтрів за статусом/датою.
+* [ ] Inventory: додати `StockMovement.Reference` (`string?`, ≤100) + індекс `(Reference, ItemId)` з фільтром `"Reference" IS NOT NULL`; міграція `AddStockMovementReference`. Існуючі рухи лишаються з `NULL`.
+* [ ] Зареєструвати `PurchasingDbContext` у `DbContextExtension`, створити `PurchasingExtension.ConfigurePurchasing()` (сервіси, валідатори, hosted reorder-сервіс) і викликати з `Program.cs`.
+* [ ] Додати `ERP.Modules.Purchasing.AssemblyMarker` у `ConfigureMediatR()`.
+* [ ] Згенерувати й застосувати міграції:
+  ```bash
+  dotnet ef migrations add InitialPurchasing --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API --output-dir Data/Migrations
+  dotnet ef migrations add AddStockMovementReference --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API --output-dir Data/Migrations
+  dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+  dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
+  ```
+* [ ] `TestFixture`: міграції `PurchasingDbContext` + `InventoryDbContext`; вимкнути фоновий reorder у тестах (`Purchasing:AutoReorderEnabled=false`).
+
+---
+
+## 🏢 Крок 2. Бекенд: постачальники, умови та прайс-листи
+
+* [ ] Сутність `Supplier`: `Id`, `Code` (унікальний, ≤32), `Name` (≤200), `ContactPerson`, `Email`, `Phone`, `Address`, `PaymentTermsDays` (int, ≥0), `DeliveryTerms` (≤200), `MinOrderAmount` (numeric), `Currency` (ISO 4217), `LeadTimeDays` (int, ≥0), `IsActive`, `Notes` (≤1000), `CreatedAt`, `UpdatedAt`.
+* [ ] Сутність `SupplierItem` (поточна позиція прайс-листа): `Id`, `SupplierId`, `ItemId` (логічний `core.Items.Id`), `UnitCost`, `Currency`, `MinOrderQuantity`, `LeadTimeDays?`, `IsActive`, `UpdatedAt`; унікальність `(SupplierId, ItemId)`.
+* [ ] `SuppliersController`:
+  * `GET /api/purchasing/suppliers?query=&active=&page=&pageSize=` — пошук за назвою/кодом/email.
+  * `GET /api/purchasing/suppliers/{id}` — картка з умовами й прайс-листом.
+  * `POST /api/purchasing/suppliers`, `PUT /api/purchasing/suppliers/{id}`.
+  * `DELETE /api/purchasing/suppliers/{id}` → м'яка деактивація (`IsActive=false`), не фізичне видалення.
+  * `GET /api/purchasing/suppliers/{id}/items`, `PUT /api/purchasing/suppliers/{id}/items/{itemId}` (upsert ціни), `DELETE .../{itemId}` (деактивація позиції).
+* [ ] Валідатори: код/назва обов'язкові, код унікальний без урахування регістру, email/phone формат, `PaymentTermsDays`/`LeadTimeDays` ≥ 0, ціна > 0, кількість > 0, валюта зі списку підтримуваних (UAH/USD/EUR/PLN); валюта позиції прайсу має збігатися з валютою постачальника (у Stage 20 — одна валюта на постачальника).
+* [ ] `SupplierService` робить read-join до `CoreItems` для назв/артикулів у прайсі; назви товарів не дублюються в SupplierItem.
+* [ ] Ролі: усі ендпоінти `[Authorize(Roles = "Admin,Manager")]`; WarehouseWorker не керує закупівлями.
+
+---
+
+## 🧾 Крок 3. Бекенд: замовлення на закупівлю (Purchase Orders)
+
+* [ ] Сутність `PurchaseOrder`: `Id`, `Number` (`PO-{yyyy}-{id:D6}`), `SupplierId`, `SupplierName` (знімок), `WarehouseId`, `Status`, `Currency`, `Subtotal`, `TotalAmount`, `ExpectedDeliveryDate?`, `Notes`, `Source` (`Manual`/`AutoReorder`), `CreatedBy`, `CreatedAt`, `OrderedAt?`, `ReceivedAt?`, `CancelledAt?`.
+* [ ] Сутність `PurchaseOrderItem`: `Id`, `PurchaseOrderId`, `ItemId`, `ItemCode`/`ItemName` (знімок), `Quantity`, `UnitCost`, `LineTotal`; cascade від замовлення.
+* [ ] `PurchaseOrderStatus`: `Draft`, `Ordered`, `Received`, `Cancelled`. Переходи: `Draft → Ordered | Cancelled`; `Ordered → Received | Cancelled`; `Received`/`Cancelled` — термінальні. Повторний перехід у той самий статус — ідемпотентний no-op.
+* [ ] `CreatePurchaseOrderDto`: supplier, warehouse, expected date, notes, items (`itemId`, `quantity`, `unitCost?`); якщо ціна не передана — береться з активного `SupplierItem`, інакше `400`.
+* [ ] `PurchaseOrderService`:
+  * перевіряє активного постачальника, існування складу й товарів (read-only `InventoryDbContext`/`CoreDbContext`);
+  * групує дублікати `ItemId`, рахує `LineTotal`/`TotalAmount` у валюті постачальника;
+  * зберігає знімки `SupplierName`, `ItemCode`, `ItemName`, `UnitCost`;
+  * дозволяє редагувати лише `Draft`;
+  * `POST /api/purchasing/orders/{id}/order` переводить у `Ordered` і фіксує `OrderedAt`.
+* [ ] `PurchaseOrdersController`:
+  * `GET /api/purchasing/orders?status=&supplierId=&warehouseId=&from=&to=&page=&pageSize=`
+  * `GET /api/purchasing/orders/{id}`
+  * `POST /api/purchasing/orders`, `PUT /api/purchasing/orders/{id}` (Draft only)
+  * `POST /api/purchasing/orders/{id}/order`, `POST /api/purchasing/orders/{id}/cancel`
+  * `POST /api/purchasing/orders/{id}/receive` — див. крок 4.
+* [ ] Валідатори: кількість > 0, ціна ≥ 0, склад/постачальник обов'язкові, дата доставки не в минулому (з допуском), максимум 100 позицій; українські повідомлення.
+* [ ] Фільтри/пагінація — за зразком `StockMovementQuery`/`PagedResult`.
+
+---
+
+## 📦 Крок 4. Бекенд: отримання товару та інтеграція зі `StockMovement`
+
+* [ ] У `ERP.Core/Events` створити immutable `PurchaseOrderReceivedEvent`: `PurchaseOrderId`, `Number`, `WarehouseId`, `ReceivedBy`, `ReceivedAt`, `Items` (`ItemId`, `Quantity`, `UnitCost`, `Currency`).
+* [ ] `POST /api/purchasing/orders/{id}/receive` (Admin/Manager) дозволений лише зі статусу `Ordered`; у транзакції Purchasing виставити `Received`/`ReceivedAt`, зберегти, закомітити. Після коміту опублікувати подію в `try/catch` + `ILogger` (збій Inventory не повинен «вішати» HTTP-відповідь; є повторне проведення).
+* [ ] Inventory `EventHandlers/PurchaseOrderReceivedEventHandler.cs`:
+  * `INotificationHandler<PurchaseOrderReceivedEvent>`;
+  * якщо вже є `StockMovement` з `Reference = $"PO-{event.PurchaseOrderId}"` — вийти (ідемпотентність);
+  * для кожної позиції знайти/створити `Stock` на вказаному складі, додати кількість, `UpdatedAt=UtcNow`;
+  * додати `StockMovement` з `Type=Inbound`, `SourceWarehouseId=WarehouseId`, `TargetWarehouseId=null`, `Quantity`, `Reference="PO-{id}"`, `CreatedBy=event.ReceivedBy`;
+  * усі зміни — одним `SaveChanges`/транзакцією: або весь документ проведено, або жодна позиція не змінилась.
+* [ ] `POST /api/purchasing/orders/{id}/repost` (Admin): дозволити лише для `Received`, повторно опублікувати подію; Inventory-обробник пропустить уже проведені рухи (кнопка «Повторити проведення» для звірки).
+* [ ] Перевірити, що скасування `Draft`/`Ordered` не створює рухів і не змінює залишки; `Received` скасувати не можна.
+* [ ] У `StockMovementDto`/журналі за потреби показати `Reference` (щоб було видно `PO-…`); якщо поле не виводиться — достатньо `CreatedBy`, але `Reference` лишається в БД для ідемпотентності.
+
+---
+
+## 🔁 Крок 5. Бекенд: Reorder Points та автоматичні чернетки
+
+* [ ] Сутність `ReorderRule`: `Id`, `WarehouseId`, `ItemId`, `SupplierId`, `MinQuantity` (поріг), `TargetQuantity` (бажаний залишок), `IsActive`, `CreatedAt`, `UpdatedAt`; унікальність `(WarehouseId, ItemId)` (один пріоритетний постачальник на пару).
+* [ ] `ReorderRulesController`: `GET /api/purchasing/reorder-rules`, `POST`, `PUT /{id}`, `DELETE /{id}` (деактивація). Валідація: `TargetQuantity > MinQuantity ≥ 0`, склад/товар/постачальник існують і активні.
+* [ ] `GET /api/purchasing/reorder/suggestions`: для активних правил прочитати `inventory.Stocks` (той самий read-model, що й Analytics); повернути `currentQuantity`, `minQuantity`, `suggestedQuantity = max(Target − current, SupplierItem.MinOrderQuantity)`, постачальника, ціну/валюту, `canGenerate` і причину пропуску (`Немає прайсу`, `Вже є відкрите замовлення`, `Достатньо на складі`). Це per-rule аналог `GET /api/analytics/low-stock`.
+* [ ] `IReorderService.GenerateDraftsAsync(actor)`:
+  * взяти активні правила, де `currentQuantity <= MinQuantity`;
+  * пропустити позиції без активної ціни `SupplierItem`;
+  * пропустити, якщо на `(WarehouseId, ItemId)` уже є рядок у `Draft`/`Ordered` замовленні;
+  * згрупувати за `(SupplierId, WarehouseId)`, створити по одному `Draft`-замовленню `Source=AutoReorder` з позиціями за поточним прайсом;
+  * повернути `ReorderGenerationResultDto`: створені замовлення, пропущені позиції та причини; усе — в транзакції Purchasing.
+* [ ] `POST /api/purchasing/reorder/generate` (Admin/Manager) — ручний запуск; idempotent у межах одного запуску й повторних запусків (відкриті замовлення блокують дублі).
+* [ ] `ReorderBackgroundService : BackgroundService`: запуск раз на `Purchasing:ReorderIntervalHours` (за замовчуванням 24 год), перший запуск — після невеликої затримки/за розкладом; scope + `IReorderService`, actor `auto-reorder`, `try/catch` + лог. Вмикається `Purchasing:AutoReorderEnabled` (у тестах — `false`, у dev — за потреби).
+* [ ] Не створювати замовлення для нульового/від'ємного suggested quantity; не чіпати `Received`/`Cancelled` історію.
+
+---
+
+## 🎨 Крок 6. Фронтенд: моделі, сервіс, роутинг і навігація
+
+* [ ] `features/purchasing/models/purchasing.models.ts`: `Supplier`, `SupplierItem`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderStatus`, `ReorderRule`, `ReorderSuggestion`, `ReorderGenerationResult` — camelCase, числові enum (бекенд без `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
+* [ ] `features/purchasing/services/purchasing.ts` через `inject(ApiService)`: CRUD постачальників/прайсу, замовлень, reorder-правил, `getSuggestions`, `generateDrafts`, `receiveOrder`, `repostOrder`.
+* [ ] `features/purchasing/purchasing.routes.ts`:
+  * `/purchasing` → редирект на `/purchasing/orders`;
+  * `/purchasing/orders` → `PurchaseOrderList`;
+  * `/purchasing/orders/create` → `PurchaseOrderCreate`;
+  * `/purchasing/suppliers` → `SupplierList`;
+  * `/purchasing/suppliers/:id` → `SupplierDetails`;
+  * `/purchasing/reorder` → `ReorderRules`.
+* [ ] `app.routes.ts`: lazy `loadChildren` для `purchasing`; sidebar `🚚 Закупівлі` (після «Складський облік» або «Продажі»).
+* [ ] Shared `format.ts`: використати `formatCurrency` зі Stage 19 (UAH/USD/EUR/PLN); якщо його ще немає — додати локально/в shared і покрити спекою. Для кількостей — звичайні числа з `Intl.NumberFormat`.
+
+---
+
+## 🏢 Крок 7. Фронтенд: постачальники та прайс-листи
+
+* [ ] `SupplierList`: `UiTable` з колонками «Код», «Назва», «Контакт», «Телефон», «Умови», «Валюта», «Активний»; пошук, фільтр активних, кнопка «Додати постачальника».
+* [ ] Модалка створення/редагування: код, назва, контактна особа, email, телефон, адреса, `PaymentTermsDays`, `DeliveryTerms`, `MinOrderAmount`, `LeadTimeDays`, валюта, нотатки; валідація дзеркалить бекенд.
+* [ ] `SupplierDetails`: картка умов + таблиця прайс-листа (артикул, товар, ціна, валюта, мін. кількість, lead time); додавання/оновлення позиції через модалку з пошуком товару.
+* [ ] Деактивація постачальника — з підтвердженням; історія замовлень не зникає.
+* [ ] Спеки: рендер, пошук, створення/редагування, валідація, upsert ціни, деактивація, помилки.
+
+---
+
+## 🧾 Крок 8. Фронтенд: замовлення на закупівлю та отримання
+
+* [ ] `PurchaseOrderList`: таблиця «Номер», «Постачальник», «Склад», «Сума», «Статус», «Очікується», «Створено»; бейджі `Draft` — slate, `Ordered` — blue, `Received` — green, `Cancelled` — red; фільтри за статусом/постачальником/складом/періодом, сортування.
+* [ ] Розгортання рядка з позиціями (артикул, назва, кількість, ціна, сума); дії: «Оформити» (`Draft→Ordered`), «Отримати» (`Ordered→Received`), «Скасувати», «Повторити проведення» (для `Received`).
+* [ ] `PurchaseOrderCreate`: вибір постачальника, складу, очікуваної дати, нотаток; `FormArray` позицій з пошуком товару за кодом/назвою; після вибору товару — автопідстановка ціни/валюти з прайсу, ручне коригування ціни, live-розрахунок рядків і підсумку.
+* [ ] Збереження чернетки (`POST`), після успіху — перехід до списку/тост; редагування чернетки; блокування редагування після `Ordered`.
+* [ ] Модалка «Отримати замовлення»: список позицій, склад, попередження «Залишки буде збільшено, рухи типу Inbound створено»; підтвердження → `receive`, тост, оновлення рядка; при помилці — інлайн і можливість повторити.
+* [ ] Спеки: статуси/дії, створення з автопідстановкою ціни, валідація, отримання, скасування, помилки, порожній стан.
+
+---
+
+## 🔁 Крок 9. Фронтенд: reorder-правила та автозакупівлі
+
+* [ ] `ReorderRules`: таблиця правил «Склад», «Товар», «Постачальник», «Поріг», «Цільовий залишок», «Активне»; створення/редагування/деактивація.
+* [ ] Блок «Пропозиції»: `GET /reorder/suggestions` з поточним залишком, порогом, suggested quantity, ціною та причиною пропуску; кнопка «Згенерувати чернетки».
+* [ ] Після генерації — тост/панель результату: скільки замовлень створено, які позиції пропущено і чому; посилання на створені `Draft`-замовлення.
+* [ ] Показати зв'язок з Analytics: на сторінці можна підтягнути `GET /api/analytics/low-stock` для глобального огляду (за бажанням), але генерація використовує per-rule пороги.
+* [ ] Спеки: рендер правил, валідація `Target > Min`, генерація, порожній стан, пропуски, помилки.
+
+---
+
+## 🔐 Крок 10. Ролі, документація та фінальна верифікація
+
+* [ ] Доступ: `Admin`/`Manager` — читання й запис; `WarehouseWorker` — 403; анонім — 401. Додати інтеграційні тести.
+* [ ] Оновити `README.md`: Stages 1–20, схема `purchasing`, таблиця модулів/ендпоінтів, тести, примітка про `PurchaseOrderReceivedEvent` та `StockMovement.Reference`; `ERP.API.http` — приклади suppliers/orders/reorder/receive.
+* [ ] Перевірити темну тему й мобільну ширину для всіх нових таблиць, модалок, бейджів і рядків замовлень.
+* [ ] `dotnet test` — усі інтеграційні тести; `ng test` — усі спеки; `ng build` — чисто, lazy-chunk `purchasing` присутній.
+* [ ] Ручний E2E: створити постачальника + прайс → створити чернетку PO → оформити → отримати → залишок на складі зріс, у журналі з'явився `Inbound` з `PO-…`; повторне проведення не дублює; створити reorder-правило з порогом вище залишку → згенерувати чернетку; повторна генерація не створює дубль.
+
+---
+
+## 🧪 План тестів (backend)
+
+* [ ] `SupplierTests`: CRUD, унікальність коду без урахування регістру, м'яка деактивація, валідація email/телефону/валют, upsert прайсу, 401/403.
+* [ ] `PurchaseOrderTests`: створення чернетки з цінами з прайсу, ручні ціни, підсумки, редагування лише `Draft`, переходи `Draft→Ordered→Received`, заборона скасування `Received`, скасування не змінює залишки, 401/403.
+* [ ] `PurchaseReceiptTests`: `receive` створює `Inbound`-рухи з `Reference="PO-{id}"` і збільшує `Stocks`; повторний `receive`/`repost` не дублює; неіснуючий товар/склад → 400/404; рухи видно в `GET /api/stocks/movements`.
+* [ ] `ReorderTests`: suggestion при `stock <= MinQuantity`; `suggested = Target - current` з урахуванням `MinOrderQuantity`; генерація групує за постачальником/складом; пропуск без прайсу; пропуск при відкритому замовленні; повторна генерація без дублів; неактивне правило ігнорується; 401/403.
+* [ ] Усі тести — у колекції `integration`, дельта-підхід, унікальні префікси (`SUP-`, `SKU-PO-`, `PO-`), без абсолютних COUNT; фоновий reorder вимкнений.
+* [ ] Frontend: сервіс (URL/методи), список постачальників, прайс, створення PO з автопідстановкою, отримання, reorder-генерація.
+
+---
+
+## 🚫 Поза межами Stage 20
+
+* Часткові отримання/бекордери, повернення постачальнику, рекламації та контроль якості.
+* RFQ, тендери, договори, кілька прайс-листів з історією та `EffectiveFrom` (у Stage 20 — один актуальний прайс на пару supplier/item).
+* Закупівельні інвойси, оплати постачальникам, курсова різниця та проведення в Finance (подія `PurchaseOrderReceivedEvent` уже несе ціну/валюту для майбутньої інтеграції).
+* PDF/друк замовлень, EDI, штрихкоди, автоматичне затвердження за бюджетом.
+* Складські полиці/серійні номери/партії.
+
+---
+
+## ✅ Критерії готовності
+
+* [ ] Постачальники, умови та прайс-листи ведуться через UI; видалення — лише деактивація.
+* [ ] Можна створити ручне замовлення, оформити й отримати його; залишки зростають, у журналі є `Inbound` з `PO-…`, повторне проведення не дублює рухи.
+* [ ] Reorder-правила генерують чернетки за низьким залишком, групують за постачальником/складом і не створюють дублів у відкритих замовленнях.
+* [ ] Усі нові сторінки/таблиці консистентні у світлій і темній темах; `dotnet test`, `ng test`, `ng build` зелені; міграції застосовані до dev-БД.

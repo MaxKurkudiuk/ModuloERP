@@ -1,0 +1,162 @@
+# 📋 План: Покращення CI/CD та моніторингу (Stage 29)
+
+Цей етап додає Health Checks для API та бази даних, а також контейнери Prometheus і Grafana для моніторингу метрик .NET додатка та PostgreSQL.
+
+> Джерело вимог: `Docs/Project upgrade plan_01.txt`, п. 4.3 «Покращення CI/CD та моніторингу»:
+> * Додавання Health Checks для API та бази даних.
+> * Налаштування контейнера з Prometheus та Grafana для моніторингу метрик .NET додатка та PostgreSQL.
+
+> **Стан на старт (після Stage 28):** API працює на .NET 10, є `docker-compose.yml` лише з `erp_db` (PostgreSQL 17). Немає Health Checks, немає метрик, немає контейнерів Prometheus/Grafana, немає CI-конфігурації. Усі тексти UI — українською; існуючі сторінки консистентні у світлій і темній темах.
+
+---
+
+## 🧭 Ключові рішення етапу
+
+* **Health Checks через вбудовані ASP.NET Core Health Checks.** Додати перевірку бази даних (Npgsql EF Core Health Check) і перевірку самого API. Ендпоінт `/health` — загальний статус; `/health/ready` — готовність до прийому запитів (база даних доступна); `/health/live` — живість процесу. Доступ для `Admin`/`Manager` (або anonymously за бажанням операційної команди; за замовчуванням обмежено роллю).
+* **Метрики .NET через OpenTelemetry / Prometheus scraper.** Додати `OpenTelemetry` з `PrometheusExporter` для метрик .NET (запити, винятки, час відповіді, використання пам'яті/CPU) і `Npgsql`/OpenTelemetry для PostgreSQL. Ендпоінт `/metrics` у форматі Prometheus.
+* **Docker-контейнери Prometheus і Grafana.** Розширити `docker-compose.yml` контейнерами `prometheus` і `grafana` з конфігурацією зібору метрик з `/metrics` і дашбордами за замовчуванням. Grafana підключається до Prometheus як джерела даних.
+* **CI/CD конфігурація.** Додати GitHub Actions workflow (або аналог): `build` (збірка .NET і Angular), `test` (запуск `dotnet test` і `ng test`), `docker-build` (збірка образів API і фронтенду). Розгортання на/dev середовище — за бажанням команди.
+* **Конфігурація через змінні середовища.** Рядки підключення, ключі API, паролі — через змінні середовища / User Secrets, а не захаркоджені.
+* **Українські тексти, доступи.** Помилки Health Checks — українською; доступ до `/health` та `/metrics` обмежений роллю `Admin`/`Manager` (або IP-списком); Grafana — лише авторизовані користувачі.
+* **Dark mode не стосується метрик** (Prometheus/Grafana — окремі інтерфейси), але сторінки API, що відображають статус, дотримуються поточної палітри.
+
+---
+
+## 🏗 Крок 1. Health Checks для API та бази даних
+
+* [ ] Додати пакети у `ERP.API.csproj`:
+  * `Microsoft.Extensions.Diagnostics.HealthChecks` (уже входить в .NET SDK, але явне посилання якщо потрібно);
+  * `AspNetCore.HealthChecks.SqlServer` — не потрібно, використовуємо `Npgsql` Health Check;
+  * `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` для перевірки DbContext.
+* [ ] Створити розширення `HealthChecksExtension.ConfigureHealthChecks()` у `ERP.API/Extensions`:
+  * `AddDbContextCheck<CoreDbContext>()` — перевірка з'єднання з базою даних;
+  * `AddCheck("api", () => HealthCheckResult.Healthy("API works"))` — перевірка самого API;
+  * опціонально перевірка `InventoryDbContext`, `SalesDbContext`, `AnalyticsDbContext` (якщо використовуються).
+* [ ] Зареєструвати Health Checks у `Program.cs`:
+  * `builder.Services.AddHealthChecks()`;
+  * `app.MapHealthChecks("/health")` — загальний;
+  * `app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = r => r.Name.Contains("db") })` — готовність (база даних);
+  * `app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false })` — живість (процес працює).
+* [ ] Додати авторизацію для ендпоінтів Health Checks: `[Authorize(Roles = "Admin,Manager")]` або обмеження за IP (за бажанням). За замовчуванням — роль.
+* [ ] Додати SWAGGER-опис для `/health/*` (опціонально).
+* [ ] Додати тест `HealthChecksTests`: `GET /health` повертає `HealthStatusHealthy`; `GET /health/ready` працює коли база доступна; анонім → 401/403 (залежно від конфігурації авторизації).
+
+---
+
+## 📊 Крок 2. Метрики .NET та Prometheus
+
+* [ ] Додати пакети у `ERP.API.csproj`:
+  * `OpenTelemetry.Extensions.Hosting`;
+  * `OpenTelemetry.Exporter.Prometheus.AspNetCore`;
+  * `OpenTelemetry.Instrumentation.AspNetCore` (запити HTTP);
+  * `OpenTelemetry.Instrumentation.Runtime` (Runtime метрики: CPU, пам'ять, GC);
+  * опціонально `OpenTelemetry.Instrumentation.EntityFrameworkCore` (якщо доступно).
+* [ ] Налаштувати OpenTelemetry у `Program.cs` / `appsettings.json`:
+  * `builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
+    .AddAspNetCoreInstrumentation()
+    .AddRuntimeInstrumentation()
+    .AddPrometheusExporter());`
+* [ ] Ендпоінт `/metrics` у форматі Prometheus: `app.MapPrometheusScrapingEndpoint()`.
+* [ ] Додати конфігурацію Prometheus у `docker-compose.yml` (скрінг `http://erp_api:8080/metrics` або аналогічно).
+* [ ] Додати тест `MetricsTests`: `GET /metrics` повертає `text/plain` з метриками (не порожнє тіло).
+* [ ] Перевірити, що `/metrics` обмежений роллю `Admin`/`Manager` (або за бажанням).
+
+---
+
+## 🐳 Крок 3. Docker-контейнери Prometheus і Grafana
+
+* [ ] Розширити `docker-compose.yml`:
+  * `prometheus` — образ `prom/prometheus`, порт `9090`, конфігурація `prometheus.yml` зі скрінгом `erp_api` і `erp_db` (через `postgres_exporter` або безпосередньо);
+  * `grafana` — образ `grafana/grafana`, порт `3000`, підключення до Prometheus як джерела даних, адмін-пароль через змінну середовища.
+* [ ] Створити `prometheus/prometheus.yml` з джерелами метрик (API `/metrics`, PostgreSQL).
+* [ ] Створити `grafana/provisioning/datasources/prometheus.yml` — автоматичне підключення Prometheus.
+* [ ] Створити `grafana/provisioning/dashboards/` з дашбордами за замовчуванням:
+  * HTTP запити (кількість, час відповіді, помилки);
+  * Runtime метрики .NET (пам'ять, CPU, GC);
+  * PostgreSQL підключення та розміри (якщо доступно).
+* [ ] Оновити `.env` або змінні середовища для паролів Grafana/Prometheus.
+* [ ] Додати інструкцію у `README.md` як запустити стек (`docker-compose up`) і отримати доступ до Grafana.
+
+---
+
+## 🔄 Крок 4. CI/CD конфігурація (GitHub Actions)
+
+* [ ] Створити `.github/workflows/ci.yml`:
+  * `build` — збірка `dotnet build` і `ng build`;
+  * `test` — запуск `dotnet test` і `ng test`;
+  * `docker-build` — збірка образу API (Dockerfile) і фронтенду (nginx або аналог);
+  * виконувати на `push` та `pull_request` до `main`.
+* [ ] Створити `Dockerfile` для `ERP.API` (базовий образ `mcr.microsoft.com/dotnet/aspnet:10.0`, збірка і публікація).
+* [ ] Створити `Dockerfile` для фронтенду (nginx з зібраним `dist/`).
+* [ ] Додати `docker-compose.ci.yml` або оновити головний `docker-compose.yml` для запуску API + фронтенду + БД у контейнерах.
+* [ ] (Опціонально) workflow `cd.yml` для розгортання на dev/проміжне середовище після успішної збірки.
+* [ ] Додати Secrets у GitHub репозиторії для паролів БД, API-ключів, паролю Grafana.
+
+---
+
+## 🧪 План тестів
+
+### Backend
+* [ ] `HealthChecksTests`:
+  * `GET /health` повертає `HealthStatusHealthy` (200);
+  * `GET /health/ready` повертаєhealthy коли база доступна, unhealthy коли недоступна;
+  * `GET /health/live` повертаєhealthy;
+  * авторизація: анонім → 401/403 (якщо увімкнено), `Admin`/`Manager` → 200;
+  * українські тексти помилок (якщо є кастомні повідомлення).
+* [ ] `MetricsTests`:
+  * `GET /metrics` повертає `text/plain` з не порожнім тілом;
+  * авторизація: анонім → 401/403; `Admin`/`Manager` → 200.
+* [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
+
+### DevOps / Infrastructure
+* [ ] `docker-compose.yml` валідний (`docker-compose config` проходить);
+* `docker-compose up` піднімає `erp_db`, `erp_api`, `prometheus`, `grafana`;
+* Health Check API відповідає всередині мережі Docker;
+* Prometheus скрить метрики з API (перевірити через UI Prometheus або API `/api/v1/query`).
+* [ ] GitHub Actions workflow проходить у форсі (push/PR) — збірка, тести, збірка образу.
+
+### Frontend
+* [ ] Не вимагає змін фронтенду (моніторинг — бекенд/інфраструктура).
+* [ ] `ng test`, `ng build` — без змін (базовий залишається зеленим).
+
+---
+
+## 📚 Документація та фінальна верифікація
+
+* [ ] Оновити `README.md`: Stages 1–29, Health Checks ендпоінти (`/health`, `/health/ready`, `/health/live`), метрики (`/metrics`), `docker-compose.yml` з Prometheus/Grafana, GitHub Actions CI/CD, інструкція запуску моніторингу.
+* [ ] Оновити `ERP.API.http`: приклади `GET /health`, `GET /health/ready`, `GET /health/live`, `GET /metrics`.
+* [ ] Додати `prometheus/prometheus.yml` і конфіги Grafana до репозиторію.
+* [ ] Ручний E2E:
+  1. Запустити `docker-compose up` → БД, API, Prometheus, Grafana піднімаються;
+  2. Відкрити `http://localhost:5001/health` → статус healthy;
+  3. Відкрити `http://localhost:9090` → Prometheus доступний, скрить метрики API;
+  4. Відкрити `http://localhost:3000` → Grafana доступний, дашборди .NET/PostgreSQL відображаються;
+  5. Запустити `dotnet test` і `ng test` — зелені;
+  6. Запушити зміну у гілку → GitHub Actions workflow проходить.
+* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 28.
+
+---
+
+## 🚫 Поза межами Stage 29
+
+* Розгортання на продакшен (крім CI-збірки та опціонального CD workflow);
+* Alerting/нотифікації (Alertmanager, email, Slack, Telegram) — можна додати пізніше;
+* Логування в Elastic/ELK або Loki — лише метрики Prometheus/Grafana;
+* Tracing (Jaeger/Tempo) — лише метрики, без розподілного трейсингу;
+* Автоматичне масштабування (HPA/KEDA) — без оркестратора Kubernetes;
+* Резервне копіювання БД (pg_dump) — можна додати окремо;
+* Монетизація/платні тарифи моніторингу.
+
+---
+
+## ✅ Критерії готовності
+
+* [ ] Health Checks `/health`, `/health/ready`, `/health/live` працюють, перевіряють API і базу даних;
+* [ ] Ендпоінт `/metrics` повертає метрики .NET у форматі Prometheus;
+* [ ] `docker-compose.yml` містить контейнери `erp_db`, `erp_api`, `prometheus`, `grafana`;
+* [ ] Grafana підключений до Prometheus з дашбордами .NET/PostgreSQL за замовчуванням;
+* [ ] GitHub Actions CI workflow (`build`, `test`, `docker-build`) створений і проходить;
+* [ ] `Dockerfile` для API і фронтенду створений;
+* [ ] Доступ до `/health` і `/metrics` обмежений роллю `Admin`/`Manager`;
+* [ ] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять;
+* [ ] `README.md` і `ERP.API.http` оновлено.

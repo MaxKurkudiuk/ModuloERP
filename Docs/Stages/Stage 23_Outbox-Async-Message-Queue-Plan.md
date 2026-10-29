@@ -1,0 +1,162 @@
+# 📋 План: Transactional Outbox та гарантована доставка повідомлень (Stage 23)
+
+Цей етап вирішує проблему надійності побічних процесів (події, повідомлення, інтеграції), які зараз виконуються всередині однієї транзакції БД із бізнес-записом. Якщо обробник події падає, вся транзакція — включаючи замовлення — скасовується. Для залишків на складі це бажано, але для надсилання Email, звірки з Finance, оновлення read models і інших побічних процесів це неприйнятно. Розв'язок — Transactional Outbox Pattern: повідомлення зберігаються у тій самій транзакції, що й бізнес-дані, і публікуються після коміту окремою проєкцією.
+
+> Джерело вимог: `Docs/Project upgrade plan_01.txt`, п. 2 «Асинхронна черга повідомлень (Outbox Pattern)»:
+> * зараз обробники подій MediatR виконуються в межах однієї транзакції БД (падіння обробника скасовує замовлення). Це добре для залишків на складі, але погано для побічних процесів (надсилання Email);
+> * рішення — впровадження Transactional Outbox Pattern для гарантованої доставки повідомлень (наприклад, через капсульований MassTransit + RabbitMQ/Postgres Box).
+
+> **Стан на старт (після Stage 22):** події публікуються через `IMediator.Publish` всередині транзакцій Sales/Inventory (`SalesService.CreateOrderAsync`, `UpdateOrderStatusAsync`, `CatalogService.CreateItemAsync`, `InventoryService.AdjustStockAsync`/`TransferStockAsync`). `AuditNotificationPublisher` (Stage 12.1) вже логуватиме всі нотифікації, але не гарантує доставки після коміту. `ReadModelProjectionWorker` (Stage 22) читає події через чергу, яка втрачається при рестарті. Усі тексти UI — українською; таблиці консистентні у світлій і темній темах.
+
+---
+
+## 🧭 Ключові рішення етапу
+
+* **Outbox у тому ж модулі, що й бізнес-дадані.** Повідомлення пишуться у таблицю `core."OutboxMessages"` в одній транзакції із замовленням/залишком/товаром. Це гарантує атомарність: або комміт і повідомлення, або нічого.
+* **MediatR залишається в-process шиною.** Повідомлення з Outbox публікуються через `IMediator.Publish` після коміту, щоб існуючі обробники (`INotificationHandler`) працювали без змін. Масштабування на MassTransit/RabbitMQ — це Stage 24+ (впровадження зовнішнього брокера замість polling), а не Stage 23.
+* **Окремий background-процесор (OutboxProcessor).** Читає неприйняті рядки Outbox, публікує кожен через MediatR, позначує як `ProcessedAt` або пише помилку з лічильником спроб. Переповнення/повторні спроби не блокують HTTP-запит.
+* **Ідемпотентність обробників обов'язкова.** Оскільки одночаме повідомлення може бути доставлено більше одного разу (наприклад, після помилки мережі/повторного публікування), усі обробники подій роблять upsert/no-op за природними ключами (OrderId, MovementId, ItemId тощо). Це доповнює Stage 22.
+* **Не всі події йдуть через Outbox.** Ставка залишається на `mediator.Publish` всередині транзакції для критичних до цілісності операцій (залишки на складі — списання відкочується разом із замовленням). Outbox використовується для надійних побічних процесів: finance-інвойси, CRM-метрики, read-model проєкції, нотифікації. Це уникає непотрібного затримання важливих для цілісності даних операцій.
+* **Українські тексти, доступи, темна тема.** Помилки Outbox — українською; адмін-ендпоінти перегляду/очистки Outbox — лише `Admin`; вигляд таблиць не змінюється.
+
+---
+
+## 🏗 Крок 1. Інфраструктура Outbox у `ERP.Core`
+
+* [ ] Створити сутність `OutboxMessage` у `ERP.Core/Entities/OutboxMessage.cs`:
+  * `Id` (Guid, PK), `OccurredAt` (UTC), `ProcessedAt?` (UTC), `Type` (≤200, напр. `ERP.Modules.Finance.OrderCommittedEvent`), `Payload` (text/JSON), `Error?` (≤2000), `Retries` (int, default 0), `MaxRetries` (int, default 5).
+* [ ] Створити `DbSet<OutboxMessage>` у `CoreDbContext` та конфігурацію у `ERP.Core/Data/Configurations/OutboxMessageConfiguration.cs`:
+  * індекс на `ProcessedAt` (DESC) для швидкого вибору неприйнятих;
+  * індекс на `OccurredAt` для cleanup-архіву;
+  * без cross-schema FK.
+* [ ] Додати абстракцію `IOutbox` у `ERP.Core/Services/IOutbox.cs`:
+  ```csharp
+  public interface IOutbox
+  {
+      Task EnqueueAsync(string type, object payload, CancellationToken ct = default);
+  }
+  ```
+* [ ] Реалізувати `Outbox` (scoped), що пише у `CoreDbContext.OutboxMessages` у контексті поточної транзакції (`SaveChanges`/`SaveChangesAsync` того ж контексту). Повідомлення додається до того ж `ChangeTracker`, що й бізнес-сутності, тому коммітиться атомарно.
+* [ ] Зареєструвати `IOutbox → Outbox` у `DbContextExtension` / `CoreExtension` і викликати з `Program.cs`.
+* [ ] Згенерувати міграцію `AddOutboxMessages` для `CoreDbContext` і застосувати її.
+* [ ] `TestFixture`: додати `CoreDbContext` міграцію (вже є), але переконатися, що `OutboxMessages` створюється перед будь-якими тестами, що використовують Outbox.
+
+---
+
+## ⚙️ Крок 2. Обробник та планувальник Outbox
+
+* [ ] Створити `OutboxProcessor : BackgroundService` у `ERP.Core/Services/OutboxProcessor.cs`:
+  * періодичний таймер (наприклад, кожні 2–5 с, конфігурується через `OutboxOptions:PollIntervalSeconds`);
+  * бере топ N неприйнятих рядків (`ProcessedAt IS NULL` і `Retries < MaxRetries`), сортує за `OccurredAt`;
+  * для кожного: десеріалізує тип (за `Type`), публікує через `IMediator.Publish` у новому scope;
+  * при успіху ставить `ProcessedAt = UtcNow`; при помилці — інкрементує `Retries`, записує `Error`, продовжує роботу (не падає);
+  * `MaxRetries` досягнуто — рядок залишається з помилкою, але не блокує інші; адмін може перевірити через `/api/core/outbox`.
+* [ ] Додати `OutboxOptions` (`Outbox` у `appsettings.json`): `PollIntervalSeconds`, `BatchSize`, `MaxRetries`, `Enabled`.
+* [ ] Зареєструвати `OutboxProcessor` як `IHostedService` у `Program.cs` після `builder.Services.AddHostedService<...>`.
+* [ ] Додати закриття/доповнення: при зупинці процесора поточний батч завершується; нові рядки не пропускаються завдяки polling.
+
+---
+
+## 🔗 Крок 3. Інтеграція Outbox у шляхи запису (write paths)
+
+* [ ] `SalesService`:
+  * `CreateOrderAsync`: замість (або у додаток до) прямого `mediator.Publish(OrderCommittedEvent)` після коміту — `outbox.EnqueueAsync(OrderCommittedEvent, ...)`.
+  * `UpdateOrderStatusAsync` (скасування): `outbox.EnqueueAsync(OrderCancelledCommittedEvent)` або `OrderStatusChangedCommittedEvent` після коміту.
+  * Пряме `mediator.Publish(OrderCreatedEvent)` залишається для списку залишків (транзакційна цілісність), а Outbox — для побічних процесів (Finance/CRM/Analytics).
+* [ ] `InventoryService`:
+  * `AdjustStockAsync`/`TransferStockAsync`: `outbox.EnqueueAsync(StockLevelChangedEvent)` після коміту для Analytics read-model.
+* [ ] `CatalogService.CreateItemAsync`: `outbox.EnqueueAsync(ItemChangedEvent)` після коміту.
+* [ ] `PurchaseOrderService` (Stage 20): `outbox.EnqueueAsync(PurchaseOrderReceivedEvent)` після коміту отримання.
+* [ ] `CrmDomainService` / читачі подій (Stage 21): `outbox.EnqueueAsync(OrderCommittedEvent/OrderStatusChangedCommittedEvent)` для CRM-метрик.
+* [ ] Усі `EnqueueAsync` обгорнути в `try/catch` + `ILogger`: бізнес-запис уже закомічений, тому збій Outbox не повертає клієнту 500.
+* [ ] `AuditNotificationPublisher` (Stage 12.1) продовжує логувати всього публікації, а OutboxProcessor додає забезпечення доставки після коміту.
+
+---
+
+## 🔁 Крок 4. Ідемпотентність обробників подій
+
+* [ ] Перевірити/додати ідемпотентність усіх `INotificationHandler`, що споживають події через Outbox:
+  * Finance `OrderCommittedEventHandler`: пропускати, якщо інвойс із таким `OrderId` уже є (унікальний індекс `Invoices.OrderId`).
+  * CRM `OrderCommittedEventHandler` / `OrderStatusChangedCommittedEventHandler`: `EnsureCustomerOrderAsync` — не перезаписувати існуючий `CustomerOrder`, резервувати бали одноразово.
+  * Analytics `OrderCommittedEventHandler` / `OrderCancelledCommittedEventHandler`: upsert `OrderReadModels` за `OrderId`; `StockLevelReadModels` за `(WarehouseId, ItemId)`.
+  * Inventory `OrderCreatedEventHandler`/`OrderCancelledEventHandler` залишаються транзакційними (список/повернення залишків) — вони й такідмпотентні за станом залишків, але повторне публікування через Outbox не повинно подвоювати рухи без перевірки.
+* [ ] Додати у `ReadModelProjector` (Stage 22) обробку джерела з Outbox: натомість чистої черги повідомлень проєктор може читати `core."OutboxMessages"` за типом, що робить доставку стійкою до рестарту API.
+* [ ] Додати у `ReadModelStatus`/`GET /api/core/outbox` інформацію про неопрацьовані рядки Outbox.
+
+---
+
+## 🎛 Крок 5. Адмін-ендпоінти та моніторинг Outbox
+
+* [ ] `OutboxesController` (`/api/core/outbox`, `[Authorize(Roles = "Admin")]`):
+  * `GET /api/core/outbox?processed=&page=&pageSize=` — список повідомлень із типом, статусом, датою, помилкою;
+  * `GET /api/core/outbox/status` — кількість неприйнятих, кількість з помилками, остання обробка;
+  * `POST /api/core/outbox/{id}/retry` — примусовий повтор публікації одного рядка;
+  * `POST /api/core/outbox/process-now` — примусовий запуск одного циклу `OutboxProcessor`;
+  * `DELETE /api/core/outbox/processed` — очищення архіву оброблених (старше N днів).
+* [ ] Додати SWAGGER-опис для всіх ендпоінтів; українські тексти помилок.
+* [ ] Перевірити, що `WarehouseWorker`/`Manager` не мають доступу до Outbox-ендпоінтів (тільки `Admin`).
+
+---
+
+## 🎨 Крок 6. Frontend (мінімальне)
+
+* [ ] Не змінювати існуючі сторінки продажів/складів/дашборду: контракти API не змінюються.
+* [ ] Опційно: адмін-сторінка «Outbox / черга повідомлень» у `ERP.API` (як планується в «Розширення інтерфейсу адміністратора»), де можна переглядати неприйняті повідомлення і повторити їх. Це можна віднести до наступного етапу Admin UI.
+* [ ] Перевірити темну тему для будь-яких нових таблиць.
+
+---
+
+## 🧪 План тестів (backend)
+
+* [ ] `OutboxEnqueueTests`:
+  * створення замовлення через API → рядок у `core."OutboxMessages"` з типом `OrderCommittedEvent` і payload;
+  * відкат транзакції (недостатньо товару) → жодного Outbox-рядка не створюється;
+  * публікація помилки не робить HTTP 500.
+* [ ] `OutboxProcessorTests`:
+  * неприйнятий рядок публікується через MediatR і позначується `ProcessedAt`;
+  * повторне публікування того ж обробника ідемпотентно (read-model не подволюється);
+  * рядок з `Retries >= MaxRetries` не блокує інші рядки;
+  * `GET /api/core/outbox/status` повертає коректні лічильники.
+* [ ] `OutboxReadModelTests` (Stage 22 + 23):
+  * після рестарту API/App читаємо неприйняті Outbox-рядки і проєктуємо їх у read models (delivery survives restart).
+* [ ] `OutboxAuthTests`: анонім → 401; `WarehouseWorker`/`Manager` → 403 на `/api/core/outbox/*`; `Admin` → 200.
+* [ ] Оновити існуючі інтеграційні тести, якщо вони сповнюються на миттєву публікацію подій (тепер доставка асинхронна через OutboxProcessor); у тестах можна викликати `process-now` або очікувати polling.
+* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси, без абсолютних COUNT.
+
+---
+
+## 📚 Документація та фінальна верифікація
+
+* [ ] Оновити `README.md`: Stages 1–23, таблиця `core."OutboxMessages"`, сервіс `IOutbox`, `OutboxProcessor`, ендпоінти `/api/core/outbox/*`, гарантія доставки після коміту, відношення до Stage 22 (CQRS read models).
+* [ ] Оновити `ERP.API.http`: приклади `GET /api/core/outbox`, `POST /api/core/outbox/{id}/retry`, `POST /api/core/outbox/process-now`.
+* [ ] Зафіксувати, що Stage 23 не вводить MassTransit/RabbitMQ (це внесок Stage 24+); поточна реалізація — PostgreSQL Outbox + polling + MediatR.
+* [ ] Ручний E2E:
+  1. створити замовлення → Outbox-рядок з'явився у `core."OutboxMessages"` одною транзакцією;
+  2. почекати polling (або викликати `process-now`) → обробник Finance/CRM/Analytics виконався, рядок позначений `ProcessedAt`;
+  3. викликати `/api/core/outbox/{id}/retry` для рядка з помилкою → повторна спроба публікації;
+  4. перевірити темну тему й консистентність таблиць.
+* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 22.
+
+---
+
+## 🚫 Поза межами Stage 23
+
+* Впровадження зовнішнього брокера повідомлень (MassTransit + RabbitMQ, Azure Service Bus, Kafka) — Stage 24+.
+* Постачальники повідомлень (email/SMS) і шаблони листів — функціональне розширення, не інфраструктура.
+* Розподілений saga/orchestrator між модулями.
+* Збезпечення доставки «до прид attained» (exactly-once) зовнішнім системам — лише at-least-once з ідемпотентними обробниками.
+* Чистка архіву Outbox через фонове завдання без адмін-ендпоінта (може бути додано пізніше).
+* Резервне копіювання/відновлення Outbox таблиці окремо від основних даних.
+
+---
+
+## ✅ Критерії готовності
+
+* [ ] Створено `core."OutboxMessages"`, сервіс `IOutbox`/`Outbox`, `OutboxProcessor` background-сервіс; міграція застосована.
+* [ ] Бізнес-запис і Outbox-повідомлення коммітяться атомарно (одна транзакція); відкат бізнесу — жодного повідомлення.
+* [ ] Повідомлення публікуються через MediatR після коміту; неопрацьовані рядки переприймаються після рестарту API.
+* [ ] Усі обробники подій, що споживають Outbox-повідомлення, ідемпотентні; повторне публікування не подвоює дані.
+* [ ] Є адмін-ендпоінти перегляду/повтору/очистки Outbox, лише для `Admin`.
+* [ ] `SalesService`, `InventoryService`, `CatalogService` надсилають побічні події через `IOutbox`.
+* [ ] Усі існуючі та нові backend-тести зелені; `dotnet test` проходить.
+* [ ] `README.md` та `ERP.API.http` оновлено; Stage 23 не обіцяє зовнішній брокер повідомлень.
