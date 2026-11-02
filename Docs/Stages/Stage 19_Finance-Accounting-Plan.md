@@ -24,9 +24,9 @@
 * [x] Створити class library `ERP.Modules.Finance` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`, посиланням на `ERP.Core` (і read-only на `ERP.Modules.Sales` — лише для звірки пропущених інвойсів), `AssemblyMarker`.
 * [x] Додати проєкт у `ModuloERP.slnx` та `ProjectReference` у `ERP.API`.
 * [x] Створити `Data/FinanceDbContext.cs`: `DbSet<Invoice>`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`; `HasDefaultSchema("finance")`; `ApplyConfigurationsFromAssembly`.
-* [ ] Створити Fluent-конфігурації: `numeric(14,2)` для сум, `numeric(18,6)` для курсів, `HasConversion<string>()` для enum-статусів/типів, унікальні індекси (`Invoices.OrderId`, `Invoices.Number`, `CurrencyRates (CurrencyCode, EffectiveDate)`, `FinancialTransactions.SourceKey` з фільтром `IS NOT NULL`), індекси за датами для звітів.
-* [ ] Зареєструвати `FinanceDbContext` у `DbContextExtension` (той самий connection string + `DatabaseSettings:Password`), створити `FinanceExtension.ConfigureFinance()` (сервіси, валідатори, typed `HttpClient` для НБУ) і викликати з `Program.cs`.
-* [ ] Додати `ERP.Modules.Finance.AssemblyMarker` у `ConfigureMediatR()`, щоб обробники подій знаходились автоматично.
+* [x] Створити Fluent-конфігурації: `numeric(14,2)` для сум, `numeric(18,6)` для курсів, `HasConversion<string>()` для enum-статусів/типів, унікальні індекси (`Invoices.OrderId`, `Invoices.Number`, `CurrencyRates (CurrencyCode, EffectiveDate)`, `FinancialTransactions.SourceKey` з фільтром `IS NOT NULL`), індекси за датами для звітів.
+* [x] Зареєструвати `FinanceDbContext` у `DbContextExtension` (той самий connection string + `DatabaseSettings:Password`), створити `FinanceExtension.ConfigureFinance()` (сервіси, валідатори, typed `HttpClient` для НБУ) і викликати з `Program.cs`.
+* [x] Додати `ERP.Modules.Finance.AssemblyMarker` у `ConfigureMediatR()`, щоб обробники подій знаходились автоматично.
 * [ ] Згенерувати й застосувати міграцію:
   ```bash
   dotnet ef migrations add InitialFinance --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API --output-dir Data/Migrations
