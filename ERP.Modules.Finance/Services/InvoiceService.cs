@@ -15,10 +15,12 @@ namespace ERP.Modules.Finance.Services;
 /// </summary>
 public class InvoiceService(
     FinanceDbContext financeDb,
-    SalesDbContext salesDb) : IInvoiceService
+    SalesDbContext salesDb,
+    ICurrencyRateService currencyRateService) : IInvoiceService
 {
     private readonly FinanceDbContext _financeDb = financeDb;
     private readonly SalesDbContext _salesDb = salesDb;
+    private readonly ICurrencyRateService _currencyRateService = currencyRateService;
 
     public async Task<PagedResult<InvoiceDto>> GetInvoicesAsync(InvoiceQuery query)
     {
@@ -294,13 +296,28 @@ public class InvoiceService(
                 $"Категорія '{dto.Category}' не відповідає типу '{dto.Type}'.");
         }
 
+        var currency = string.IsNullOrWhiteSpace(dto.Currency) ? "UAH" : dto.Currency.Trim().ToUpperInvariant();
         var occurredAt = EnsureUtc(dto.OccurredAt ?? DateTime.UtcNow);
         if (occurredAt > DateTime.UtcNow.AddDays(1))
         {
             throw new InvalidOperationException("Дата не може бути з майбутнього.");
         }
 
-        var exchangeRate = dto.ExchangeRate > 0 ? dto.ExchangeRate : 1m;
+        // Auto-fetch NBU rate for non-UAH currencies when not explicitly provided.
+        decimal exchangeRate;
+        if (currency == "UAH")
+        {
+            exchangeRate = 1m;
+        }
+        else if (dto.ExchangeRate > 0)
+        {
+            exchangeRate = dto.ExchangeRate;
+        }
+        else
+        {
+            exchangeRate = await _currencyRateService.GetRateAsync(currency, occurredAt);
+        }
+
         var amountBase = dto.Amount * exchangeRate;
 
         var transaction = new FinancialTransaction
@@ -308,7 +325,7 @@ public class InvoiceService(
             Type = type,
             Category = category,
             Amount = dto.Amount,
-            Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "UAH" : dto.Currency.Trim().ToUpperInvariant(),
+            Currency = currency,
             ExchangeRate = exchangeRate,
             AmountBase = amountBase,
             OccurredAt = occurredAt,
