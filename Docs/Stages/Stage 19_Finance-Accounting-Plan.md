@@ -48,7 +48,7 @@
 * [x] Створити `EventHandlers/OrderCancelledCommittedEventHandler.cs`: знайти інвойс за `OrderId`; неоплачений → `Void`; `WasPaid` → якщо інвойс ще `Issued`, спершу зафіксувати доход (`SourceKey=invoice:{id}:income`), потім `Refunded` + ідемпотентна витрата `Refund` (`invoice:{id}:refund`); якщо вже `Paid` — лише `Refunded` + витрата. Сума повернення — `AmountBase` інвойсу.
 * [x] DTO + сервіс: `IInvoiceService`/`InvoiceService` — список з фільтрами (`status`, `from`, `to`, `page`, `pageSize`), деталі, `PATCH /api/finance/invoices/{id}/status` (`Paid`/`Void`), автоматичний доход при переході в `Paid`.
 * [x] Додати `POST /api/finance/invoices/sync` (Admin): read-only звірка `sales.Orders` без інвойсів і генерація пропущених; для скасованих замовлень — доведення статусу інвойсу (`Void`/`Refunded`). Finance може посилатися на `SalesDbContext` лише для читання — як Analytics, без записів у `sales`.
-* [ ] Контролер `InvoicesController` з `[Authorize(Roles = "Admin,Manager")]`, валідацією переходів статусів і `ValidationProblem`.
+* [x] Контролер `InvoicesController` з `[Authorize(Roles = "Admin,Manager")]`, валідацією переходів статусів і `ValidationProblem`.
 
 ---
 
