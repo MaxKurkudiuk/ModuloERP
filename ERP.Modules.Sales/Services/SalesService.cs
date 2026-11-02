@@ -7,14 +7,16 @@ using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Sales.Services;
 
-public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator) : ISalesService
+public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator, ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly IMediator _mediator = mediator;
+    private readonly ILogger<SalesService> _logger = logger;
 
     public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
     {
@@ -77,6 +79,48 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             });
 
             await transaction.CommitAsync();
+
+            // Stage 19.2: publish post-commit event for Finance invoicing.
+            // The order is already committed, so a publishing failure must not
+            // return 500 to the client — the invoice can be generated via /sync.
+            try
+            {
+                var itemCodes = await _coreDb.Items
+                    .AsNoTracking()
+                    .Where(i => itemIds.Contains(i.Id))
+                    .Select(i => new { i.Id, i.Code, i.Name })
+                    .ToDictionaryAsync(i => i.Id);
+
+                await _mediator.Publish(new OrderCommittedEvent
+                {
+                    OrderId = order.Id,
+                    UserId = order.UserId,
+                    WarehouseId = dto.WarehouseId,
+                    CustomerInfo = order.CustomerInfo,
+                    TotalAmount = order.TotalAmount,
+                    CreatedAt = order.CreatedAt,
+                    Items = order.Items.Select(i =>
+                    {
+                        itemCodes.TryGetValue(i.ItemId, out var item);
+                        return new OrderInvoiceItem
+                        {
+                            ItemId = i.ItemId,
+                            Code = item?.Code ?? "—",
+                            Name = item?.Name ?? "—",
+                            Quantity = i.Quantity,
+                            UnitPrice = i.PriceAtSale,
+                        };
+                    }).ToList(),
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to publish OrderCommittedEvent for order {OrderId}. " +
+                    "Invoice can be generated via POST /api/finance/invoices/sync.",
+                    order.Id);
+            }
 
             return await GetOrderAsync(order.Id);
         }
@@ -177,6 +221,29 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             }
 
             await transaction.CommitAsync();
+
+            // Stage 19.2: publish post-commit cancellation event for Finance.
+            if (status == OrderStatus.Cancelled)
+            {
+                try
+                {
+                    await _mediator.Publish(new OrderCancelledCommittedEvent
+                    {
+                        OrderId = order.Id,
+                        WasPaid = wasPaid,
+                        TotalAmount = order.TotalAmount,
+                        CancelledAt = DateTime.UtcNow,
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Failed to publish OrderCancelledCommittedEvent for order {OrderId}.",
+                        order.Id);
+                }
+            }
+
             return await GetOrderAsync(id);
         }
         catch
