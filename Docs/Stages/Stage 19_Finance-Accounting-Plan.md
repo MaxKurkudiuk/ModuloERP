@@ -27,12 +27,12 @@
 * [x] Створити Fluent-конфігурації: `numeric(14,2)` для сум, `numeric(18,6)` для курсів, `HasConversion<string>()` для enum-статусів/типів, унікальні індекси (`Invoices.OrderId`, `Invoices.Number`, `CurrencyRates (CurrencyCode, EffectiveDate)`, `FinancialTransactions.SourceKey` з фільтром `IS NOT NULL`), індекси за датами для звітів.
 * [x] Зареєструвати `FinanceDbContext` у `DbContextExtension` (той самий connection string + `DatabaseSettings:Password`), створити `FinanceExtension.ConfigureFinance()` (сервіси, валідатори, typed `HttpClient` для НБУ) і викликати з `Program.cs`.
 * [x] Додати `ERP.Modules.Finance.AssemblyMarker` у `ConfigureMediatR()`, щоб обробники подій знаходились автоматично.
-* [ ] Згенерувати й застосувати міграцію:
+* [x] Згенерувати й застосувати міграцію:
   ```bash
   dotnet ef migrations add InitialFinance --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API --output-dir Data/Migrations
   dotnet ef database update --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API
   ```
-* [ ] Оновити `TestFixture`: міграція `FinanceDbContext` у спільному контейнері (поряд з Core/Inventory/Sales).
+* [x] Оновити `TestFixture`: міграція `FinanceDbContext` у спільному контейнері (поряд з Core/Inventory/Sales).
 
 ---
 
