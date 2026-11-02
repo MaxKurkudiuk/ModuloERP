@@ -12,7 +12,8 @@ public static class MediatRExtansion
                 typeof(Program).Assembly,
                 typeof(ERP.Core.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Inventory.AssemblyMarker).Assembly,
-                typeof(ERP.Modules.Sales.AssemblyMarker).Assembly);
+                typeof(ERP.Modules.Sales.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.Finance.AssemblyMarker).Assembly);
 
             // Stage 12.1: automatic audit trail. The open behavior covers future
             // Send-based commands; the custom publisher covers Publish-based events

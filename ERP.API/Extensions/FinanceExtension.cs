@@ -1,14 +1,18 @@
+using ERP.Modules.Finance.Services;
+using ERP.Modules.Finance.Validators;
+using FluentValidation;
+
 namespace ERP.API.Extensions;
 
 /// <summary>
 /// Registration for the Finance module (Stage 19).
-/// Services, validators and the typed Nbu HttpClient are added here as they are implemented.
+/// Services, validators and the typed Nbu HttpClient are added here.
 /// </summary>
 public static class FinanceExtension
 {
     public static void ConfigureFinance(this WebApplicationBuilder builder)
     {
-        // Placeholder: finance services/validators/typed HttpClient are registered here
-        // as Step 2 of Stage 19 is implemented.
+        builder.Services.AddScoped<IInvoiceService, InvoiceService>();
+        builder.Services.AddValidatorsFromAssemblyContaining<UpdateInvoiceStatusValidator>();
     }
 }
