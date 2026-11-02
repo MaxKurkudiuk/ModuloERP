@@ -38,7 +38,7 @@
 
 ## 📄 Крок 2. Бекенд: автоматичне виставлення рахунків (Invoicing)
 
-* [ ] Розширити `ERP.Core/Events`: додати immutable (незмінний) `OrderCommittedEvent` (`OrderId`, `UserId`, `WarehouseId`, `CustomerInfo`, `TotalAmount`, `CreatedAt`, `Items` з `ItemId/Code/Name/Quantity/UnitPrice`) та `OrderInvoiceItem`; а також `OrderCancelledCommittedEvent` (`OrderId`, `WasPaid`, `TotalAmount`, `CancelledAt`). Подія — факт, після публікації не змінюється.
+* [x] Розширити `ERP.Core/Events`: додати immutable (незмінний) `OrderCommittedEvent` (`OrderId`, `UserId`, `WarehouseId`, `CustomerInfo`, `TotalAmount`, `CreatedAt`, `Items` з `ItemId/Code/Name/Quantity/UnitPrice`) та `OrderInvoiceItem`; а також `OrderCancelledCommittedEvent` (`OrderId`, `WasPaid`, `TotalAmount`, `CancelledAt`). Подія — факт, після публікації не змінюється.
 * [ ] У `SalesService.CreateOrderAsync` після успішного `CommitAsync` побудувати `OrderCommittedEvent` із `OrderDetailsDto` (там уже є code/name/price) та опублікувати його. Аналогічно в `UpdateOrderStatusAsync` після коміту скасування опублікувати `OrderCancelledCommittedEvent`. Публікацію обгорнути в `try/catch` + `ILogger`: замовлення вже закомічене, тому збій Finance не повинен повертати клієнту 500 — рахунок/статус можна догенерувати звіркою.
 * [ ] Створити сутності:
   * `Invoice`: `Id`, `Number` (`INV-{yyyy}-{orderId:D6}` — унікальний і трасується до замовлення), `OrderId`, `CustomerName` (витягнуте з `CustomerInfo` для списку/сортування, fallback `—`), `CustomerInfo` (jsonb-знімок), `Currency` (`UAH`), `ExchangeRate`, `Subtotal`, `TotalAmount`, `Status`, `IssuedAt`, `DueAt`, `PaidAt`, `CreatedAt`.
