@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
+using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -53,6 +54,7 @@ public class TestFixture : IAsyncLifetime
         await services.GetRequiredService<CoreDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
 
         Client = Factory.CreateClient();
     }

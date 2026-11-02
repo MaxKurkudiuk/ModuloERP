@@ -14,6 +14,7 @@ builder.ConfigureInventory();
 builder.ConfigureSales();
 builder.ConfigureCatalog();
 builder.ConfigureAnalytics();
+builder.ConfigureFinance();
 builder.ConfigureMediatR();
 
 // CORS for the Angular dev server. Without this, browsers block all
