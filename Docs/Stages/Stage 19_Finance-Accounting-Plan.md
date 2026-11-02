@@ -54,13 +54,13 @@
 
 ## 💰 Крок 3. Бекенд: облік доходів, витрат і чистий прибуток
 
-* [ ] Сутність `FinancialTransaction`: `Id`, `Type` (`Income`/`Expense`), `Category` (`Sales`, `Rent`, `Salary`, `Purchase`, `Refund`, `Other`), `Amount`, `Currency`, `ExchangeRate`, `AmountBase`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` (напр. `invoice:{id}:income` / `invoice:{id}:refund`; null для ручних операцій), `CreatedBy`, `CreatedAt`. Журнал append-only — без DELETE, історія не переписується.
-* [ ] `POST /api/finance/transactions` — ручна фіксація доходу/витрати (оренда, зарплата, закупівля, інший доход). `CreatedBy` — `User.Identity.Name` (як у `StockMovement`).
-* [ ] `GET /api/finance/transactions?from=&to=&type=&page=&pageSize=` — новіші спочатку, фільтри за періодом/типом, суми в оригінальній валюті + `AmountBase`.
-* [ ] `GET /api/finance/summary?from=&to=` → `FinanceSummaryDto`: `income`, `expenses`, `netProfit` (у UAH), `invoicesIssued`, `invoicesPaid`, `unpaidAmount`, `periodFrom`, `periodTo`. Період за замовчуванням — поточний місяць (UTC).
-* [ ] При оплаті інвойсу створювати `Income`/`Sales`-транзакцію з `InvoiceId` та `SourceKey=invoice:{id}:income` в одній транзакції Finance; унікальний `SourceKey` гарантує відсутність подвійного доходу. Повернення коштів створює окремий `Expense`/`Refund` з `SourceKey=invoice:{id}:refund`.
-* [ ] Валідатори: сума > 0, валюта з підтримуваного списку, категорія відповідає типу, опис ≤ 500, дата не з майбутнього (з допуском на часові зони), `OccurredAt` нормалізується в UTC (`EnsureUtc`, як у решті API).
-* [ ] Контролер `FinanceController` (`summary`, `transactions`) з `[Authorize(Roles = "Admin,Manager")]`.
+* [x] Сутність `FinancialTransaction`: `Id`, `Type` (`Income`/`Expense`), `Category` (`Sales`, `Rent`, `Salary`, `Purchase`, `Refund`, `Other`), `Amount`, `Currency`, `ExchangeRate`, `AmountBase`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` (напр. `invoice:{id}:income` / `invoice:{id}:refund`; null для ручних операцій), `CreatedBy`, `CreatedAt`. Журнал append-only — без DELETE, історія не переписується.
+* [x] `POST /api/finance/transactions` — ручна фіксація доходу/витрати (оренда, зарплата, закупівля, інший доход). `CreatedBy` — `User.Identity.Name` (як у `StockMovement`).
+* [x] `GET /api/finance/transactions?from=&to=&type=&page=&pageSize=` — новіші спочатку, фільтри за періодом/типом, суми в оригінальній валюті + `AmountBase`.
+* [x] `GET /api/finance/summary?from=&to=` → `FinanceSummaryDto`: `income`, `expenses`, `netProfit` (у UAH), `invoicesIssued`, `invoicesPaid`, `unpaidAmount`, `periodFrom`, `periodTo`. Період за замовчуванням — поточний місяць (UTC).
+* [x] При оплаті інвойсу створювати `Income`/`Sales`-транзакцію з `InvoiceId` та `SourceKey=invoice:{id}:income` в одній транзакції Finance; унікальний `SourceKey` гарантує відсутність подвійного доходу. Повернення коштів створює окремий `Expense`/`Refund` з `SourceKey=invoice:{id}:refund`.
+* [x] Валідатори: сума > 0, валюта з підтримуваного списку, категорія відповідає типу, опис ≤ 500, дата не з майбутнього (з допуском на часові зони), `OccurredAt` нормалізується в UTC (`EnsureUtc`, як у решті API).
+* [x] Контролер `FinanceController` (`summary`, `transactions`) з `[Authorize(Roles = "Admin,Manager")]`.
 
 ---
 

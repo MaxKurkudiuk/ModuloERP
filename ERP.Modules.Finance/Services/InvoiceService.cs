@@ -228,6 +228,157 @@ public class InvoiceService(
         return created;
     }
 
+    public async Task<PagedResult<FinancialTransactionDto>> GetFinancialTransactionsAsync(TransactionQuery query)
+    {
+        var page = query.Page < 1 ? 1 : query.Page;
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
+        var filtered = _financeDb.FinancialTransactions.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(query.Type))
+            filtered = filtered.Where(f => f.Type.ToString() == query.Type);
+        if (!string.IsNullOrWhiteSpace(query.Category))
+            filtered = filtered.Where(f => f.Category.ToString() == query.Category);
+        if (query.FromDate.HasValue)
+            filtered = filtered.Where(f => f.OccurredAt >= query.FromDate.Value);
+        if (query.ToDate.HasValue)
+            filtered = filtered.Where(f => f.OccurredAt <= query.ToDate.Value);
+
+        var total = await filtered.CountAsync();
+
+        var items = await filtered
+            .OrderByDescending(f => f.OccurredAt)
+            .ThenByDescending(f => f.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(e => FinancialTransactionDto.FromEntity(e))
+            .ToListAsync();
+
+        return new PagedResult<FinancialTransactionDto>
+        {
+            Items = items,
+            TotalCount = total,
+            Page = page,
+            PageSize = pageSize,
+        };
+    }
+
+    public async Task<FinancialTransactionDto> CreateFinancialTransactionAsync(
+        CreateFinancialTransactionDto dto, string createdBy)
+    {
+        var type = dto.Type switch
+        {
+            "Income" => TransactionType.Income,
+            "Expense" => TransactionType.Expense,
+            _ => throw new InvalidOperationException(
+                $"Недійсний тип '{dto.Type}'. Дозволені: Income, Expense."),
+        };
+
+        var category = dto.Category switch
+        {
+            "Sales" => TransactionCategory.Sales,
+            "Rent" => TransactionCategory.Rent,
+            "Salary" => TransactionCategory.Salary,
+            "Purchase" => TransactionCategory.Purchase,
+            "Refund" => TransactionCategory.Refund,
+            "Other" => TransactionCategory.Other,
+            _ => throw new InvalidOperationException($"Недійсна категорія '{dto.Category}'."),
+        };
+
+        // Validate category matches type.
+        var incomeCategories = new[] { "Sales", "Other" };
+        var expenseCategories = new[] { "Rent", "Salary", "Purchase", "Refund", "Other" };
+        var validCategories = type == TransactionType.Income ? incomeCategories : expenseCategories;
+        if (!validCategories.Contains(dto.Category))
+        {
+            throw new InvalidOperationException(
+                $"Категорія '{dto.Category}' не відповідає типу '{dto.Type}'.");
+        }
+
+        var occurredAt = EnsureUtc(dto.OccurredAt ?? DateTime.UtcNow);
+        if (occurredAt > DateTime.UtcNow.AddDays(1))
+        {
+            throw new InvalidOperationException("Дата не може бути з майбутнього.");
+        }
+
+        var exchangeRate = dto.ExchangeRate > 0 ? dto.ExchangeRate : 1m;
+        var amountBase = dto.Amount * exchangeRate;
+
+        var transaction = new FinancialTransaction
+        {
+            Type = type,
+            Category = category,
+            Amount = dto.Amount,
+            Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "UAH" : dto.Currency.Trim().ToUpperInvariant(),
+            ExchangeRate = exchangeRate,
+            AmountBase = amountBase,
+            OccurredAt = occurredAt,
+            Description = dto.Description.Trim(),
+            InvoiceId = dto.InvoiceId,
+            SourceKey = string.IsNullOrWhiteSpace(dto.SourceKey) ? null : dto.SourceKey.Trim(),
+            CreatedBy = string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim(),
+            CreatedAt = DateTime.UtcNow,
+        };
+
+        _financeDb.FinancialTransactions.Add(transaction);
+        await _financeDb.SaveChangesAsync();
+
+        return FinancialTransactionDto.FromEntity(transaction);
+    }
+
+    public async Task<FinancialTransactionDto?> GetFinancialTransactionAsync(int id)
+    {
+        return await _financeDb.FinancialTransactions
+            .AsNoTracking()
+            .Where(f => f.Id == id)
+            .Select(e => FinancialTransactionDto.FromEntity(e))
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<FinanceSummaryDto> GetFinanceSummaryAsync(DateTime? from, DateTime? to)
+    {
+        var periodFrom = EnsureUtc(from ?? new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1));
+        var periodTo = EnsureUtc(to ?? DateTime.UtcNow);
+
+        var transactions = _financeDb.FinancialTransactions.AsNoTracking()
+            .Where(f => f.OccurredAt >= periodFrom && f.OccurredAt <= periodTo);
+
+        var income = await transactions
+            .Where(f => f.Type == TransactionType.Income)
+            .SumAsync(f => (decimal?)f.AmountBase) ?? 0m;
+
+        var expenses = await transactions
+            .Where(f => f.Type == TransactionType.Expense)
+            .SumAsync(f => (decimal?)f.AmountBase) ?? 0m;
+
+        var invoices = _financeDb.Invoices.AsNoTracking()
+            .Where(i => i.IssuedAt >= periodFrom && i.IssuedAt <= periodTo);
+
+        var invoicesIssued = await invoices.CountAsync();
+        var invoicesPaid = await invoices.CountAsync(i => i.Status == InvoiceStatus.Paid);
+        var unpaidAmount = await invoices
+            .Where(i => i.Status == InvoiceStatus.Issued)
+            .SumAsync(i => (decimal?)i.TotalAmount) ?? 0m;
+
+        return new FinanceSummaryDto
+        {
+            Income = income,
+            Expenses = expenses,
+            NetProfit = income - expenses,
+            InvoicesIssued = invoicesIssued,
+            InvoicesPaid = invoicesPaid,
+            UnpaidAmount = unpaidAmount,
+            PeriodFrom = periodFrom,
+            PeriodTo = periodTo,
+        };
+    }
+
+    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+
     private static string ExtractCustomerName(string customerInfo)
     {
         try

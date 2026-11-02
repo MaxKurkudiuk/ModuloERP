@@ -14,5 +14,6 @@ public static class FinanceExtension
     {
         builder.Services.AddScoped<IInvoiceService, InvoiceService>();
         builder.Services.AddValidatorsFromAssemblyContaining<UpdateInvoiceStatusValidator>();
+        builder.Services.AddValidatorsFromAssemblyContaining<CreateFinancialTransactionValidator>();
     }
 }
