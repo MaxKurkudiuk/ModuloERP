@@ -43,6 +43,7 @@ export interface InvoiceDto {
   dueAt: string;
   paidAt?: string;
   createdAt: string;
+  items?: InvoiceItemDto[];
 }
 
 // Mirrors InvoiceItemDto (GET /api/finance/invoices/{id}/items).

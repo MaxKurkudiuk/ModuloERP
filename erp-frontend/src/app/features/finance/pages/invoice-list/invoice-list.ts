@@ -9,6 +9,9 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
+import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
+import { UiToasts } from '../../../../shared/components/ui-toasts/ui-toasts';
+import { ToastService } from '../../../../core/services/toast.service';
 import { formatMoney } from '../../../../shared/utils/format';
 import {
   InvoiceDto,
@@ -23,7 +26,13 @@ import { FinanceService } from '../../services/finance';
 // Mirrors GET /api/finance/invoices (PagedResult<InvoiceDto>).
 @Component({
   selector: 'app-invoice-list',
-  imports: [DatePipe, FormsModule, UiButton],
+  imports: [
+    DatePipe,
+    FormsModule,
+    UiButton,
+    UiModal,
+    UiToasts,
+  ],
   templateUrl: './invoice-list.html',
   styleUrl: './invoice-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,6 +40,7 @@ import { FinanceService } from '../../services/finance';
 export class FinanceList {
   private readonly finance = inject(FinanceService);
   private readonly router = inject(Router);
+  private readonly toasts = inject(ToastService);
 
   readonly invoices = signal<InvoiceDto[]>([]);
   readonly totalCount = signal(0);
@@ -48,6 +58,10 @@ export class FinanceList {
   readonly sortDir = signal<'asc' | 'desc'>('asc');
 
   readonly InvoiceStatus = InvoiceStatus;
+
+  readonly expandedId = signal<number | null>(null);
+  readonly confirmModal = signal<{ id: number; status: string } | null>(null);
+  readonly saving = signal<Set<number>>(new Set());
 
   readonly filteredInvoices = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -144,14 +158,53 @@ export class FinanceList {
     this.loadInvoices();
   }
 
-  updateStatus(invoice: InvoiceDto, newStatus: string): void {
-    this.finance.updateInvoiceStatus(invoice.id, newStatus).subscribe({
+  toggleExpansion(id: number): void {
+    this.expandedId.update((current) => (current === id ? null : id));
+  }
+
+  isExpanded(id: number): boolean {
+    return this.expandedId() === id;
+  }
+
+  toggleStatusModal(invoice: InvoiceDto, newStatus: string): void {
+    if (this.saving().has(invoice.id)) {
+      return;
+    }
+    this.confirmModal.set({ id: invoice.id, status: newStatus });
+  }
+
+  closeConfirmModal(): void {
+    this.confirmModal.set(null);
+  }
+
+  confirmStatusChange(): void {
+    const job = this.confirmModal();
+    if (!job) {
+      return;
+    }
+    const orderId = job.id;
+    const newStatus = job.status;
+    this.saving.update((set) => new Set([...set, orderId]));
+    this.closeConfirmModal();
+
+    this.finance.updateInvoiceStatus(orderId, newStatus).subscribe({
       next: (updated) => {
         this.invoices.update((items) =>
           items.map((i) => (i.id === updated.id ? updated : i)),
         );
+        this.saving.update((set) => {
+          const next = new Set(set);
+          next.delete(orderId);
+          return next;
+        });
+        this.toasts.show(`Статус рахунку оновлено на «${INVOICE_STATUS_LABELS[updated.status as InvoiceStatus]}»`);
       },
       error: () => {
+        this.saving.update((set) => {
+          const next = new Set(set);
+          next.delete(orderId);
+          return next;
+        });
         this.loadError.set('Не вдалося оновити статус рахунку');
       },
     });
@@ -177,6 +230,13 @@ export class FinanceList {
     return this.sortDir() === 'asc' ? '▲' : '▼';
   }
 
+  confirmModalStatusLabel(): string {
+    const job = this.confirmModal();
+    if (!job) return '';
+    const status = Number(job.status) as InvoiceStatus;
+    return this.statusLabel(status);
+  }
+
   money(value: number): string {
     return formatMoney(value);
   }
@@ -189,10 +249,15 @@ export class FinanceList {
     return status === InvoiceStatus.Void || status === InvoiceStatus.Refunded;
   }
 
+  isSaving(id: number): boolean {
+    return this.saving().has(id);
+  }
+
   syncInvoices(): void {
     this.finance.syncInvoices().subscribe({
-      next: () => {
+      next: (created) => {
         this.loadInvoices();
+        this.toasts.show(`Створено рахунків: ${created}`);
       },
       error: () => {
         this.loadError.set('Не вдалося синхронізувати рахунки');
