@@ -4,10 +4,12 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { UiToasts } from '../../../../shared/components/ui-toasts/ui-toasts';
 import { formatMoney } from '../../../../shared/utils/format';
+import { ToastService } from '../../../../core/services/toast.service';
 import {
   CreateFinancialTransactionDto,
   FinanceSummaryDto,
@@ -21,9 +23,16 @@ import {
 } from '../../models/finance.models';
 import { FinanceService } from '../../services/finance';
 
+const CURRENCY_LABELS: Record<string, string> = {
+  UAH: 'UAH',
+  USD: 'USD',
+  EUR: 'EUR',
+  PLN: 'PLN',
+};
+
 @Component({
   selector: 'app-transactions-list',
-  imports: [DatePipe, FormsModule, ReactiveFormsModule],
+  imports: [DatePipe, DecimalPipe, FormsModule, ReactiveFormsModule, UiToasts],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,6 +40,7 @@ import { FinanceService } from '../../services/finance';
 export class TransactionsList {
   private readonly finance = inject(FinanceService);
   private readonly router = inject(Router);
+  private readonly toasts = inject(ToastService);
 
   readonly transactions = signal<FinancialTransactionDto[]>([]);
   readonly totalCount = signal(0);
@@ -46,6 +56,7 @@ export class TransactionsList {
 
   readonly TransactionType = TransactionType;
   readonly TransactionCategory = TransactionCategory;
+  readonly CURRENCY_LABELS = CURRENCY_LABELS;
 
   readonly typeBadgeClass = (type: TransactionType) => TRANSACTION_TYPE_BADGE_CLASSES[type];
   readonly typeLabel = (type: TransactionType) => TRANSACTION_TYPE_LABELS[type];
@@ -54,7 +65,7 @@ export class TransactionsList {
     type: new FormControl<string>('', { nonNullable: true }),
     category: new FormControl<string>('', { nonNullable: true }),
     amount: new FormControl<number>(0, { nonNullable: true, validators: [Validators.required, Validators.min(0.01)] }),
-    currency: new FormControl('UAH', { nonNullable: true }),
+    currency: new FormControl<string>('UAH', { nonNullable: true }),
     exchangeRate: new FormControl<number>(1, { nonNullable: true }),
     occurredAt: new FormControl<string>('', { nonNullable: true }),
     description: new FormControl<string>('', { nonNullable: true }),
@@ -64,9 +75,21 @@ export class TransactionsList {
 
   readonly isSaving = signal(false);
   readonly saveError = signal<string | null>(null);
+  readonly showModal = signal(false);
 
   ngOnInit(): void {
     this.loadTransactions();
+
+    // Recalculate amountBase when currency or rate changes
+    this.form.controls.currency.valueChanges.subscribe(() => {
+      this.fetchRate();
+    });
+    this.form.controls.exchangeRate.valueChanges.subscribe(() => {
+      this.updateAmountBase();
+    });
+    this.form.controls.amount.valueChanges.subscribe(() => {
+      this.updateAmountBase();
+    });
   }
 
   loadTransactions(): void {
@@ -130,9 +153,11 @@ export class TransactionsList {
     this.finance.createTransaction(dto).subscribe({
       next: (created) => {
         this.isSaving.set(false);
+        this.showModal.set(false);
         this.transactions.update((items) => [created, ...items]);
         this.totalCount.update((c) => c + 1);
         this.form.reset({ type: '', category: '', amount: 0, currency: 'UAH', exchangeRate: 1, occurredAt: '', description: '', invoiceId: null, sourceKey: '' });
+        this.toasts.show(`Операцію створено: ${formatMoney(created.amount)} ${created.currency}`);
       },
       error: (err: unknown) => {
         this.isSaving.set(false);
@@ -157,6 +182,51 @@ export class TransactionsList {
       { value: TransactionCategory.Refund, label: 'Повернення' },
       { value: TransactionCategory.Other, label: 'Інше' },
     ];
+  }
+
+  openCreateModal(): void {
+    this.form.reset({ type: '', category: '', amount: 0, currency: 'UAH', exchangeRate: 1, occurredAt: '', description: '', invoiceId: null, sourceKey: '' });
+    this.saveError.set(null);
+    this.showModal.set(true);
+  }
+
+  closeModal(): void {
+    this.showModal.set(false);
+    this.saveError.set(null);
+    this.form.reset({ type: '', category: '', amount: 0, currency: 'UAH', exchangeRate: 1, occurredAt: '', description: '', invoiceId: null, sourceKey: '' });
+  }
+
+  fetchRate(): void {
+    const currency = this.form.controls.currency.value;
+    if (currency === 'UAH') {
+      this.form.controls.exchangeRate.setValue(1);
+      this.updateAmountBase();
+      return;
+    }
+    const occurredAt = this.form.controls.occurredAt.value || new Date().toISOString().split('T')[0];
+    this.finance.getRate(currency, occurredAt).subscribe({
+      next: (rate) => {
+        this.form.controls.exchangeRate.setValue(rate);
+        this.updateAmountBase();
+      },
+      error: () => {
+        this.saveError.set(`Не вдалося отримати курс для ${currency}`);
+      },
+    });
+  }
+
+  updateAmountBase(): void {
+    const amount = this.form.controls.amount.value;
+    const rate = this.form.controls.exchangeRate.value;
+    if (amount && rate) {
+      this.form.controls.amount.setValue(amount);
+    }
+  }
+
+  get amountBasePreview(): number {
+    const amount = this.form.controls.amount.value;
+    const rate = this.form.controls.exchangeRate.value;
+    return amount * rate;
   }
 }
 
