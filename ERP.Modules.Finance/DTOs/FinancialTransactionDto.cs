@@ -1,5 +1,6 @@
 using ERP.Modules.Finance.Entities;
 using ERP.Modules.Finance.Enums;
+using System.Text.Json.Serialization;
 
 namespace ERP.Modules.Finance.DTOs;
 
@@ -39,11 +40,11 @@ public class FinancialTransactionDto
 
 public class CreateFinancialTransactionDto
 {
-    public string Type { get; set; } = string.Empty; // Income | Expense
-    public string Category { get; set; } = string.Empty; // Sales | Rent | Salary | Purchase | Refund | Other
+    public string Type { get; set; } = string.Empty; // "Income" | "Expense"
+    public string Category { get; set; } = string.Empty; // "Sales" | "Rent" | "Salary" | "Purchase" | "Refund" | "Other"
     public decimal Amount { get; set; }
     public string Currency { get; set; } = "UAH";
-    public decimal ExchangeRate { get; set; } = 1m;
+    public decimal ExchangeRate { get; set; } = 0m;
     public DateTime? OccurredAt { get; set; }
     public string Description { get; set; } = string.Empty;
     public int? InvoiceId { get; set; }
@@ -53,8 +54,8 @@ public class CreateFinancialTransactionDto
 public class TransactionQuery
 {
     public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 20;
-    public string? Type { get; set; } // Income | Expense
+    public int PageSize { get; set; } = 100;
+    public string? Type { get; set; } // "Income" | "Expense"
     public string? Category { get; set; }
     public DateTime? FromDate { get; set; }
     public DateTime? ToDate { get; set; }

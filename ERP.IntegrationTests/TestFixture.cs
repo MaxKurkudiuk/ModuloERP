@@ -92,6 +92,30 @@ public class TestFixture : IAsyncLifetime
         return body.GetProperty("token").GetString()!;
     }
 
+    public async Task<string> LoginAsWarehouseWorkerAsync()
+    {
+        var email = $"worker-{Guid.NewGuid():N}@erp.local";
+        const string password = "Erp_Test123!";
+
+        var register = await Client.PostAsJsonAsync("/api/auth/register", new
+        {
+            firstName = "Тест",
+            lastName = "Складщик",
+            email,
+            password,
+            role = 2, // WarehouseWorker
+        });
+        register.EnsureSuccessStatusCode();
+
+        await ActivateUserAsync(email);
+
+        var login = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        login.EnsureSuccessStatusCode();
+
+        var body = await login.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("token").GetString()!;
+    }
+
     /// <summary>
     /// Marks a self-registered account as approved, replacing the not-yet-built
     /// administrator approval screen in integration tests.

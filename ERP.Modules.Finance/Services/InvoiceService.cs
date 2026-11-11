@@ -53,7 +53,7 @@ public class InvoiceService(
                 ExchangeRate = i.ExchangeRate,
                 Subtotal = i.Subtotal,
                 TotalAmount = i.TotalAmount,
-                Status = i.Status.ToString(),
+                Status = i.Status,
                 IssuedAt = i.IssuedAt,
                 DueAt = i.DueAt,
                 PaidAt = i.PaidAt,
@@ -86,7 +86,7 @@ public class InvoiceService(
                 ExchangeRate = i.ExchangeRate,
                 Subtotal = i.Subtotal,
                 TotalAmount = i.TotalAmount,
-                Status = i.Status.ToString(),
+                Status = i.Status,
                 IssuedAt = i.IssuedAt,
                 DueAt = i.DueAt,
                 PaidAt = i.PaidAt,
@@ -180,13 +180,22 @@ public class InvoiceService(
 
     public async Task<int> SyncInvoicesAsync()
     {
-        // Read-only scan of sales.Orders for orders without an invoice.
-        var ordersWithoutInvoice = await _salesDb.Orders
+        // Load orders from Sales context first, then filter out those
+        // that already have an invoice in Finance context. Cross-context
+        // LINQ queries are not supported by EF Core, so we load both sets
+        // into memory and filter.
+        var orders = await _salesDb.Orders
             .AsNoTracking()
             .Include(o => o.Items)
-            .Where(o => !_financeDb.Invoices.Any(iv => iv.OrderId == o.Id))
             .OrderBy(o => o.Id)
             .ToListAsync();
+
+        var invoiceOrderIds = await _financeDb.Invoices
+            .AsNoTracking()
+            .Select(i => i.OrderId)
+            .ToHashSetAsync();
+
+        var ordersWithoutInvoice = orders.Where(o => !invoiceOrderIds.Contains(o.Id)).ToList();
 
         var created = 0;
         foreach (var order in ordersWithoutInvoice)
@@ -235,25 +244,39 @@ public class InvoiceService(
         var page = query.Page < 1 ? 1 : query.Page;
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
-        var filtered = _financeDb.FinancialTransactions.AsNoTracking().AsQueryable();
+        // Load all data into memory first: enum-to-string columns don't translate
+        // to SQL reliably, so we apply all filters in memory.
+        var all = await _financeDb.FinancialTransactions.AsNoTracking().ToListAsync();
+
         if (!string.IsNullOrWhiteSpace(query.Type))
-            filtered = filtered.Where(f => f.Type.ToString() == query.Type);
+        {
+            var typeStr = query.Type.Trim().ToUpperInvariant();
+            all = all.Where(f => typeStr == "INCOME" ? f.Type == TransactionType.Income : f.Type == TransactionType.Expense).ToList();
+        }
         if (!string.IsNullOrWhiteSpace(query.Category))
-            filtered = filtered.Where(f => f.Category.ToString() == query.Category);
+        {
+            var catStr = query.Category.Trim().ToUpperInvariant();
+            all = all.Where(f =>
+                (catStr == "SALES" && f.Category == TransactionCategory.Sales) ||
+                (catStr == "RENT" && f.Category == TransactionCategory.Rent) ||
+                (catStr == "SALARY" && f.Category == TransactionCategory.Salary) ||
+                (catStr == "PURCHASE" && f.Category == TransactionCategory.Purchase) ||
+                (catStr == "REFUND" && f.Category == TransactionCategory.Refund) ||
+                (catStr == "OTHER" && f.Category == TransactionCategory.Other)).ToList();
+        }
         if (query.FromDate.HasValue)
-            filtered = filtered.Where(f => f.OccurredAt >= query.FromDate.Value);
+            all = all.Where(f => f.OccurredAt >= query.FromDate.Value).ToList();
         if (query.ToDate.HasValue)
-            filtered = filtered.Where(f => f.OccurredAt <= query.ToDate.Value);
+            all = all.Where(f => f.OccurredAt <= query.ToDate.Value).ToList();
 
-        var total = await filtered.CountAsync();
-
-        var items = await filtered
+        var total = all.Count();
+        var items = all
             .OrderByDescending(f => f.OccurredAt)
             .ThenByDescending(f => f.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(e => FinancialTransactionDto.FromEntity(e))
-            .ToListAsync();
+            .ToList();
 
         return new PagedResult<FinancialTransactionDto>
         {
@@ -287,10 +310,10 @@ public class InvoiceService(
         };
 
         // Validate category matches type.
-        var incomeCategories = new[] { "Sales", "Other" };
-        var expenseCategories = new[] { "Rent", "Salary", "Purchase", "Refund", "Other" };
+        var incomeCategories = new[] { TransactionCategory.Sales, TransactionCategory.Other };
+        var expenseCategories = new[] { TransactionCategory.Rent, TransactionCategory.Salary, TransactionCategory.Purchase, TransactionCategory.Refund, TransactionCategory.Other };
         var validCategories = type == TransactionType.Income ? incomeCategories : expenseCategories;
-        if (!validCategories.Contains(dto.Category))
+        if (!validCategories.Contains(category))
         {
             throw new InvalidOperationException(
                 $"Категорія '{dto.Category}' не відповідає типу '{dto.Type}'.");

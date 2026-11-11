@@ -1,3 +1,6 @@
+using ERP.Modules.Finance.Enums;
+using System.Text.Json.Serialization;
+
 namespace ERP.Modules.Finance.DTOs;
 
 public class InvoiceDto
@@ -11,7 +14,8 @@ public class InvoiceDto
     public decimal ExchangeRate { get; set; }
     public decimal Subtotal { get; set; }
     public decimal TotalAmount { get; set; }
-    public string Status { get; set; } = string.Empty;
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public InvoiceStatus Status { get; set; }
     public DateTime IssuedAt { get; set; }
     public DateTime DueAt { get; set; }
     public DateTime? PaidAt { get; set; }
