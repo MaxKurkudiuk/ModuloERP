@@ -81,7 +81,7 @@
 * [x] `features/finance/services/finance.ts` через `inject(ApiService)`: `getInvoices`, `getInvoice`, `updateInvoiceStatus`, `syncInvoices`, `getTransactions`, `createTransaction`, `getSummary`, `getRates`, `refreshRates`.
 * [x] `features/finance/finance.routes.ts`: `/finance` → `FinanceOverview`, `/finance/invoices` → `InvoiceList`, `/finance/transactions` → `TransactionList`; українські `title`, lazy `loadChildren` у `app.routes.ts`.
 * [x] Sidebar: пункт `💵 Фінанси` між «Продажі» та «Товари», `routerLinkActive` як в інших пунктах.
-* [ ] Розширити shared `format.ts`: `formatCurrency(value, currency)` (UAH/USD/EUR/PLN) з `Intl.NumberFormat('uk-UA')`; `formatMoney` лишити UAH-сумісним, щоб не ламати наявні сторінки; spec на новий формат.
+* [x] Розширити shared `format.ts`: `formatCurrency(value, currency)` (UAH/USD/EUR/PLN) з `Intl.NumberFormat('uk-UA')`; `formatMoney` лишити UAH-сумісним, щоб не ламати наявні сторінки; spec на новий формат.
 
 ---
 
@@ -90,7 +90,7 @@
 * [x] `FinanceOverview` (OnPush + signals + `inject()`): KPI-картки «Доходи», «Витрати», «Чистий прибуток» (зелений/червоний), «Неоплачені рахунки»; скелетони під час завантаження, інлайн-помилка замість цифр.
 * [x] Перемикач періоду: поточний місяць / квартал / рік (або `from`/`to`), запит до `/api/finance/summary`.
 * [x] Блок «Останні рахунки» (5 рядків: номер, клієнт, сума, статус) з переходом на `/finance/invoices`; блок «Останні операції» з `/finance/transactions`.
-* [ ] Спеки: мапінг summary, періоди, скелетон/помилка, порожній стан, перехід по посиланнях.
+* [x] Спеки: мапінг summary, періоди, скелетон/помилка, порожній стан, перехід по посиланнях.
 
 ---
 

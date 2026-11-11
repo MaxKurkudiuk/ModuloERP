@@ -1,5 +1,6 @@
 import { FormControl } from '@angular/forms';
 import {
+  formatCurrency,
   formatMoney,
   formatPhone,
   maskPhoneInput,
@@ -21,6 +22,17 @@ describe('format utils', () => {
 
   it('passes non-numeric money through', () => {
     expect(formatMoney('—')).toBe('—');
+  });
+
+  it('formats currency with thousand separators and currency code', () => {
+    expect(normalizeSpaces(formatCurrency(12999.5, 'USD'))).toBe('12 999,50 USD');
+    expect(normalizeSpaces(formatCurrency(25999, 'UAH'))).toBe('25 999,00 ₴');
+    expect(normalizeSpaces(formatCurrency(100, 'EUR'))).toBe('100,00 EUR');
+    expect(normalizeSpaces(formatCurrency(50, 'PLN'))).toBe('50,00 PLN');
+  });
+
+  it('passes non-numeric currency through', () => {
+    expect(formatCurrency('—', 'USD')).toBe('—');
   });
 
   it('normalizes every Ukrainian mobile notation to one mask', () => {
