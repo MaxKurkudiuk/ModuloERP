@@ -78,7 +78,7 @@
 ## 🎨 Крок 5. Фронтенд: моделі, сервіс, роутинг і навігація
 
 * [x] `features/finance/models/finance.models.ts`: `Invoice`, `InvoiceItem`, `InvoiceStatus`, `FinanceTransaction`, `TransactionType`, `FinanceCategory`, `FinanceSummary`, `CurrencyRate` — camelCase, числові enum (бекенд не має `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
-* [ ] `features/finance/services/finance.ts` через `inject(ApiService)`: `getInvoices`, `getInvoice`, `updateInvoiceStatus`, `syncInvoices`, `getTransactions`, `createTransaction`, `getSummary`, `getRates`, `refreshRates`.
+* [x] `features/finance/services/finance.ts` через `inject(ApiService)`: `getInvoices`, `getInvoice`, `updateInvoiceStatus`, `syncInvoices`, `getTransactions`, `createTransaction`, `getSummary`, `getRates`, `refreshRates`.
 * [ ] `features/finance/finance.routes.ts`: `/finance` → `FinanceOverview`, `/finance/invoices` → `InvoiceList`, `/finance/transactions` → `TransactionList`; українські `title`, lazy `loadChildren` у `app.routes.ts`.
 * [ ] Sidebar: пункт `💵 Фінанси` між «Продажі» та «Товари», `routerLinkActive` як в інших пунктах.
 * [ ] Розширити shared `format.ts`: `formatCurrency(value, currency)` (UAH/USD/EUR/PLN) з `Intl.NumberFormat('uk-UA')`; `formatMoney` лишити UAH-сумісним, щоб не ламати наявні сторінки; spec на новий формат.
