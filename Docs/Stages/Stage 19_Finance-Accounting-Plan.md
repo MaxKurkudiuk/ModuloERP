@@ -66,18 +66,18 @@
 
 ## 💱 Крок 4. Бекенд: мультивалютність та інтеграція з API НБУ
 
-* [ ] Сутність `CurrencyRate`: `Id`, `CurrencyCode` (`USD`, `EUR`, `PLN`, …), `Rate` (UAH за 1 одиницю), `EffectiveDate` (`date`), `Source` (`NBU`), `FetchedAt`; унікальність `(CurrencyCode, EffectiveDate)`.
-* [ ] `INbuRateService`/`NbuRateService` на typed `HttpClient`: `GET https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json`, парсинг `{ r030, txt, rate, cc, exchangedate }`, таймаут 10 с, логування помилок. Базову адресу винести в `appsettings.json` (`Nbu:BaseUrl`), щоб тести могли підмінити.
-* [ ] `ICurrencyRateService`: `GetRateAsync(currency, date)` — UAH = 1; точний курс на дату → останній відомий курс ≤ дати → автоматичне завантаження з НБУ й кешування в БД; якщо курсу немає — доменна помилка з українським повідомленням (400), без «тихого» перерахунку за 1.
-* [ ] `GET /api/finance/rates?date=` — курси на дату (або останні відомі) для фронтенду; `POST /api/finance/rates/refresh` (Admin) — ручне оновлення. Автоматичне оновлення відбувається ліниво під час першої операції за нову дату та через refresh-ендпоінт — без фонового сервісу, щоб тести лишалися герметичними.
-* [ ] `POST /api/finance/transactions` і оплата інвойсу фіксують `ExchangeRate` та `AmountBase` на дату операції; зміна курсу заднім числом не переписує історію.
-* [ ] Тести: сід `CurrencyRate` → USD-витрата конвертується у `AmountBase`; відсутній курс → 400; refresh-ендпоінт перевіряється зі стабом HTTP-обробника, без реального НБУ.
+* [x] Сутність `CurrencyRate`: `Id`, `CurrencyCode` (`USD`, `EUR`, `PLN`, …), `Rate` (UAH за 1 одиницю), `EffectiveDate` (`date`), `Source` (`NBU`), `FetchedAt`; унікальність `(CurrencyCode, EffectiveDate)`.
+* [x] `INbuRateService`/`NbuRateService` на typed `HttpClient`: `GET https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json`, парсинг `{ r030, txt, rate, cc, exchangedate }`, таймаут 10 с, логування помилок. Базову адресу винести в `appsettings.json` (`Nbu:BaseUrl`), щоб тести могли підмінити.
+* [x] `ICurrencyRateService`: `GetRateAsync(currency, date)` — UAH = 1; точний курс на дату → останній відомий курс ≤ дати → автоматичне завантаження з НБУ й кешування в БД; якщо курсу немає — доменна помилка з українським повідомленням (400), без «тихого» перерахунку за 1.
+* [x] `GET /api/finance/rates?date=` — курси на дату (або останні відомі) для фронтенду; `POST /api/finance/rates/refresh` (Admin) — ручне оновлення. Автоматичне оновлення відбувається ліниво під час першої операції за нову дату та через refresh-ендпоінт — без фонового сервісу, щоб тести лишалися герметичними.
+* [x] `POST /api/finance/transactions` і оплата інвойсу фіксують `ExchangeRate` та `AmountBase` на дату операції; зміна курсу заднім числом не переписує історію.
+* [x] Тести: сід `CurrencyRate` → USD-витрата конвертується у `AmountBase`; відсутній курс → 400; refresh-ендпоінт перевіряється зі стабом HTTP-обробника, без реального НБУ.
 
 ---
 
 ## 🎨 Крок 5. Фронтенд: моделі, сервіс, роутинг і навігація
 
-* [ ] `features/finance/models/finance.models.ts`: `Invoice`, `InvoiceItem`, `InvoiceStatus`, `FinanceTransaction`, `TransactionType`, `FinanceCategory`, `FinanceSummary`, `CurrencyRate` — camelCase, числові enum (бекенд не має `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
+* [x] `features/finance/models/finance.models.ts`: `Invoice`, `InvoiceItem`, `InvoiceStatus`, `FinanceTransaction`, `TransactionType`, `FinanceCategory`, `FinanceSummary`, `CurrencyRate` — camelCase, числові enum (бекенд не має `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
 * [ ] `features/finance/services/finance.ts` через `inject(ApiService)`: `getInvoices`, `getInvoice`, `updateInvoiceStatus`, `syncInvoices`, `getTransactions`, `createTransaction`, `getSummary`, `getRates`, `refreshRates`.
 * [ ] `features/finance/finance.routes.ts`: `/finance` → `FinanceOverview`, `/finance/invoices` → `InvoiceList`, `/finance/transactions` → `TransactionList`; українські `title`, lazy `loadChildren` у `app.routes.ts`.
 * [ ] Sidebar: пункт `💵 Фінанси` між «Продажі» та «Товари», `routerLinkActive` як в інших пунктах.
