@@ -1,0 +1,145 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100">Рахунки</h2>
+    <div class="flex gap-2">
+      <app-ui-button variant="secondary" (click)="syncInvoices()">
+        Синхронізувати з продажами
+      </app-ui-button>
+    </div>
+  </div>
+
+  @if (loadError()) {
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500 dark:bg-red-900/20 dark:text-red-300">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p class="text-sm text-slate-500 dark:text-slate-400">Завантаження…</p>
+  } @else {
+    <form (ngSubmit)="onFilterChange()" class="grid gap-4 md:grid-cols-4 items-end">
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Статус</label>
+      <input
+        type="text"
+        [(ngModel)]="statusFilter"
+        placeholder="Виставлено / Оплачено / Скасовано / Повернено"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400"
+      />
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">З дати</label>
+      <input
+        type="date"
+        [(ngModel)]="fromDate"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400"
+      />
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">По дату</label>
+      <input
+        type="date"
+        [(ngModel)]="toDate"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400"
+      />
+      <div class="flex items-end">
+        <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700">
+          Знайти
+        </button>
+      </div>
+    </form>
+
+    <div class="overflow-x-auto">
+      <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        <thead class="bg-slate-50 dark:bg-slate-800/50">
+          <tr>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Номер</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Замовлення</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Клієнт</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Сума</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Статус</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Виставлено</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">До сплати</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Оплачено</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-700">
+          @for (invoice of invoices(); track invoice.id) {
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" (click)="goToDetail(invoice.id)">
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900 dark:text-slate-100">
+                {{ invoice.number }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
+                #{{ invoice.orderId }}
+              </td>
+              <td class="px-6 py-4 text-sm text-slate-500 dark:text-slate-400">
+                {{ invoice.customerName || '—' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
+                {{ money(invoice.totalAmount) }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium"
+                  [class]="statusBadgeClass(invoice.status)"
+                >
+                  {{ statusLabel(invoice.status) }}
+                </span>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
+                {{ invoice.issuedAt | date:'shortDate' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
+                {{ invoice.dueAt | date:'shortDate' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
+                {{ invoice.paidAt ? (invoice.paidAt | date:'shortDate') : '—' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                @if (!isPaid(invoice.status) && !isVoidOrRefunded(invoice.status)) {
+                  <app-ui-button
+                    variant="success"
+                    size="sm"
+                    (click)="$event.stopPropagation(); updateStatus(invoice, 'Paid')"
+                  >
+                    Оплачено
+                  </app-ui-button>
+                  <app-ui-button
+                    variant="danger"
+                    size="sm"
+                    (click)="$event.stopPropagation(); updateStatus(invoice, 'Void')"
+                  >
+                    Скасувати
+                  </app-ui-button>
+                } @else {
+                  <span class="text-xs text-slate-400 dark:text-slate-500">—</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="9" class="px-6 py-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                Рахунків не знайдено.
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="flex items-center justify-between text-sm text-slate-500 dark:text-slate-400">
+      <span>Знайдено {{ totalCount() }} рахунків</span>
+      <div class="flex gap-1">
+        @for (p of [1, 2, 3, 4, 5]; track p) {
+          <button
+            type="button"
+            (click)="onPage(p)"
+            [class]="
+              p === page()
+                ? 'bg-blue-600 text-white px-2 py-1 rounded-md text-xs font-medium'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-600 px-2 py-1 rounded-md text-xs font-medium dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300'
+            "
+          >
+            {{ p }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+</div>

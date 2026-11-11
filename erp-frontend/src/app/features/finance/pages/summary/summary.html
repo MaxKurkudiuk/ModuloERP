@@ -1,0 +1,61 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100">Звіт про чистий прибуток</h2>
+  </div>
+
+  @if (loadError()) {
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500 dark:bg-red-900/20 dark:text-red-300">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p class="text-sm text-slate-500 dark:text-slate-400">Завантаження…</p>
+  } @else if (summary()) {
+    <form (ngSubmit)="onFilterChange()" class="grid gap-4 md:grid-cols-3 items-end">
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">З дати</label>
+      <input type="date" [(ngModel)]="fromDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">По дату</label>
+      <input type="date" [(ngModel)]="toDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      <div class="flex items-end">
+        <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700">Показати</button>
+      </div>
+    </form>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Дохід</p>
+        <p class="text-2xl font-bold text-green-600 dark:text-green-400 mt-1">{{ money(summary()!.income) }}</p>
+      </div>
+      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Витрати</p>
+        <p class="text-2xl font-bold text-red-600 dark:text-red-400 mt-1">{{ money(summary()!.expenses) }}</p>
+      </div>
+      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Чистий прибуток</p>
+        <p class="text-2xl font-bold mt-1" [class]="netProfitClass()">{{ money(summary()!.netProfit) }}</p>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+      <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100 mb-4">Показники рахунків</h3>
+      <dl class="divide-y divide-slate-200 dark:divide-slate-700">
+        <div class="py-4 flex justify-between">
+          <dt class="text-sm text-slate-500 dark:text-slate-400">Виставлено рахунків</dt>
+          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100">{{ summary()!.invoicesIssued }}</dd>
+        </div>
+        <div class="py-4 flex justify-between">
+          <dt class="text-sm text-slate-500 dark:text-slate-400">Оплачено рахунків</dt>
+          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100">{{ summary()!.invoicesPaid }}</dd>
+        </div>
+        <div class="py-4 flex justify-between">
+          <dt class="text-sm text-slate-500 dark:text-slate-400">Неоплачена сума</dt>
+          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100">{{ money(summary()!.unpaidAmount) }}</dd>
+        </div>
+      </dl>
+      <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
+        Період: {{ summary()!.periodFrom | date:'shortDate' }} — {{ summary()!.periodTo | date:'shortDate' }}
+      </p>
+    </div>
+  }
+</div>

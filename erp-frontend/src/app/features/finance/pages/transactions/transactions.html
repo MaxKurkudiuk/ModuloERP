@@ -1,0 +1,148 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100">Фінансові операції</h2>
+  </div>
+
+  @if (loadError()) {
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500 dark:bg-red-900/20 dark:text-red-300">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p class="text-sm text-slate-500 dark:text-slate-400">Завантаження…</p>
+  } @else {
+    <form (ngSubmit)="loadTransactions()" class="grid gap-4 md:grid-cols-4 items-end">
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Тип</label>
+      <select [(ngModel)]="typeFilter" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
+        <option value="">Усі</option>
+        <option value="0">Дохід</option>
+        <option value="1">Витрата</option>
+      </select>
+
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Категорія</label>
+      <select [(ngModel)]="categoryFilter" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
+        <option value="">Усі</option>
+        <option value="0">Продажі</option>
+        <option value="1">Оренда</option>
+        <option value="2">Зарплата</option>
+        <option value="3">Закупівля</option>
+        <option value="4">Повернення</option>
+        <option value="5">Інше</option>
+      </select>
+
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">З дати</label>
+      <input type="date" [(ngModel)]="fromDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+
+      <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">По дату</label>
+      <input type="date" [(ngModel)]="toDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      <div class="flex items-end">
+        <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700">Знайти</button>
+      </div>
+    </form>
+
+    <div class="overflow-x-auto">
+      <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        <thead class="bg-slate-50 dark:bg-slate-800/50">
+          <tr>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Тип</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Категорія</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Сума</th>
+            <th class="px-6 py-3 text-center text-xs font-medium text-slate-500 dark:text-slate-300">Валюта</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Сума (UAH)</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Опис</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Дата</th>
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Хто</th>
+          </tr>
+        </thead>
+        <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-700">
+          @for (t of transactions(); track t.id) {
+            <tr>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <span
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium"
+                  [class]="typeBadgeClass(t.type)"
+                >
+                  {{ typeLabel(t.type) }}
+                </span>
+              </td>
+              <td class="px-6 py-4 text-sm text-slate-700 dark:text-slate-300">
+                {{ t.category }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900 dark:text-slate-100">
+                {{ money(t.amount) }} {{ t.currency }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-center text-sm text-slate-500 dark:text-slate-400">
+                {{ t.exchangeRate }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-900 dark:text-slate-100">
+                {{ money(t.amountBase) }}
+              </td>
+              <td class="px-6 py-4 text-sm text-slate-700 dark:text-slate-300">{{ t.description }}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">{{ t.occurredAt | date:'short' }}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">{{ t.createdBy }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="8" class="px-6 py-4 text-center text-sm text-slate-500 dark:text-slate-400">Операцій не знайдено.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <div class="mt-8 bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+    <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100 mb-6">Створити операцію</h3>
+    <form [formGroup]="form" (ngSubmit)="createTransaction()" class="grid gap-4 md:grid-cols-4 items-end">
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Тип</label>
+        <select formControlName="type" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
+          @for (opt of typeOptions(); track opt.value) {
+            <option [value]="opt.value">{{ opt.label }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Категорія</label>
+        <select formControlName="category" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
+          @for (opt of categoryOptions(); track opt.value) {
+            <option [value]="opt.value">{{ opt.label }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Сума</label>
+        <input type="number" step="0.01" min="0" formControlName="amount" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Валюта</label>
+        <input formControlName="currency" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Курс</label>
+        <input type="number" step="0.000001" formControlName="exchangeRate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Дата</label>
+        <input type="datetime-local" formControlName="occurredAt" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Опис</label>
+        <input formControlName="description" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+      </div>
+      <div class="flex items-end">
+        <button
+          type="submit"
+          [disabled]="isSaving() || form.invalid"
+          class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-700"
+        >
+          Створити
+        </button>
+      </div>
+    </form>
+    @if (saveError()) {
+      <p class="mt-3 text-sm text-red-600 dark:text-red-400">{{ saveError() }}</p>
+    }
+  </div>
+</div>
