@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -10,18 +11,12 @@ import { Router } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { formatMoney } from '../../../../shared/utils/format';
 import {
-  CurrencyRateDto,
-  FinanceSummaryDto,
-  FinancialTransactionDto,
   InvoiceDto,
   INVOICE_STATUS_BADGE_CLASSES,
   INVOICE_STATUS_LABELS,
   InvoiceStatus,
   InvoiceQuery,
   PagedResult,
-  TransactionType,
-  TRANSACTION_TYPE_BADGE_CLASSES,
-  TRANSACTION_TYPE_LABELS,
 } from '../../models/finance.models';
 import { FinanceService } from '../../services/finance';
 
@@ -47,8 +42,60 @@ export class FinanceList {
   readonly statusFilter = signal('');
   readonly fromDate = signal('');
   readonly toDate = signal('');
+  readonly search = signal('');
+
+  readonly sortBy = signal<'number' | 'issuedAt' | 'totalAmount' | 'status' | null>(null);
+  readonly sortDir = signal<'asc' | 'desc'>('asc');
 
   readonly InvoiceStatus = InvoiceStatus;
+
+  readonly filteredInvoices = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const status = this.statusFilter();
+    const from = this.fromDate();
+    const to = this.toDate();
+
+    let list = this.invoices();
+
+    if (q) {
+      list = list.filter(
+        (i) =>
+          i.number.toLowerCase().includes(q) ||
+          i.customerName.toLowerCase().includes(q) ||
+          String(i.orderId).includes(q),
+      );
+    }
+    if (status) {
+      list = list.filter((i) => String(i.status) === status);
+    }
+    if (from) {
+      list = list.filter((i) => i.issuedAt >= from);
+    }
+    if (to) {
+      list = list.filter((i) => i.issuedAt <= to);
+    }
+
+    const key = this.sortBy();
+    if (key === null) {
+      return list;
+    }
+    const dir = this.sortDir();
+    return [...list].sort((a, b) => {
+      const av = a[key as keyof InvoiceDto];
+      const bv = b[key as keyof InvoiceDto];
+      let cmp: number;
+      if (typeof av === 'string' && typeof bv === 'string') {
+        cmp = av.localeCompare(bv, 'uk', { numeric: true });
+      } else {
+        cmp = Number(av) < Number(bv) ? -1 : Number(av) > Number(bv) ? 1 : 0;
+      }
+      return dir === 'asc' ? cmp : -cmp;
+    });
+  });
+
+  readonly totalPages = computed(() =>
+    Math.ceil(this.totalCount() / this.pageSize()),
+  );
 
   statusBadgeClass(status: InvoiceStatus): string {
     return INVOICE_STATUS_BADGE_CLASSES[status];
@@ -114,6 +161,22 @@ export class FinanceList {
     this.router.navigate(['/finance', 'invoices', id]);
   }
 
+  toggleSort(key: 'number' | 'issuedAt' | 'totalAmount' | 'status'): void {
+    if (this.sortBy() === key) {
+      this.sortDir.update((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      this.sortBy.set(key);
+      this.sortDir.set('asc');
+    }
+  }
+
+  sortArrow(key: 'number' | 'issuedAt' | 'totalAmount' | 'status'): string {
+    if (this.sortBy() !== key) {
+      return '';
+    }
+    return this.sortDir() === 'asc' ? '▲' : '▼';
+  }
+
   money(value: number): string {
     return formatMoney(value);
   }
@@ -128,12 +191,24 @@ export class FinanceList {
 
   syncInvoices(): void {
     this.finance.syncInvoices().subscribe({
-      next: (created) => {
+      next: () => {
         this.loadInvoices();
       },
       error: () => {
         this.loadError.set('Не вдалося синхронізувати рахунки');
       },
     });
+  }
+
+  prevPage(): void {
+    if (this.page() > 1) {
+      this.onPage(this.page() - 1);
+    }
+  }
+
+  nextPage(): void {
+    if (this.page() < this.totalPages()) {
+      this.onPage(this.page() + 1);
+    }
   }
 }
