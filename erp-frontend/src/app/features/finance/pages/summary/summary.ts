@@ -6,14 +6,21 @@ import {
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { UiButton } from '../../../../shared/components/ui-button/ui-button';
+import { RouterLink } from '@angular/router';
 import { formatMoney } from '../../../../shared/utils/format';
-import { FinanceSummaryDto } from '../../models/finance.models';
+import {
+  FinanceSummaryDto,
+  FinancialTransactionDto,
+  PagedResult,
+  TRANSACTION_TYPE_BADGE_CLASSES,
+  TRANSACTION_TYPE_LABELS,
+  TransactionType,
+} from '../../models/finance.models';
 import { FinanceService } from '../../services/finance';
 
 @Component({
   selector: 'app-finance-summary',
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, RouterLink],
   templateUrl: './summary.html',
   styleUrl: './summary.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,11 +29,16 @@ export class FinanceSummary {
   private readonly finance = inject(FinanceService);
 
   readonly summary = signal<FinanceSummaryDto | null>(null);
+  readonly recentOperations = signal<FinancialTransactionDto[]>([]);
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
 
   readonly fromDate = signal('');
   readonly toDate = signal('');
+
+  readonly TransactionType = TransactionType;
+  readonly typeBadgeClass = (type: TransactionType) => TRANSACTION_TYPE_BADGE_CLASSES[type];
+  readonly typeLabel = (type: TransactionType) => TRANSACTION_TYPE_LABELS[type];
 
   ngOnInit(): void {
     this.loadSummary();
@@ -43,6 +55,16 @@ export class FinanceSummary {
       error: () => {
         this.loadError.set('Не вдалося завантажити звіт');
         this.isLoading.set(false);
+      },
+    });
+
+    this.finance.getTransactions({ page: 1, pageSize: 10 }).subscribe({
+      next: (result: PagedResult<FinancialTransactionDto>) => {
+        this.recentOperations.set(result.items);
+      },
+      error: () => {
+        // Останні операції — допоміжний блок, не блокуємо головний звіт через помилку.
+        this.recentOperations.set([]);
       },
     });
   }
