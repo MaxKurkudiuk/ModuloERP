@@ -25,13 +25,14 @@
         <input
           type="text"
           [(ngModel)]="search"
+          [ngModelOptions]="{standalone: true}"
           placeholder="Номер, клієнт, замовлення"
           class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400"
         />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Статус</label>
-        <select [(ngModel)]="statusFilter" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
+        <select [(ngModel)]="statusFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400">
           <option value="">Усі</option>
           @for (s of [InvoiceStatus.Issued, InvoiceStatus.Paid, InvoiceStatus.Void, InvoiceStatus.Refunded]; track s) {
             <option [value]="s">{{ statusLabel(s) }}</option>
@@ -40,11 +41,11 @@
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">З дати</label>
-        <input type="date" [(ngModel)]="fromDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+        <input type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">По дату</label>
-        <input type="date" [(ngModel)]="toDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
+        <input type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100 dark:focus:border-blue-400" />
       </div>
     </form>
 

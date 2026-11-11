@@ -12,7 +12,7 @@ export class Sidebar {
   private readonly auth = inject(AuthService);
 
   readonly isAdminOrManager = computed(() => {
-    const role = Number(this.auth.currentUser()?.role);
-    return role === 0 || role === 1; // 0 = Admin, 1 = Manager
+    const role = this.auth.currentUser()?.role;
+    return role === 'Admin' || role === 'Manager';
   });
 }
