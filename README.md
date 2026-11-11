@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–18 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration).
+> **Status:** Stages 1–19 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates).
 
 ## Tech Stack
 
@@ -52,6 +52,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 | `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
 | `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
 | `sales` | `"Orders"` (string `Status`: New/Paid/Shipped/Cancelled, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
+| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
 
 Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`), not FK constraints — modules stay loosely coupled.
 
@@ -168,6 +169,18 @@ Base URL: `http://localhost:5001`
 | POST | `/api/items` | any authenticated | Create catalog item (quick-create from the stock modal) |
 | GET | `/api/analytics/summary` | any authenticated | Dashboard KPIs: items count, warehouses count, active orders this month |
 | GET | `/api/analytics/low-stock?threshold=5` | any authenticated | Positions with `quantity <= threshold` (default 5), thinnest-first, with item/warehouse names |
+| GET | `/api/finance/invoices` | Admin,Manager | List invoices (filters: status, from, to, page, pageSize) |
+| GET | `/api/finance/invoices/{id}` | Admin,Manager | Invoice details |
+| GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Invoice line items |
+| PATCH | `/api/finance/invoices/{id}/status` | Admin,Manager | Change status (Issued → Paid | Void) |
+| POST | `/api/finance/invoices/sync` | Admin,Manager | Generate missing invoices from `sales.Orders` |
+| GET | `/api/finance/transactions` | Admin,Manager | List financial transactions (filters: type, category, from, to, page, pageSize) |
+| POST | `/api/finance/transactions` | Admin,Manager | Manual income/expense transaction |
+| GET | `/api/finance/transactions/{id}` | Admin,Manager | Transaction details |
+| GET | `/api/finance/summary` | Admin,Manager | Period summary: income, expenses, net profit, invoices issued/paid/unpaid |
+| GET | `/api/finance/rates` | Admin,Manager | Currency rates list (currency, rate, effective date) |
+| GET | `/api/finance/rates/{currencyCode}` | Admin,Manager | Rate for currency on date |
+| POST | `/api/finance/rates/refresh` | Admin,Manager | Refresh rates from NBU |
 | GET | `/api/profile/me` | any authenticated | Current user profile (`email`, `firstName`, `lastName`, numeric `role`, `createdAt`) |
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
