@@ -39,11 +39,29 @@ export class InvoiceDetail {
 
   readonly InvoiceStatus = InvoiceStatus;
 
-  statusBadgeClass(status: InvoiceStatus): string {
+  statusBadgeClass(status: InvoiceStatus | string): string {
+    if (typeof status === 'string') {
+      const map: Record<string, string> = {
+        Issued: 'bg-amber-100 text-amber-800',
+        Paid: 'bg-green-100 text-green-800',
+        Void: 'bg-red-100 text-red-800',
+        Refunded: 'bg-purple-100 text-purple-800',
+      };
+      return map[status] ?? 'bg-slate-100 text-slate-800';
+    }
     return INVOICE_STATUS_BADGE_CLASSES[status];
   }
 
-  statusLabel(status: InvoiceStatus): string {
+  statusLabel(status: InvoiceStatus | string): string {
+    if (typeof status === 'string') {
+      const map: Record<string, string> = {
+        Issued: 'Виставлено',
+        Paid: 'Оплачено',
+        Void: 'Скасовано',
+        Refunded: 'Повернено',
+      };
+      return map[status] ?? status;
+    }
     return INVOICE_STATUS_LABELS[status] ?? String(status);
   }
 
@@ -110,12 +128,17 @@ export class InvoiceDetail {
     return formatMoney(value);
   }
 
-  isPaid(status: InvoiceStatus): boolean {
-    return status === InvoiceStatus.Paid;
+  isPaid(status: InvoiceStatus | string): boolean {
+    return status === InvoiceStatus.Paid || status === 'Paid';
   }
 
-  isVoidOrRefunded(status: InvoiceStatus): boolean {
-    return status === InvoiceStatus.Void || status === InvoiceStatus.Refunded;
+  isVoidOrRefunded(status: InvoiceStatus | string): boolean {
+    return (
+      status === InvoiceStatus.Void ||
+      status === InvoiceStatus.Refunded ||
+      status === 'Void' ||
+      status === 'Refunded'
+    );
   }
 
   lineTotal(quantity: number, unitPrice: number): number {
