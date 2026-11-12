@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import {
   CurrencyRateDto,
@@ -13,7 +13,17 @@ import {
   PagedResult,
   RefreshRatesDto,
   TransactionQuery,
+  TransactionType,
 } from '../models/finance.models';
+
+/// Normalizes the API transaction type to the frontend enum.
+/// Backend may return strings ("Income"/"Expense") instead of numeric enum values.
+function normalizeTransactionType(type: unknown): TransactionType {
+  if (typeof type === 'string') {
+    return type === 'Income' ? TransactionType.Income : TransactionType.Expense;
+  }
+  return type as TransactionType;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -42,7 +52,20 @@ export class FinanceService {
   }
 
   getTransactions(query?: TransactionQuery): Observable<PagedResult<FinancialTransactionDto>> {
-    return this.api.get<PagedResult<FinancialTransactionDto>>('finance/transactions', query as Record<string, string | number | boolean | null | undefined>);
+    return this.api
+      .get<PagedResult<FinancialTransactionDto>>(
+        'finance/transactions',
+        query as Record<string, string | number | boolean | null | undefined>,
+      )
+      .pipe(
+        map((result) => ({
+          ...result,
+          items: result.items.map((item) => ({
+            ...item,
+            type: normalizeTransactionType(item.type),
+          })),
+        })),
+      );
   }
 
   createTransaction(dto: CreateFinancialTransactionDto): Observable<FinancialTransactionDto> {
@@ -50,7 +73,14 @@ export class FinanceService {
   }
 
   getTransaction(id: number): Observable<FinancialTransactionDto> {
-    return this.api.get<FinancialTransactionDto>(`finance/transactions/${id}`);
+    return this.api
+      .get<FinancialTransactionDto>(`finance/transactions/${id}`)
+      .pipe(
+        map((item) => ({
+          ...item,
+          type: normalizeTransactionType(item.type),
+        })),
+      );
   }
 
   getSummary(from?: string, to?: string): Observable<FinanceSummaryDto> {
