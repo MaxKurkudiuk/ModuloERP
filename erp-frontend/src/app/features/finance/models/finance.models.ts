@@ -158,12 +158,12 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   [InvoiceStatus.Refunded]: 'Повернено',
 };
 
-// Ukrainian badge classes for invoice status (dark-mode safe).
+// Ukrainian badge classes for invoice status.
 export const INVOICE_STATUS_BADGE_CLASSES: Record<InvoiceStatus, string> = {
-  [InvoiceStatus.Issued]: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-  [InvoiceStatus.Paid]: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  [InvoiceStatus.Void]: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  [InvoiceStatus.Refunded]: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
+  [InvoiceStatus.Issued]: 'bg-amber-100 text-amber-800',
+  [InvoiceStatus.Paid]: 'bg-green-100 text-green-800',
+  [InvoiceStatus.Void]: 'bg-red-100 text-red-800',
+  [InvoiceStatus.Refunded]: 'bg-purple-100 text-purple-800',
 };
 
 // Ukrainian labels for transaction type.
@@ -174,6 +174,6 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
 
 // Ukrainian badge classes for transaction type.
 export const TRANSACTION_TYPE_BADGE_CLASSES: Record<TransactionType, string> = {
-  [TransactionType.Income]: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  [TransactionType.Expense]: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
+  [TransactionType.Income]: 'bg-green-100 text-green-800',
+  [TransactionType.Expense]: 'bg-red-100 text-red-800',
 };

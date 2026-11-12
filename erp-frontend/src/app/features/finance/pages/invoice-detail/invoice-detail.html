@@ -1,8 +1,8 @@
 <div class="space-y-6">
   <div class="flex items-center justify-between">
     <div>
-      <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100">Рахунок</h2>
-      <p class="text-sm text-slate-500 dark:text-slate-400">№ {{ invoice()?.number }} · замовлення #{{ invoice()?.orderId }}</p>
+      <h2 class="text-2xl font-bold text-slate-800">Рахунок</h2>
+      <p class="text-sm text-slate-500">№ {{ invoice()?.number }} · замовлення #{{ invoice()?.orderId }}</p>
     </div>
     <div class="flex gap-2">
       <app-ui-button variant="secondary" (click)="goBack()">Назад</app-ui-button>
@@ -10,17 +10,17 @@
   </div>
 
   @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500 dark:bg-red-900/20 dark:text-red-300">
+    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p class="text-sm text-slate-500 dark:text-slate-400">Завантаження…</p>
+    <p class="text-sm text-slate-500">Завантаження…</p>
   } @else if (invoice()) {
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
-        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Статус</p>
+      <div class="bg-white rounded-lg border p-6">
+        <p class="text-sm text-slate-500">Статус</p>
         <span
           class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium mt-2"
           [class]="statusBadgeClass(invoice()!.status)"
@@ -28,52 +28,52 @@
           {{ statusLabel(invoice()!.status) }}
         </span>
       </div>
-      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
-        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Сума</p>
-        <p class="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{{ money(invoice()!.totalAmount) }}</p>
+      <div class="bg-white rounded-lg border p-6">
+        <p class="text-sm text-slate-500">Сума</p>
+        <p class="text-3xl font-bold text-slate-800 mt-2">{{ money(invoice()!.totalAmount) }}</p>
       </div>
-      <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
-        <p class="text-xs text-slate-500 dark:text-slate-400 uppercase">Валюта / курс</p>
-        <p class="text-sm text-slate-900 dark:text-slate-100 mt-1">
+      <div class="bg-white rounded-lg border p-6">
+        <p class="text-sm text-slate-500">Валюта / курс</p>
+        <p class="text-sm text-slate-800 mt-1">
           {{ invoice()!.currency }} · {{ invoice()!.exchangeRate }}
         </p>
       </div>
     </div>
 
-    <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+    <div class="bg-white rounded-lg border p-6">
       <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100">Позиції</h3>
-        <span class="text-xs text-slate-400 dark:text-slate-500">{{ items().length }} позицій</span>
+        <h3 class="text-lg font-semibold text-slate-800">Позиції</h3>
+        <span class="text-xs text-slate-400">{{ items().length }} позицій</span>
       </div>
-      <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
-          <thead class="bg-slate-50 dark:bg-slate-800/50">
+      <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+        <table class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-slate-50">
             <tr>
-              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-300">Товар</th>
-              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Кількість</th>
-              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Ціна</th>
-              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300">Сума</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Товар</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Кількість</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Ціна</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума</th>
             </tr>
           </thead>
-          <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-700">
+          <tbody class="bg-white divide-y divide-gray-200">
             @for (item of items(); track item.id) {
-              <tr>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
+              <tr class="hover:bg-slate-50">
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
                   {{ item.itemName }} ({{ item.itemCode }})
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900 dark:text-slate-100">
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
                   {{ item.quantity }}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900 dark:text-slate-100">
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
                   {{ money(item.unitPrice) }}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-900 dark:text-slate-100">
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-800">
                   {{ money(lineTotal(item.quantity, item.unitPrice)) }}
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="4" class="px-6 py-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                <td colspan="4" class="px-6 py-8 text-center text-sm text-slate-500">
                   Позицій не знайдено.
                 </td>
               </tr>
@@ -83,10 +83,10 @@
       </div>
     </div>
 
-    <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
+    <div class="bg-white rounded-lg border p-6">
       <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100">Зміна статусу</h3>
-        <span class="text-xs text-slate-400 dark:text-slate-500 uppercase">Дії</span>
+        <h3 class="text-lg font-semibold text-slate-800">Зміна статусу</h3>
+        <span class="text-xs text-slate-400 uppercase">Дії</span>
       </div>
       <div class="flex gap-2">
         @if (!isPaid(invoice()!.status) && !isVoidOrRefunded(invoice()!.status)) {
@@ -107,44 +107,44 @@
             Скасувати
           </app-ui-button>
         } @else {
-          <span class="text-xs text-slate-400 dark:text-slate-500">Статус термінальний</span>
+          <span class="text-xs text-slate-400">Статус термінальний</span>
         }
       </div>
       @if (saveError()) {
-        <p class="mt-3 text-sm text-red-600 dark:text-red-400">{{ saveError() }}</p>
+        <p class="mt-3 text-sm text-red-600">{{ saveError() }}</p>
       }
     </div>
 
-    <div class="bg-white rounded-lg border border-slate-200 p-6 dark:bg-slate-800 dark:border-slate-700">
-      <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100 mb-4">Деталі</h3>
-      <dl class="divide-y divide-slate-200 dark:divide-slate-700">
+    <div class="bg-white rounded-lg border p-6">
+      <h3 class="text-lg font-semibold text-slate-800 mb-4">Деталі</h3>
+      <dl class="divide-y divide-gray-200">
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Клієнт</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.customerName || '—' }}</dd>
+          <dt class="text-sm text-slate-500">Клієнт</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.customerName || '—' }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Валюта</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.currency }}</dd>
+          <dt class="text-sm text-slate-500">Валюта</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.currency }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Курс (UAH за 1 одиницю)</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.exchangeRate }}</dd>
+          <dt class="text-sm text-slate-500">Курс (UAH за 1 одиницю)</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.exchangeRate }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Виставлено</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.issuedAt | date:'short' }}</dd>
+          <dt class="text-sm text-slate-500">Виставлено</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.issuedAt | date:'short' }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">До сплати</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.dueAt | date:'short' }}</dd>
+          <dt class="text-sm text-slate-500">До сплати</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.dueAt | date:'short' }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Оплачено</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.paidAt ? (invoice()!.paidAt | date:'short') : '—' }}</dd>
+          <dt class="text-sm text-slate-500">Оплачено</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.paidAt ? (invoice()!.paidAt | date:'short') : '—' }}</dd>
         </div>
         <div class="py-4">
-          <dt class="text-sm text-slate-500 dark:text-slate-400">Створено</dt>
-          <dd class="text-sm font-medium text-slate-900 dark:text-slate-100 mt-1">{{ invoice()!.createdAt | date:'short' }}</dd>
+          <dt class="text-sm text-slate-500">Створено</dt>
+          <dd class="text-sm font-medium text-slate-800 mt-1">{{ invoice()!.createdAt | date:'short' }}</dd>
         </div>
       </dl>
     </div>

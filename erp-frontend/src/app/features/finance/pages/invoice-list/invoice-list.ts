@@ -184,6 +184,7 @@ export class FinanceList {
     }
     const orderId = job.id;
     const newStatus = job.status;
+    const statusLabel = this.confirmModalStatusLabel();
     this.saving.update((set) => new Set([...set, orderId]));
     this.closeConfirmModal();
 
@@ -197,7 +198,7 @@ export class FinanceList {
           next.delete(orderId);
           return next;
         });
-        this.toasts.show(`Статус рахунку оновлено на «${INVOICE_STATUS_LABELS[updated.status as InvoiceStatus]}»`);
+        this.toasts.show(`Статус рахунку оновлено на «${statusLabel}»`);
       },
       error: () => {
         this.saving.update((set) => {
@@ -233,8 +234,14 @@ export class FinanceList {
   confirmModalStatusLabel(): string {
     const job = this.confirmModal();
     if (!job) return '';
-    const status = Number(job.status) as InvoiceStatus;
-    return this.statusLabel(status);
+    const statusVal = job.status;
+    const statusMap: Record<string, string> = {
+      'Issued': 'Виставлено',
+      'Paid': 'Оплачено',
+      'Void': 'Скасовано',
+      'Refunded': 'Повернено',
+    };
+    return statusMap[statusVal] ?? statusVal;
   }
 
   money(value: number): string {
