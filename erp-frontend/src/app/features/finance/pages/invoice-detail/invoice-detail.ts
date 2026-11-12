@@ -44,7 +44,7 @@ export class InvoiceDetail {
   }
 
   statusLabel(status: InvoiceStatus): string {
-    return INVOICE_STATUS_LABELS[status];
+    return INVOICE_STATUS_LABELS[status] ?? String(status);
   }
 
   ngOnInit(): void {

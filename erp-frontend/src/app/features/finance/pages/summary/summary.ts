@@ -79,7 +79,7 @@ export class FinanceSummary {
 
   netProfitClass(): string {
     const s = this.summary();
-    if (!s) return 'text-slate-900 dark:text-slate-100';
-    return s.netProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400';
+    if (!s) return 'text-slate-900';
+    return s.netProfit >= 0 ? 'text-green-600' : 'text-red-600';
   }
 }

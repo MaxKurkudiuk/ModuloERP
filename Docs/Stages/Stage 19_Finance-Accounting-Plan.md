@@ -152,3 +152,13 @@
 * [x] Витрати/доходи в USD/EUR/PLN конвертуються за курсом НБУ на дату операції; історія не переписується.
 * [x] Фронтенд має огляд, рахунки й операції; усі таблиці консистентні у світлій і темній темах.
 * [x] `dotnet test`, `ng test`, `ng build` зелені; міграція `InitialFinance` створена і готова до застосування.
+
+---
+
+## 🔄 Крок 10. Розділення фінансової та складської логіки (аудит ERP-архітектури)
+
+* [x] **А. Backend — Sales модуль:** додано окреме поле `PaymentStatus` (`Unpaid`/`Paid`/`Cancelled`) до сутності `Order`, `OrderDetailsDto` та `OrderConfiguration` (EF Core `HasConversion<string>()` + `HasDefaultValue('Unpaid')`); додано метод `UpdateOrderPaymentStatusAsync(int id, PaymentStatus status)` у `ISalesService`/`SalesService` із власною матрицею допустимих переходів (`Unpaid → Paid | Cancelled`, `Paid → Cancelled`); при скасуванні замовлення (`OrderStatus.Cancelled`) `PaymentStatus` скидається на `Unpaid` без зміни логістичного статусу і без складських рухів; додано міграцію `AddPaymentStatusToOrders`.
+* [x] **Б. Backend — Finance модуль:** `InvoiceService.UpdateInvoiceStatusAsync` тепер після зміни статусу інвойсу синхронізує `paymentStatus` у Sales через `ISalesService.UpdateOrderPaymentStatusAsync` (`Paid` → `PaymentStatus.Paid`, `Void` → `PaymentStatus.Unpaid`), не створюючи складських рухів і не змінюючи логістичний статус замовлення; `OrderCancelledCommittedEventHandler` більше не авто-скасовує/повертає інвойс при скасуванні замовлення — інвойс залишається у поточному статусі, скасування лише явна дія користувача через UI Фінансів; оновлено інтеграційний тест (`CancelPendingOrder` очікує `Issued` замість `Void`).
+* [x] **С. Frontend — Sales сторінка замовлень:** додано enum `PaymentStatus` і поле `paymentStatus` до `OrderDetails`; в `OrderList` додано стовпець «Оплата» з бейджем (`Не оплачено` — slate, `Оплачено` — green, `Скасовано` —红色) поруч із логістичним статусом; методи `paymentLabel()` / `paymentBadgeClass()` відповідають правилам `AGENTS.md`.
+* [x] **D. UI консистентність:** видалені всі `dark:` префікси з сторінок Фінансів (`summary`, `rates`, `transactions`) та бейджів у `finance.models.ts` (`INVOICE_STATUS_BADGE_CLASSES`, `TRANSACTION_TYPE_BADGE_CLASSES`); `netProfitClass()` використовує лише світлі класи; весь проєкт тепер використовує єдиний світлий UI-стиль відповідно до `AGENTS.md` (таблиці, картки, інпути, кнопки, бейджі).
+
