@@ -12,14 +12,28 @@
   @if (isLoading()) {
     <p class="text-sm text-slate-500">Завантаження…</p>
   } @else if (summary()) {
-    <form (ngSubmit)="onFilterChange()" class="grid gap-4 md:grid-cols-3 items-end">
-      <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-      <input type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-      <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-      <input type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-      <div class="flex items-end">
-        <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Показати</button>
+    <form (ngSubmit)="onFilterChange()" class="flex flex-wrap items-end gap-4">
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
+        <input
+          type="date"
+          [(ngModel)]="fromDate"
+          [ngModelOptions]="{standalone: true}"
+          class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        />
       </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
+        <input
+          type="date"
+          [(ngModel)]="toDate"
+          [ngModelOptions]="{standalone: true}"
+          class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        />
+      </div>
+      <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">
+        Показати
+      </button>
     </form>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -29,7 +43,7 @@
       </div>
       <div class="bg-white rounded-lg border border-slate-200 p-6">
         <p class="text-xs text-slate-500 uppercase">Витрати</p>
-        <p class="text-2xl font-bold text-red-600 mt-1">{{ money(summary()!.expenses) }}</p>
+        <p class="text-2xl font-bold mt-1" [class]="expensesClass()">{{ money(summary()!.expenses) }}</p>
       </div>
       <div class="bg-white rounded-lg border border-slate-200 p-6">
         <p class="text-xs text-slate-500 uppercase">Чистий прибуток</p>
@@ -92,12 +106,12 @@
                     {{ typeLabel(op.type) }}
                   </span>
                 </td>
-                <td class="px-6 py-4 text-sm text-slate-700">{{ op.category }}</td>
+                <td class="px-6 py-4 text-sm text-slate-700">{{ categoryLabel(op.category) }}</td>
                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900">
-                  {{ money(op.amount) }} {{ op.currency }}
+                  {{ money(op.amount) }}
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap text-center text-sm text-slate-500">
-                  {{ op.exchangeRate }}
+                  {{ op.currency }}
                 </td>
                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-900">
                   {{ money(op.amountBase) }}

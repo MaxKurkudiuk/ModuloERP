@@ -177,3 +177,13 @@ export const TRANSACTION_TYPE_BADGE_CLASSES: Record<TransactionType, string> = {
   [TransactionType.Income]: 'bg-green-100 text-green-800',
   [TransactionType.Expense]: 'bg-red-100 text-red-800',
 };
+
+// Ukrainian labels for transaction category.
+export const TRANSACTION_CATEGORY_LABELS: Record<TransactionCategory, string> = {
+  [TransactionCategory.Sales]: 'Продажі',
+  [TransactionCategory.Rent]: 'Оренда',
+  [TransactionCategory.Salary]: 'Зарплата',
+  [TransactionCategory.Purchase]: 'Закупівля',
+  [TransactionCategory.Refund]: 'Повернення',
+  [TransactionCategory.Other]: 'Інше',
+};

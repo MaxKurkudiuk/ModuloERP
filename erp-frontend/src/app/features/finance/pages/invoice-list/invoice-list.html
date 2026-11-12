@@ -19,7 +19,7 @@
   @if (isLoading()) {
     <p class="text-sm text-slate-500">Завантаження…</p>
   } @else {
-    <form (ngSubmit)="onFilterChange()" class="grid gap-4 md:grid-cols-4 items-end">
+    <form (ngSubmit)="onFilterChange()" class="flex flex-wrap items-end gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">Пошук</label>
         <input
@@ -41,11 +41,11 @@
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-        <input type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <input type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-        <input type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <input type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       </div>
     </form>
 

@@ -12,6 +12,8 @@ import {
   FinanceSummaryDto,
   FinancialTransactionDto,
   PagedResult,
+  TransactionCategory,
+  TRANSACTION_CATEGORY_LABELS,
   TRANSACTION_TYPE_BADGE_CLASSES,
   TRANSACTION_TYPE_LABELS,
   TransactionType,
@@ -39,6 +41,14 @@ export class FinanceSummary {
   readonly TransactionType = TransactionType;
   readonly typeBadgeClass = (type: TransactionType) => TRANSACTION_TYPE_BADGE_CLASSES[type];
   readonly typeLabel = (type: TransactionType) => TRANSACTION_TYPE_LABELS[type];
+  readonly categoryLabel = (category: TransactionCategory) =>
+    TRANSACTION_CATEGORY_LABELS[category] ?? String(category);
+
+  readonly expensesClass = (): string => {
+    const s = this.summary();
+    if (!s) return 'text-slate-900';
+    return s.expenses > 0 ? 'text-rose-600' : 'text-slate-900';
+  };
 
   ngOnInit(): void {
     this.loadSummary();
@@ -58,7 +68,14 @@ export class FinanceSummary {
       },
     });
 
-    this.finance.getTransactions({ page: 1, pageSize: 10 }).subscribe({
+    this.finance
+      .getTransactions({
+        page: 1,
+        pageSize: 10,
+        fromDate: this.fromDate() || undefined,
+        toDate: this.toDate() || undefined,
+      })
+      .subscribe({
       next: (result: PagedResult<FinancialTransactionDto>) => {
         this.recentOperations.set(result.items);
       },
