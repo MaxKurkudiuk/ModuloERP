@@ -165,6 +165,18 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             [OrderStatus.Cancelled] = [],
         };
 
+    // Allowed payment-status transitions (terminal: Cancelled).
+    // Unpaid → Paid | Cancelled
+    // Paid   → Cancelled
+    // Cancelled → (terminal, no changes)
+    private static readonly IReadOnlyDictionary<PaymentStatus, PaymentStatus[]> AllowedPaymentTransitions =
+        new Dictionary<PaymentStatus, PaymentStatus[]>
+        {
+            [PaymentStatus.Unpaid] = [PaymentStatus.Paid, PaymentStatus.Cancelled],
+            [PaymentStatus.Paid] = [PaymentStatus.Cancelled],
+            [PaymentStatus.Cancelled] = [],
+        };
+
     public async Task<OrderDetailsDto> UpdateOrderStatusAsync(int id, OrderStatus status)
     {
         var order = await _salesDb.Orders
@@ -200,6 +212,9 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                         "відвантаження, повернення залишків неможливе.");
                 }
                 order.RefundRequired = wasPaid;
+                // Скидаємо статус оплати при скасуванні замовлення:
+                // клієнт може запросити новий рахунок на іншу юрособу.
+                order.PaymentStatus = PaymentStatus.Unpaid;
             }
 
             await _salesDb.SaveChangesAsync();
@@ -253,6 +268,38 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
         }
     }
 
+    /// <summary>
+    /// Updates only the payment status of an order, without touching the
+    /// logistics status (<see cref="OrderStatus"/>) and without creating
+    /// any stock movements. Used by Finance when an invoice is marked
+    /// paid or cancelled.
+    /// </summary>
+    public async Task<OrderDetailsDto> UpdateOrderPaymentStatusAsync(int id, PaymentStatus status)
+    {
+        var order = await _salesDb.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={id} не знайдено.");
+
+        if (order.PaymentStatus == status)
+        {
+            return await GetOrderAsync(id);
+        }
+
+        if (!AllowedPaymentTransitions.TryGetValue(order.PaymentStatus, out var allowed)
+            || !allowed.Contains(status))
+        {
+            throw new InvalidOperationException(
+                $"Неможливо перевести статус оплати замовлення {id} " +
+                $"з {order.PaymentStatus} у {status}.");
+        }
+
+        order.PaymentStatus = status;
+        await _salesDb.SaveChangesAsync();
+
+        return await GetOrderAsync(id);
+    }
+
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
     {
         var itemIds = orders.SelectMany(o => o.Items).Select(i => i.ItemId).Distinct().ToList();
@@ -266,6 +313,7 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             Id = o.Id,
             UserId = o.UserId,
             Status = o.Status,
+            PaymentStatus = o.PaymentStatus,
             TotalAmount = o.TotalAmount,
             CreatedAt = o.CreatedAt,
             CustomerInfo = o.CustomerInfo,

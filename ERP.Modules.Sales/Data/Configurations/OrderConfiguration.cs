@@ -16,6 +16,11 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .HasConversion<string>()
             .HasMaxLength(32);
 
+        entity.Property(e => e.PaymentStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(PaymentStatus.Unpaid);
+
         entity.Property(e => e.TotalAmount)
             .HasPrecision(10, 2);
 

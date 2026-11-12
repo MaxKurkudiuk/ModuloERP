@@ -6,6 +6,7 @@ public class Order
     public int UserId { get; set; } // Хто з менеджерів оформив замовлення
     public string CustomerInfo { get; set; } = "{}"; // Рядок, який мапиться в JSONB (ПІБ, телефон, адреса)
     public OrderStatus Status { get; set; } = OrderStatus.Pending;
+    public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
     public decimal TotalAmount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
