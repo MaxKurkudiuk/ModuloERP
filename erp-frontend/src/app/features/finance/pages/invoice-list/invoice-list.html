@@ -191,17 +191,18 @@
     <div class="flex items-center justify-between text-sm text-slate-500">
       <span>Знайдено {{ totalCount() }} рахунків</span>
       <div class="flex gap-1">
-        <app-ui-button
-          variant="secondary"
-          [disabled]="page() <= 1"
+        <button
+          type="button"
           (click)="prevPage()"
+          [disabled]="page() <= 1"
+          class="px-2 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-600 disabled:opacity-50 hover:bg-slate-200"
         >
           Назад
-        </app-ui-button>
+        </button>
         @for (p of [1, 2, 3, 4, 5]; track p) {
           @if (p >= page() - 2 && p <= page() + 2 && p <= totalPages()) {
-            <app-ui-button
-              variant="secondary"
+            <button
+              type="button"
               (click)="onPage(p)"
               [class]="
                 p === page()
@@ -210,16 +211,17 @@
               "
             >
               {{ p }}
-            </app-ui-button>
+            </button>
           }
         }
-        <app-ui-button
-          variant="secondary"
-          [disabled]="page() >= totalPages() || totalPages() === 0"
+        <button
+          type="button"
           (click)="nextPage()"
+          [disabled]="page() >= totalPages() || totalPages() === 0"
+          class="px-2 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-600 disabled:opacity-50 hover:bg-slate-200"
         >
           Вперед
-        </app-ui-button>
+        </button>
       </div>
     </div>
 

@@ -22,7 +22,7 @@ export class UiButton {
   @Input() type: 'button' | 'submit' = 'button';
 
   get buttonClasses(): string {
-    const base = 'inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors';
+    const base = 'inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors focus:outline-none focus:ring-0';
     const variant = VARIANT_CLASSES[this.variant] ?? VARIANT_CLASSES['primary'];
     const state = this.disabled || this.isLoading ? 'opacity-60 cursor-not-allowed' : '';
     return `${base} ${variant} ${state}`.trim();

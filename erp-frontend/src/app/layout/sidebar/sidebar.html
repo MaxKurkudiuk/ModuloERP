@@ -44,50 +44,53 @@
       <span>🧾 Історія операцій</span>
     </a>
     @if (isAdminOrManager()) {
-    <div
-      class="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer group"
-      (click)="toggleFinance()"
-    >
-      <span>💵 Фінанси</span>
-      <span
-        class="ml-auto text-xs"
-        [class]="isFinanceOpen() ? 'text-blue-400' : 'text-slate-500'"
+    <div class="group space-y-0.5">
+      <div
+        class="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+        (click)="toggleFinance()"
       >
-        {{ isFinanceOpen() ? '▲' : '▼' }}
-      </span>
+        <span>💵 Фінанси</span>
+        <span
+          class="ml-auto text-xs"
+          [class]="isFinanceOpen() ? 'text-blue-400' : 'text-slate-500'"
+        >
+          {{ isFinanceOpen() ? '▲' : '▼' }}
+        </span>
+      </div>
+      @if (isFinanceOpen()) {
+      <div class="ml-3 space-y-0.5 border-l-2 border-slate-700 pl-3 py-1">
+        <a
+          routerLink="/finance"
+          [routerLinkActive]="['bg-slate-800', 'text-white']"
+          [routerLinkActiveOptions]="{ exact: true }"
+          class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Рахунки
+        </a>
+        <a
+          routerLink="/finance/summary"
+          [routerLinkActive]="['bg-slate-800', 'text-white']"
+          class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Звіт про прибуток
+        </a>
+        <a
+          routerLink="/finance/transactions"
+          [routerLinkActive]="['bg-slate-800', 'text-white']"
+          class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Операції
+        </a>
+        <a
+          routerLink="/finance/rates"
+          [routerLinkActive]="['bg-slate-800', 'text-white']"
+          class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+        >
+          Курси валют
+        </a>
+      </div>
+      }
     </div>
-    @if (isFinanceOpen()) {
-    <div class="ml-3 space-y-0.5 border-l-2 border-slate-700 pl-3 py-1">
-      <a
-        routerLink="/finance"
-        [routerLinkActive]="['bg-slate-800', 'text-white']"
-        class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
-      >
-        Рахунки
-      </a>
-      <a
-        routerLink="/finance/summary"
-        [routerLinkActive]="['bg-slate-800', 'text-white']"
-        class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
-      >
-        Звіт про прибуток
-      </a>
-      <a
-        routerLink="/finance/transactions"
-        [routerLinkActive]="['bg-slate-800', 'text-white']"
-        class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
-      >
-        Операції
-      </a>
-      <a
-        routerLink="/finance/rates"
-        [routerLinkActive]="['bg-slate-800', 'text-white']"
-        class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
-      >
-        Курси валют
-      </a>
-    </div>
-    }
     }
   </nav>
 

@@ -20,12 +20,10 @@ export class Sidebar {
   readonly isFinanceOpen = signal(false);
 
   constructor() {
-    // Close the Finance submenu when navigating to any other top-level section.
+    // Keep the Finance submenu open on any finance page; close when leaving.
     this.router.events.subscribe(() => {
       const url = this.router.url;
-      if (!url.startsWith('/finance')) {
-        this.isFinanceOpen.set(false);
-      }
+      this.isFinanceOpen.set(url.startsWith('/finance'));
     });
   }
 
