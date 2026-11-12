@@ -16,6 +16,7 @@ import {
   OrderDetails,
   OrderItemRow,
   OrderStatus,
+  PaymentStatus,
 } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 
@@ -38,6 +39,19 @@ const STATUS_DOT_CLASSES: Record<OrderStatus, string> = {
   [OrderStatus.Paid]: 'bg-green-500',
   [OrderStatus.Shipped]: 'bg-blue-500',
   [OrderStatus.Cancelled]: 'bg-red-500',
+};
+
+// Payment status labels and badge classes (financial, independent of logistics).
+const PAYMENT_LABELS: Record<PaymentStatus, string> = {
+  [PaymentStatus.Unpaid]: 'Не оплачено',
+  [PaymentStatus.Paid]: 'Оплачено',
+  [PaymentStatus.Cancelled]: 'Скасовано',
+};
+
+const PAYMENT_BADGE_CLASSES: Record<PaymentStatus, string> = {
+  [PaymentStatus.Unpaid]: 'bg-slate-100 text-slate-800',
+  [PaymentStatus.Paid]: 'bg-green-100 text-green-800',
+  [PaymentStatus.Cancelled]: 'bg-red-100 text-red-800',
 };
 
 // Overlay positions for the status menu, in preference order: below the
@@ -164,6 +178,14 @@ export class OrderList implements OnInit {
 
   statusBadgeClass(status: OrderStatus): string {
     return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+  }
+
+  paymentLabel(status: PaymentStatus): string {
+    return PAYMENT_LABELS[status] ?? String(status);
+  }
+
+  paymentBadgeClass(status: PaymentStatus): string {
+    return PAYMENT_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
   }
 
   readonly STATUS_OPTIONS: { value: OrderStatus; label: string; dot: string }[] = [

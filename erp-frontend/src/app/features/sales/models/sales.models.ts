@@ -11,6 +11,13 @@ export enum OrderStatus {
   Cancelled = 3,
 }
 
+// Mirrors the PaymentStatus enum. 0=Unpaid, 1=Paid, 2=Cancelled.
+export enum PaymentStatus {
+  Unpaid = 0,
+  Paid = 1,
+  Cancelled = 2,
+}
+
 // Mirrors OrderItemDetailsDto.
 export interface OrderItemRow {
   id: number;
@@ -27,6 +34,7 @@ export interface OrderDetails {
   id: number;
   userId: number;
   status: OrderStatus;
+  paymentStatus: PaymentStatus;
   totalAmount: number;
   createdAt: string;
   customerInfo: string;
