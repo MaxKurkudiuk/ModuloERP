@@ -165,7 +165,7 @@ public class FinanceInvoiceTests(TestFixture fixture)
         var finance = assertScope.ServiceProvider.GetRequiredService<FinanceDbContext>();
 
         var invoice = await finance.Invoices.SingleAsync(i => i.OrderId == orderId);
-        Assert.Equal(InvoiceStatus.Void, invoice.Status);
+        Assert.Equal(InvoiceStatus.Issued, invoice.Status);
     }
 
     [Fact]

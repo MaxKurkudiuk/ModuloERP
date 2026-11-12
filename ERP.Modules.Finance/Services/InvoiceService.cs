@@ -5,21 +5,25 @@ using ERP.Modules.Finance.Entities;
 using ERP.Modules.Finance.Enums;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.Entities;
+using ERP.Modules.Sales.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Finance.Services;
 
 /// <summary>
 /// Invoice management: listing, details, status transitions and sync with Sales.
-/// Read-only access to <see cref="SalesDbContext"/> — no writes to the sales schema.
+/// Writes payment status to <see cref="SalesDbContext"/> when an invoice is
+/// marked paid or voided.
 /// </summary>
 public class InvoiceService(
     FinanceDbContext financeDb,
     SalesDbContext salesDb,
+    ISalesService salesService,
     ICurrencyRateService currencyRateService) : IInvoiceService
 {
     private readonly FinanceDbContext _financeDb = financeDb;
     private readonly SalesDbContext _salesDb = salesDb;
+    private readonly ISalesService _salesService = salesService;
     private readonly ICurrencyRateService _currencyRateService = currencyRateService;
 
     public async Task<PagedResult<InvoiceDto>> GetInvoicesAsync(InvoiceQuery query)
@@ -153,6 +157,16 @@ public class InvoiceService(
             invoice.PaidAt = DateTime.UtcNow;
 
         await _financeDb.SaveChangesAsync();
+
+        // Sync order payment status in Sales module.
+        if (newStatus == InvoiceStatus.Paid)
+        {
+            await _salesService.UpdateOrderPaymentStatusAsync(invoice.OrderId, PaymentStatus.Paid);
+        }
+        else if (newStatus == InvoiceStatus.Void)
+        {
+            await _salesService.UpdateOrderPaymentStatusAsync(invoice.OrderId, PaymentStatus.Unpaid);
+        }
 
         // Stage 19.3: create income transaction when invoice is paid.
         if (newStatus == InvoiceStatus.Paid)
