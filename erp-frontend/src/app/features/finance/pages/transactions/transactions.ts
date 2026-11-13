@@ -16,6 +16,7 @@ import {
   FinancialTransactionDto,
   PagedResult,
   TransactionCategory,
+  TRANSACTION_CATEGORY_LABELS,
   TRANSACTION_TYPE_BADGE_CLASSES,
   TRANSACTION_TYPE_LABELS,
   TransactionQuery,
@@ -60,6 +61,20 @@ export class TransactionsList {
 
   readonly typeBadgeClass = (type: TransactionType) => TRANSACTION_TYPE_BADGE_CLASSES[type];
   readonly typeLabel = (type: TransactionType) => TRANSACTION_TYPE_LABELS[type];
+  readonly categoryLabel = (category: TransactionCategory | string) => {
+    if (typeof category === 'string') {
+      const map: Record<string, string> = {
+        Sales: 'Продажі',
+        Rent: 'Оренда',
+        Salary: 'Зарплата',
+        Purchase: 'Закупівля',
+        Refund: 'Повернення',
+        Other: 'Інше',
+      };
+      return map[category] ?? category;
+    }
+    return TRANSACTION_CATEGORY_LABELS[category] ?? String(category);
+  };
 
   readonly form = new FormGroup({
     type: new FormControl<string>('', { nonNullable: true }),

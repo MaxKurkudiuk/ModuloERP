@@ -68,7 +68,7 @@
                   {{ typeLabel(t.type) }}
                 </span>
               </td>
-              <td class="px-6 py-4 text-sm text-slate-700">{{ t.category }}</td>
+              <td class="px-6 py-4 text-sm text-slate-700">{{ categoryLabel(t.category) }}</td>
               <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900">
                 {{ money(t.amount) }} {{ t.currency }}
               </td>
@@ -79,7 +79,7 @@
                 {{ money(t.amountBase) }}
               </td>
               <td class="px-6 py-4 text-sm text-slate-700">{{ t.description }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ t.occurredAt | date:'short' }}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ t.occurredAt ? (t.occurredAt | date:'short') : '—' }}</td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ t.createdBy }}</td>
             </tr>
           } @empty {
@@ -130,7 +130,7 @@
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">Сума (UAH)</label>
-        <input id="input-create-transaction-amount-uah" type="number" step="0.01" readonly class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-slate-100" [value]="amountBasePreview | number:'1.2-2':'uk-UA'" />
+        <input id="input-create-transaction-amount-uah" type="number" step="0.01" readonly class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-slate-100" [value]="amountBasePreview | number:'1.2-2'" />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">Дата</label>
