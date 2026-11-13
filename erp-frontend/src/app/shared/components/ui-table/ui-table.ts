@@ -19,6 +19,7 @@ export type TableRowClass = (row: Record<string, unknown>) => string;
 export class UiTable {
   @Input() data: Record<string, unknown>[] = [];
   @Input() columns: TableColumn[] = [];
+  @Input() id?: string;
   @Input() showActions = false;
   @Input() rowClass: TableRowClass = () => '';
 

@@ -14,6 +14,7 @@ export class UiInput {
   @Input() type = 'text';
   @Input() placeholder = '';
   @Input() min: number | null = null;
+  @Input() id?: string;
   // Live "+38 (0__) ___-__-__" mask for phone fields (no-op for other inputs).
   @Input() phoneMask = false;
 

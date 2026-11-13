@@ -1,8 +1,9 @@
-<header class="h-16 bg-white border-b flex items-center justify-between px-6 shrink-0">
-  <h1 class="text-lg font-semibold text-slate-800">{{ pageTitle() }}</h1>
+<header class="h-16 bg-white border-b flex items-center justify-between px-6 shrink-0" id="header">
+  <h1 id="page-title" class="text-lg font-semibold text-slate-800">{{ pageTitle() }}</h1>
 
   @let user = auth.currentUser();
   <button
+    id="user-menu-button"
     type="button"
     cdkOverlayOrigin
     #menuTrigger="cdkOverlayOrigin"
@@ -29,11 +30,13 @@
     (detach)="closeMenu()"
   >
     <div
+      id="user-menu"
       role="menu"
       (click)="$event.stopPropagation()"
       class="w-56 rounded-md border border-slate-200 bg-white py-1 shadow-lg"
     >
       <button
+        id="menu-profile"
         type="button"
         role="menuitem"
         (click)="openProfile()"
@@ -46,6 +49,7 @@
         <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Тема</p>
         <div class="mt-2 flex gap-2">
           <button
+            id="menu-theme-light"
             type="button"
             role="menuitemradio"
             [attr.aria-checked]="theme() === 'light'"
@@ -55,6 +59,7 @@
             <span aria-hidden="true">☀️</span> Світла
           </button>
           <button
+            id="menu-theme-dark"
             type="button"
             role="menuitemradio"
             [attr.aria-checked]="theme() === 'dark'"
@@ -67,6 +72,7 @@
       </div>
 
       <button
+        id="menu-logout"
         type="button"
         role="menuitem"
         (click)="logout()"

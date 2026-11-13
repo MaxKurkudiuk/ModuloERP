@@ -20,6 +20,7 @@ export class UiButton {
   @Input() isLoading = false;
   @Input() disabled = false;
   @Input() type: 'button' | 'submit' = 'button';
+  @Input() id?: string;
 
   get buttonClasses(): string {
     const base = 'inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors focus:outline-none focus:ring-0';

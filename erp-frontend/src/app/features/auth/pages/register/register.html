@@ -1,6 +1,6 @@
 <app-auth-card title="Реєстрація" subtitle="ModuloERP">
   @if (success() !== null) {
-    <div class="space-y-4">
+    <div id="register-success" class="space-y-4">
       <p class="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
         {{ success() }}
       </p>
@@ -8,6 +8,7 @@
         Адміністратор активує акаунт, після чого ви зможете увійти зі своїм email і паролем.
       </p>
       <a
+        id="link-register-to-login"
         routerLink="/login"
         class="inline-flex w-full items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
       >
@@ -15,24 +16,28 @@
       </a>
     </div>
   } @else {
-    <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
+    <form id="form-register" [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
       <app-ui-input
+        id="input-register-first-name"
         [control]="form.controls.firstName"
         label="Ім'я"
         placeholder="Напр. Іван"
       />
       <app-ui-input
+        id="input-register-last-name"
         [control]="form.controls.lastName"
         label="Прізвище"
         placeholder="Напр. Петренко"
       />
       <app-ui-input
+        id="input-register-email"
         [control]="form.controls.email"
         label="Email"
         type="email"
         placeholder="ivan@erp.local"
       />
       <app-ui-input
+        id="input-register-password"
         [control]="form.controls.password"
         label="Пароль"
         type="password"
@@ -43,6 +48,7 @@
         @for (option of roleOptions; track option.value) {
           <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
             <input
+              id="input-register-role-{{ option.value }}"
               type="radio"
               name="role"
               class="accent-blue-600"
@@ -54,9 +60,9 @@
         }
       </div>
       @if (error()) {
-        <p class="text-sm text-red-600">{{ error() }}</p>
+        <p id="error-register" class="text-sm text-red-600">{{ error() }}</p>
       }
-      <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
+      <app-ui-button id="btn-register" type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
         Зареєструватися
       </app-ui-button>
     </form>
@@ -64,6 +70,6 @@
 
   <p class="text-sm text-slate-600">
     Вже є акаунт?
-    <a routerLink="/login" class="text-blue-600 hover:text-blue-800">Увійти</a>
+    <a id="link-login" routerLink="/login" class="text-blue-600 hover:text-blue-800">Увійти</a>
   </p>
 </app-auth-card>

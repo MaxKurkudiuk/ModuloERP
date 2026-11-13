@@ -1,9 +1,9 @@
-<div class="space-y-6">
-  <h2 class="text-2xl font-bold text-slate-800">Мій профіль</h2>
+<div id="page-profile" class="space-y-6">
+  <h2 id="heading-profile" class="text-2xl font-bold text-slate-800">Мій профіль</h2>
 
-  <div class="bg-white rounded-lg border p-6">
+  <div id="card-personal" class="bg-white rounded-lg border p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h3 class="text-lg font-semibold text-slate-800">Особисті дані</h3>
+      <h3 id="heading-personal-data" class="text-lg font-semibold text-slate-800">Особисті дані</h3>
 
       @if (profile(); as p) {
         <span class="flex items-center gap-2 text-sm text-slate-500">
@@ -21,30 +21,34 @@
     </div>
 
     @if (isLoading()) {
-      <p class="mt-4 text-sm text-slate-500">Завантаження…</p>
+      <p id="loading-profile" class="mt-4 text-sm text-slate-500">Завантаження…</p>
     } @else if (loadError() !== null) {
-      <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <p id="error-profile" class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         {{ loadError() }}
       </p>
     } @else {
       <form
+        id="form-personal-data"
         class="mt-4 max-w-[420px] space-y-4"
         [formGroup]="personalForm"
         (ngSubmit)="savePersonalData()"
       >
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <app-ui-input
+            id="input-profile-first-name"
             [control]="personalForm.controls.firstName"
             label="Ім'я"
             placeholder="Напр. Іван"
           />
           <app-ui-input
+            id="input-profile-last-name"
             [control]="personalForm.controls.lastName"
             label="Прізвище"
             placeholder="Напр. Петренко"
           />
         </div>
         <app-ui-input
+          id="input-profile-email"
           [control]="personalForm.controls.email"
           label="Робочий Email"
           type="email"
@@ -52,13 +56,14 @@
         />
 
         @if (personalError() !== null) {
-          <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p id="error-personal-data" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {{ personalError() }}
           </p>
         }
 
         <div class="pt-2">
           <app-ui-button
+            id="btn-save-personal-data"
             type="submit"
             [disabled]="personalForm.invalid || !hasPersonalChanges() || isSavingProfile()"
             [isLoading]="isSavingProfile()"
@@ -70,7 +75,7 @@
     }
   </div>
 
-  <app-ui-modal
+  <app-ui-modal id="modal-email-confirm"
     [isOpen]="isEmailConfirmOpen()"
     (isOpenChange)="cancelEmailChange()"
     title="Підтвердіть зміну email"
@@ -82,22 +87,24 @@
       </p>
 
       <app-ui-input
+        id="input-email-password"
         [control]="emailPassword"
         label="Поточний пароль"
         type="password"
       />
 
       @if (emailConfirmError() !== null) {
-        <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p id="error-email-confirm" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {{ emailConfirmError() }}
         </p>
       }
 
       <div class="flex justify-end gap-2 pt-2">
-        <app-ui-button variant="secondary" (click)="cancelEmailChange()">
+        <app-ui-button id="btn-cancel-email-change" variant="secondary" (click)="cancelEmailChange()">
           Скасувати
         </app-ui-button>
         <app-ui-button
+          id="btn-confirm-email-change"
           [isLoading]="isConfirmingEmail()"
           [disabled]="isConfirmingEmail()"
           (click)="confirmEmailChange()"
@@ -108,11 +115,12 @@
     </div>
   </app-ui-modal>
 
-  <div class="bg-white rounded-lg border p-6">
+  <div id="card-security" class="bg-white rounded-lg border p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h3 class="text-lg font-semibold text-slate-800">Безпека</h3>
+      <h3 id="heading-security" class="text-lg font-semibold text-slate-800">Безпека</h3>
 
       <button
+        id="btn-toggle-password-form"
         type="button"
         (click)="togglePasswordForm()"
         [attr.aria-expanded]="isPasswordFormOpen()"
@@ -141,16 +149,19 @@
         >
           <div class="space-y-4">
             <app-ui-input
+              id="input-password-current"
               [control]="passwordForm.controls.currentPassword"
               label="Поточний пароль"
               type="password"
             />
             <app-ui-input
+              id="input-password-new"
               [control]="passwordForm.controls.newPassword"
               label="Новий пароль"
               type="password"
             />
             <app-ui-input
+              id="input-password-confirm"
               [control]="passwordForm.controls.confirmNewPassword"
               label="Підтвердження пароля"
               type="password"
@@ -162,13 +173,14 @@
           </p>
 
           @if (passwordError() !== null) {
-            <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p id="error-password" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {{ passwordError() }}
             </p>
           }
 
           <div class="pt-2 [&_button]:w-full">
             <app-ui-button
+              id="btn-update-password"
               type="submit"
               [disabled]="passwordForm.invalid"
               [isLoading]="isSavingPassword()"
