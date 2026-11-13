@@ -180,7 +180,7 @@ public class InvoiceService(
                 ExchangeRate = invoice.ExchangeRate,
                 AmountBase = invoice.TotalAmount * invoice.ExchangeRate,
                 OccurredAt = DateTime.UtcNow,
-                Description = $"Оплата інвойсу {invoice.Number} (замовлення #{invoice.OrderId})",
+                Description = $"Оплата рахунку {invoice.Number} (замовлення #{invoice.OrderId})",
                 InvoiceId = invoice.Id,
                 SourceKey = $"invoice:{invoice.Id}:income",
                 CreatedBy = "system",

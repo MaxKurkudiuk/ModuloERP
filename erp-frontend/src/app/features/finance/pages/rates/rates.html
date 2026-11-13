@@ -14,11 +14,11 @@
   } @else {
     <form id="form-rates-filter" (ngSubmit)="onFilterChange()" class="grid gap-4 md:grid-cols-3 items-end">
       <label class="mb-1 block text-sm font-medium text-slate-700">Валюта</label>
-      <input id="input-rate-currency" [(ngModel)]="currencyFilter" placeholder="USD / EUR / PLN" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      <input id="input-rate-currency" [(ngModel)]="currencyFilter" placeholder="USD / EUR / PLN" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-      <input id="input-rate-from" type="date" [(ngModel)]="fromDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      <input id="input-rate-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-      <input id="input-rate-to" type="date" [(ngModel)]="toDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      <input id="input-rate-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       <div class="flex items-end">
         <button id="btn-find-rates" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Знайти</button>
       </div>
@@ -58,9 +58,9 @@
     <h3 id="heading-refresh-rates" class="text-lg font-semibold text-slate-800 mb-4">Оновити курси з НБУ</h3>
     <form id="form-refresh-rates" (ngSubmit)="refresh()" class="grid gap-4 md:grid-cols-3 items-end">
       <label class="mb-1 block text-sm font-medium text-slate-700">Валюта</label>
-      <input id="input-refresh-currency" [(ngModel)]="refreshCurrency" placeholder="USD" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      <input id="input-refresh-currency" [(ngModel)]="refreshCurrency" placeholder="USD" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       <label class="mb-1 block text-sm font-medium text-slate-700">Дата</label>
-      <input id="input-refresh-date" type="date" [(ngModel)]="refreshDate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      <input id="input-refresh-date" type="date" [(ngModel)]="refreshDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       <div class="flex items-end">
         <button id="btn-refresh-rates" type="submit" [disabled]="isRefreshing()" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60">Оновити</button>
       </div>

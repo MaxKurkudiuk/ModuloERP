@@ -4,9 +4,14 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import {
+  DatePipe,
+  DecimalPipe,
+} from '@angular/common';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { UiButton } from '../../../../shared/components/ui-button/ui-button';
+import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { UiToasts } from '../../../../shared/components/ui-toasts/ui-toasts';
 import { formatMoney } from '../../../../shared/utils/format';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -33,7 +38,7 @@ const CURRENCY_LABELS: Record<string, string> = {
 
 @Component({
   selector: 'app-transactions-list',
-  imports: [DatePipe, DecimalPipe, FormsModule, ReactiveFormsModule, UiToasts],
+  imports: [DatePipe, DecimalPipe, FormsModule, ReactiveFormsModule, UiButton, UiModal, UiToasts],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -152,6 +157,28 @@ export class TransactionsList {
       this.form.markAllAsTouched();
       return;
     }
+
+    // Validate type/category combination matches backend rules
+    const type = Number(this.form.controls.type.value) as TransactionType;
+    const category = Number(this.form.controls.category.value) as TransactionCategory;
+
+    const incomeCategories = [TransactionCategory.Sales, TransactionCategory.Other];
+    const expenseCategories = [
+      TransactionCategory.Rent,
+      TransactionCategory.Salary,
+      TransactionCategory.Purchase,
+      TransactionCategory.Refund,
+      TransactionCategory.Other,
+    ];
+    const validCategories = type === TransactionType.Income ? incomeCategories : expenseCategories;
+
+    if (!validCategories.includes(category)) {
+      this.saveError.set(
+        `Для типу "${this.typeLabel(type)}" категорія "${this.categoryLabel(category)}" недійсна.`,
+      );
+      return;
+    }
+
     const dto: CreateFinancialTransactionDto = {
       type: Number(this.form.controls.type.value) as TransactionType,
       category: Number(this.form.controls.category.value) as TransactionCategory,
@@ -200,7 +227,9 @@ export class TransactionsList {
   }
 
   openCreateModal(): void {
-    this.form.reset({ type: '', category: '', amount: 0, currency: 'UAH', exchangeRate: 1, occurredAt: '', description: '', invoiceId: null, sourceKey: '' });
+    const now = new Date();
+    const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    this.form.reset({ type: '', category: '', amount: 0, currency: 'UAH', exchangeRate: 1, occurredAt: localNow, description: '', invoiceId: null, sourceKey: '' });
     this.saveError.set(null);
     this.showModal.set(true);
   }
@@ -231,11 +260,8 @@ export class TransactionsList {
   }
 
   updateAmountBase(): void {
-    const amount = this.form.controls.amount.value;
-    const rate = this.form.controls.exchangeRate.value;
-    if (amount && rate) {
-      this.form.controls.amount.setValue(amount);
-    }
+    // amountBasePreview getter computes amount * rate dynamically,
+    // no need to setValue (which would trigger valueChanges loop)
   }
 
   get amountBasePreview(): number {

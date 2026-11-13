@@ -11,6 +11,7 @@ export class UiModal {
   @Output() isOpenChange = new EventEmitter<boolean>();
   @Input() title = '';
   @Input() id?: string;
+  @Input() class?: string;
 
   @HostListener('document:keydown.escape')
   onEscape(): void {

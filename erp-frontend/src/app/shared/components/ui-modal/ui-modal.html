@@ -5,7 +5,8 @@
     (click)="close()"
   >
     <div
-      class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden"
+      class="bg-white rounded-lg shadow-xl w-full overflow-hidden"
+      [class]="class ?? 'max-w-lg'"
       (click)="$event.stopPropagation()"
     >
       <div class="flex items-center justify-between px-6 py-4 border-b">

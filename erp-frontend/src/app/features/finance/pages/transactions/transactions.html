@@ -1,6 +1,7 @@
 <div id="page-transactions" class="space-y-6">
   <div class="flex items-center justify-between">
     <h2 id="heading-transactions" class="text-2xl font-bold text-slate-800">Фінансові операції</h2>
+    <app-ui-button id="btn-add-transaction" (click)="openCreateModal()">+ Додати операцію</app-ui-button>
   </div>
 
   <app-ui-toasts></app-ui-toasts>
@@ -14,33 +15,36 @@
   @if (isLoading()) {
     <p id="loading-transactions" class="text-sm text-slate-500">Завантаження…</p>
   } @else {
-    <form id="form-transaction-filter" (ngSubmit)="loadTransactions()" class="grid gap-4 md:grid-cols-4 items-end">
-      <label class="mb-1 block text-sm font-medium text-slate-700">Тип</label>
-      <select id="input-transaction-type" [(ngModel)]="typeFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
-        <option value="">Усі</option>
-        <option value="0">Дохід</option>
-        <option value="1">Витрата</option>
-      </select>
-
-      <label class="mb-1 block text-sm font-medium text-slate-700">Категорія</label>
-      <select id="input-transaction-category" [(ngModel)]="categoryFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
-        <option value="">Усі</option>
-        <option value="0">Продажі</option>
-        <option value="1">Оренда</option>
-        <option value="2">Зарплата</option>
-        <option value="3">Закупівля</option>
-        <option value="4">Повернення</option>
-        <option value="5">Інше</option>
-      </select>
-
-      <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-      <input id="input-transaction-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-
-      <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-      <input id="input-transaction-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-      <div class="flex items-end">
-        <button id="btn-find-transactions" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Знайти</button>
+    <form id="form-transaction-filter" (ngSubmit)="loadTransactions()" class="flex flex-wrap items-end gap-4">
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">Тип</label>
+        <select id="input-transaction-type" [(ngModel)]="typeFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+          <option value="">Усі</option>
+          <option value="0">Дохід</option>
+          <option value="1">Витрата</option>
+        </select>
       </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">Категорія</label>
+        <select id="input-transaction-category" [(ngModel)]="categoryFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+          <option value="">Усі</option>
+          <option value="0">Продажі</option>
+          <option value="1">Оренда</option>
+          <option value="2">Зарплата</option>
+          <option value="3">Закупівля</option>
+          <option value="4">Повернення</option>
+          <option value="5">Інше</option>
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
+        <input id="input-transaction-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
+        <input id="input-transaction-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+      </div>
+      <button id="btn-find-transactions" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Знайти</button>
     </form>
 
     <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
@@ -49,8 +53,8 @@
           <tr>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Тип</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Категорія</th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума</th>
-            <th class="px-6 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">Валюта</th>
+            <th class="px-8 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума</th>
+            <th class="px-8 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">Валюта</th>
             <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума (UAH)</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Опис</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дата</th>
@@ -70,10 +74,10 @@
               </td>
               <td class="px-6 py-4 text-sm text-slate-700">{{ categoryLabel(t.category) }}</td>
               <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900">
-                {{ money(t.amount) }} {{ t.currency }}
+                {{ money(t.amount) }}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-center text-sm text-slate-500">
-                {{ t.exchangeRate }}
+                {{ t.currency }}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-900">
                 {{ money(t.amountBase) }}
@@ -92,12 +96,12 @@
     </div>
   }
 
-  <div id="section-create-transaction" class="mt-8 bg-white rounded-lg border border-slate-200 p-6">
-    <h3 id="heading-create-transaction" class="text-lg font-semibold text-slate-800 mb-6">Створити операцію</h3>
-    <form id="form-create-transaction" [formGroup]="form" (ngSubmit)="createTransaction()" class="grid gap-4 md:grid-cols-4 items-end">
+  <app-ui-modal id="modal-create-transaction" [(isOpen)]="showModal" title="Створити операцію" class="max-w-xl">
+    <form id="form-create-transaction" [formGroup]="form" (ngSubmit)="createTransaction()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">Тип</label>
         <select id="input-create-transaction-type" formControlName="type" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+          <option value="">Оберіть тип</option>
           @for (opt of typeOptions(); track opt.value) {
             <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -106,6 +110,7 @@
       <div>
         <label class="mb-1 block text-sm font-medium text-slate-700">Категорія</label>
         <select id="input-create-transaction-category" formControlName="category" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+          <option value="">Оберіть категорію</option>
           @for (opt of categoryOptions(); track opt.value) {
             <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -140,12 +145,21 @@
         <label class="mb-1 block text-sm font-medium text-slate-700">Опис</label>
         <input id="input-create-transaction-description" formControlName="description" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
       </div>
-      <div class="flex items-end">
+      <div class="flex items-end justify-end col-span-full gap-3">
+        <button
+          id="btn-cancel-transaction"
+          type="button"
+          variant="secondary"
+          (click)="closeModal()"
+          class="bg-slate-200 hover:bg-slate-300 text-slate-800 border border-slate-300 px-4 py-2 text-sm font-medium rounded-md transition-colors"
+        >
+          Скасувати
+        </button>
         <button
           id="btn-create-transaction"
           type="submit"
           [disabled]="isSaving() || form.invalid"
-          class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-medium rounded-md transition-colors disabled:opacity-60"
         >
           Створити
         </button>
@@ -154,5 +168,5 @@
     @if (saveError()) {
       <p id="error-create-transaction" class="mt-3 text-sm text-red-600">{{ saveError() }}</p>
     }
-  </div>
+  </app-ui-modal>
 </div>
