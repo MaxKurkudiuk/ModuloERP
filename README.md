@@ -238,10 +238,12 @@ Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
 
 ## Roadmap (not implemented yet)
 
-- No planned stages left — see `Docs/Як можна розширити цей проєкт надалі.txt` for extension ideas (CRM, HR, Finance modules)
+- **Microservices migration (Stage 30–38):** see `Docs/Stages/Microservices-Migration-Roadmap.md` — RabbitMQ + MassTransit, database-per-service, API gateway, order saga, Docker Compose, Kubernetes, observability/security, cutover and monolith decommissioning
+- Extension ideas (CRM, HR, additional Finance features) — `Docs/Як можна розширити цей проєкт надалі.txt`
 
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–18 checked off)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–19 implemented, Stages 20–29 planned features, Stages 30–38 microservices migration)
+- `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

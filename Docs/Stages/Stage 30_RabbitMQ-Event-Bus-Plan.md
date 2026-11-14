@@ -1,0 +1,231 @@
+# 📋 План: RabbitMQ + MassTransit — зовнішня шина подій (Stage 30)
+
+Цей етап замінює in-process доставку міжконтекстних подій (`IMediator.Publish` + `OutboxProcessor`, Stage 23) на реальний брокер **RabbitMQ** через **MassTransit**, вводить окремий проєкт контрактів `ERP.Contracts` і бібліотеку `ERP.Messaging`. Моноліт залишається одним процесом, але вчиться публікувати/споживати події так, ніби сервіси вже розділені. Це фундамент для всіх наступних етапів виокремлення.
+
+> **Стан на старт (після Stage 29):** `core."OutboxMessages"` + `OutboxProcessor` публікують через `IMediator.Publish` у новому scope. Події (`OrderCreatedEvent`, `OrderCommittedEvent`, `OrderCancelledCommittedEvent`, `OrderStatusChangedCommittedEvent`, `PurchaseOrderReceivedEvent`, `StockLevelChangedEvent`, `ItemChangedEvent`) описані в `ERP.Core/Events`. Обробники — `INotificationHandler<T>` у модулях. `docker-compose.yml` містить лише `erp_db`. Health Checks і `/metrics` уже є (Stage 29).
+
+---
+
+## 🧭 Ключові рішення етапу
+
+* **MediatR лишається для команд/запитів усередині процесу.** `IMediator.Send` (CQRS, Stage 22) не змінюється. `IMediator.Publish` поступово витісняється шиною `IPublishEndpoint` для подій, що перетинають межі контекстів.
+* **Окремі контракти.** Усі integration events живуть у `ERP.Contracts` (новий проєкт, без EF/MediatR-залежностей). Модулі посилаються на контракти, а не на типи інших модулів.
+* **MassTransit як абстракція над RabbitMQ.** Топологія (exchanges/queues/DLQ) створюється автоматично через `ConfigureEndpoints`, retry-політики — декларативно. Версію MassTransit зафіксувати в `Directory.Packages.props` і перевірити ліцензійні умови (у новіших major-версіях MassTransit умови ліцензування змінювалися); за потреби — `RabbitMQ.Client` + власна тонка обгортка.
+* **Outbox стає bus-outbox.** `OutboxMessage` більше не викликає `IMediator.Publish` сам — він публікує через `IPublishEndpoint` (MassTransit EF Outbox), а `OutboxProcessor` стає аварійним/backfill-механізмом на час перехідного періоду.
+* **Dual-publish на час міграції.** Прапорець `Messaging:Mode = InProcess | Broker | Dual` дозволяє публікувати і в MediatR, і в RabbitMQ, доки всі обробники не переїдуть на consumers.
+* **At-least-once + ідемпотентність.** Кожен consumer отримує EF Inbox; бізнес-обробники перевіряють природні ключі (наприклад, `Invoices.OrderId`, `(WarehouseId, ItemId)`, `StockMovements.Reference`).
+* **Українські тексти, доступи, світла тема.** Повідомлення про помилки — українською; адмін-перегляд черг — лише `Admin`; жодних змін у дизайні наявних сторінок.
+
+---
+
+## 🏗 Крок 1. Інфраструктура RabbitMQ
+
+* [ ] Додати в `docker-compose.yml` сервіс `rabbitmq`:
+  ```yaml
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: erp_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: erp
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-erp_dev_password}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  ```
+* [ ] Додати `rabbitmqdata` у `volumes:`; оновити `.gitignore`/`.env.example` (пароль не комітити; значення за замовчуванням у compose — лише для локальної розробки).
+* [ ] Додати `RabbitMq`-секцію в `appsettings.json` (без пароля) і User Secrets для пароля:
+  ```json
+  "RabbitMq": {
+    "Host": "localhost",
+    "Port": 5672,
+    "VirtualHost": "/",
+    "Username": "erp",
+    "Password": "",
+    "PrefetchCount": 16,
+    "RetryLimit": 5,
+    "Enabled": true
+  }
+  ```
+* [ ] Увімкнути management-плагін (входить в `-management` образ) і перевірити `http://localhost:15672`.
+* [ ] Описати в `README.md` запуск брокера і скидання volume (`docker compose down -v`).
+
+---
+
+## 📦 Крок 2. Проєкт контрактів `ERP.Contracts`
+
+* [ ] Створити class library `ERP.Contracts` (net10.0, без EF Core / MediatR / MassTransit-залежностей, лише `System.Text.Json` за потреби).
+* [ ] Додати структуру за контекстами:
+  ```text
+  ERP.Contracts/
+    Common/IntegrationEvent.cs   // базовий record: MessageId, OccurredAt, CorrelationId?, CausationId?
+    Core/{ItemChangedIntegrationEvent, CustomerRegisteredIntegrationEvent, ...}
+    Inventory/{StockReservedIntegrationEvent, StockLevelChangedIntegrationEvent, ...}
+    Sales/{OrderSubmittedIntegrationEvent, OrderCommittedIntegrationEvent, ...}
+    Finance/{InvoiceIssuedIntegrationEvent, InvoicePaidIntegrationEvent, ...}
+    Analytics/...
+  ```
+* [ ] Визначити базовий контракт:
+  ```csharp
+  public abstract record IntegrationEvent
+  {
+      public Guid MessageId { get; init; } = Guid.NewGuid();
+      public DateTime OccurredAt { get; init; } = DateTime.UtcNow;
+      public string? CorrelationId { get; init; }
+      public string? CausationId { get; init; }
+  }
+  ```
+* [ ] Перенести/продублювати наявні події як integration-контракти (immutable `record`, лише примітиви та власні DTO, жодних EF-сутностей).
+* [ ] Зафіксувати правило версіонування: зворотносумісні зміни — додавання полів; несумісні — новий тип `...V2IntegrationEvent` і паралельна робота publisher/consumer.
+* [ ] Додати `ERP.Contracts` у `ModuloERP.slnx` і як `ProjectReference` до `ERP.Core`/модулів, яким потрібні контракти (без циклів).
+
+---
+
+## 🔌 Крок 3. Бібліотека `ERP.Messaging`
+
+* [ ] Створити `ERP.Messaging` (class library) з пакетами `MassTransit.RabbitMQ`, `MassTransit.EntityFrameworkCore` (версія — у `Directory.Packages.props`).
+* [ ] Реалізувати `RabbitMqOptions` + `AddErpMessaging(this IServiceCollection, IConfiguration)`:
+  ```csharp
+  services.AddMassTransit(x =>
+  {
+      x.SetKebabCaseEndpointNameFormatter();
+      x.AddConsumers(typeof(Program).Assembly);
+      x.AddEntityFrameworkOutbox<SalesDbContext>(o => { o.UsePostgres(); o.UseBusOutbox(); });
+      x.UsingRabbitMq((ctx, cfg) =>
+      {
+          cfg.Host(options.Host, options.Port, options.VirtualHost, h =>
+          {
+              h.Username(options.Username);
+              h.Password(options.Password);
+          });
+          cfg.PrefetchCount = options.PrefetchCount;
+          cfg.UseMessageRetry(r => r.Exponential(options.RetryLimit,
+              TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(2)));
+          cfg.ConfigureEndpoints(ctx);
+      });
+  });
+  ```
+* [ ] Налаштувати конвенції імен: `erp.{context}.{event}` для exchange, `{service}.{consumer}` для черг (`KebabCaseEndpointNameFormatter`).
+* [ ] Додати `UseHealthChecks("/health/ready")`-інтеграцію MassTransit (перевірка з'єднання з брокером) і метрики.
+* [ ] Додати `MessagingOptions`: `Mode` (`InProcess`/`Broker`/`Dual`), `Enabled`, `RetryLimit`, `PrefetchCount`, `OutboxEnabled`.
+
+---
+
+## 📤 Крок 4. Outbox → bus outbox
+
+* [ ] Для кожного DbContext, що публікує події (`SalesDbContext`, `InventoryDbContext`, `FinanceDbContext`, `CoreDbContext`), увімкнути EF Outbox MassTransit:
+  * таблиці `"OutboxMessage"`, `"OutboxState"`, `"InboxState"` у відповідній схемі;
+  * згенерувати міграції `AddMassTransitOutbox` для кожного контексту.
+* [ ] Замінити `IOutbox.EnqueueAsync` (Stage 23) на `IPublishEndpoint.Publish` **усередині** тієї ж транзакції (bus outbox перехоплює та зберігає повідомлення до коміту).
+* [ ] Залишити `core."OutboxMessages"` як історичний/аварійний журнал на перехідний період; після Stage 34 — видалити разом із `OutboxProcessor` (окремим пунктом у Stage 38).
+* [ ] Перевірити, що відкат бізнес-транзакції не залишає повідомлень у outbox (інтеграційний тест).
+* [ ] Додати метрику/ендпоінт `GET /api/core/outbox/status` (наявний з Stage 23) з полями `pending`, `failed`, `lastProcessedAt` для кожного контексту.
+
+---
+
+## 📥 Крок 5. Inbox та ідемпотентність consumer-ів
+
+* [ ] Для кожного сервісу/модуля, що споживає події, увімкнути EF Inbox (`o.UsePostgres()` + `InboxState`) у відповідному DbContext.
+* [ ] Перевести наявні `INotificationHandler<T>` на `IConsumer<TIntegrationEvent>`:
+  * Finance: `OrderCommittedIntegrationEvent` → створення інвойсу (зберегти унікальність `Invoices.OrderId`);
+  * Inventory: `OrderCommittedIntegrationEvent` → списання залишків + `StockMovement`, `OrderCancelledIntegrationEvent` → повернення;
+  * Analytics: `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent` → upsert проєкцій;
+  * Finance/Analytics: `InvoicePaidIntegrationEvent`, `InvoiceVoidedIntegrationEvent`.
+* [ ] Додати явну перевірку `MessageId` у `InboxState` (MassTransit робить це автоматично) і бізнес-дедуплікацію за природними ключами.
+* [ ] Для кожного consumer-а задокументувати: які події, які-side effects, які ключі ідемпотентності.
+
+---
+
+## 🔁 Крок 6. Перехідний режим (dual-publish)
+
+* [ ] Реалізувати `IEventPublisher` в `ERP.Core`:
+  * `InProcess` — лише `IMediator.Publish` (поточна поведінка);
+  * `Broker` — лише `IPublishEndpoint.Publish`;
+  * `Dual` — обидва, із захистом від подвійного ефекту (обробники мають бути ідемпотентними).
+* [ ] Перевести публікації по одному контексту: спочатку `Core` (`ItemChangedIntegrationEvent`), потім `Inventory`, `Sales`, `Finance`.
+* [ ] Після стабілізації в тестах і dev — перемкнути `Mode=Broker` і видалити MediatR-обробники міжконтекстних подій (залишити лише внутрішньомодульні).
+* [ ] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
+
+---
+
+## 🛠 Крок 7. Помилки, retry, DLQ
+
+* [ ] Налаштувати retry: immediate (3 спроби, 100–500 мс) + exponential (5 спроб), потім — `_error`-черга.
+* [ ] Налаштувати `ConfigureEndpoints` так, щоб DLQ не губились: `UseMessageRetry`, `UseCircuitBreaker`, `UseTimeout`.
+* [ ] Додати адмін-ендпоінти (`Admin` лише) для перегляду та повторної обробки:
+  * `GET /api/core/messaging/queues` — черги, кількість ready/unacked, consumers;
+  * `GET /api/core/messaging/dlq?queue=` — повідомлення з помилками;
+  * `POST /api/core/messaging/dlq/{id}/replay` — повторна публікація;
+  * `POST /api/core/messaging/dlq/{id}/discard` — видалення.
+* [ ] Переконатися, що DLQ-ендпоінти використовують існуючий стиль помилок українською (`Не вдалося...`) і не ламають RBAC (`Admin`/`Manager` за потребою).
+
+---
+
+## 🎨 Крок 8. Frontend (мінімальне)
+
+* [ ] Зовнішні контракти не змінюються — Angular-сторінки не редагуються.
+* [ ] Опційно: сторінка адміністратора «Черга повідомлень» (DLQ) з `UiTable` + кнопками повтору; якщо додається — виконати правила `AGENTS.md` (унікальні `id`, `UiModal`, кнопки `gap-3 pt-2`).
+* [ ] Перевірити, що помилки брокера не просочуються користувачу як 500 без зрозумілого українського тексту.
+
+---
+
+## 🧪 План тестів (backend)
+
+* [ ] `MessagingPublishTests`:
+  * створення замовлення → повідомлення в RabbitMQ з правильним типом/routing key і `MessageId`;
+  * відкат транзакції (недостатньо товару) → жодного повідомлення;
+  * `Mode=InProcess` не публікує в брокер (зворотна сумісність).
+* [ ] `MessagingConsumeTests`:
+  * Finance створює інвойс з `OrderCommittedIntegrationEvent` рівно один раз;
+  * повторна доставка того ж `MessageId` не створює другий інвойс (Inbox + `Invoices.OrderId`);
+  * Inventory-списання не подвоюється при повторі.
+* [ ] `MessagingRetryTests`: збій consumer-а → retry → `_error`-черга; повторна обробка з DLQ відновлює стан.
+* [ ] `MessagingHealthTests`: `/health/ready` unhealthy при вимкненому брокері; healthy після підйому.
+* [ ] Тести з Testcontainers: PostgreSQL + RabbitMQ (`Testcontainers.RabbitMq`), ізоляція черг унікальним префіксом на тест-клас.
+* [ ] Оновити наявні тести, що розраховують на синхронний `IMediator.Publish`: дочекатися обробки (polling/`IBusControl`), не використовувати `Thread.Sleep`.
+
+---
+
+## 📚 Документація та фінальна верифікація
+
+* [ ] Оновити `README.md`: RabbitMQ у стеку, `ERP.Contracts`/`ERP.Messaging`, `Messaging:Mode`, DLQ-ендпоінти, команда запуску брокера.
+* [ ] Оновити `ERP.API.http`: приклади DLQ-ендпоінтів і статусу outbox.
+* [ ] Додати ADR `Docs/ADR/0001-rabbitmq-masstransit.md`: чому RabbitMQ, чому MassTransit, ліцензійні міркування, політика retry.
+* [ ] Ручний E2E:
+  1. `docker compose up -d` → PostgreSQL + RabbitMQ;
+  2. створити замовлення через Swagger → у RabbitMQ Management з'явилась черга й повідомлення;
+  3. Finance-інвойс створився; повторити публікацію того ж повідомлення → дубля немає;
+  4. зупинити RabbitMQ → `/health/ready` unhealthy; підняти → healthy, накопичені повідомлення обробились.
+* [ ] `dotnet test`, `ng test`, `ng build` — зелені.
+
+---
+
+## 🚫 Поза межами Stage 30
+
+* Фізичне розділення сервісів і БД — Stage 32+.
+* Saga/розподілені транзакції — Stage 33.
+* Kubernetes — Stage 36.
+* Перехід на Kafka/Azure Service Bus.
+* Гарантія exactly-once (використовуємо at-least-once + ідемпотентність).
+* Outbox cleanup/архівування як окремий фоновий процес.
+
+---
+
+## ✅ Критерії готовності
+
+* [ ] RabbitMQ піднімається з `docker-compose.yml`, має healthcheck і Management UI.
+* [ ] `ERP.Contracts` містить версіоновані integration events; модулі не посилаються на EF-типи одне одного.
+* [ ] `ERP.Messaging` налаштовує MassTransit, retry, DLQ, health-перевірки й метрики.
+* [ ] Усі міжконтекстні події публікуються через EF Outbox і споживаються через Inbox.
+* [ ] Повторна доставка повідомлення не створює дублікатів (інвойс, рух складу, проєкція).
+* [ ] Є адмін-ендпоінти перегляду/повтору DLQ; доступ лише `Admin`.
+* [ ] `Messaging:Mode=Broker` працює; `InProcess` лишається як аварійний перемикач.
+* [ ] Health Checks враховують брокер; `/metrics` містить метрики черг.
+* [ ] `dotnet test`, `ng test`, `ng build` — зелені; README/ADR оновлені.
