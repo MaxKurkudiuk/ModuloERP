@@ -9,4 +9,5 @@ public interface ISalesService
     Task<IReadOnlyList<OrderDetailsDto>> GetOrdersAsync();
     Task<OrderDetailsDto> GetOrderAsync(int id);
     Task<OrderDetailsDto> UpdateOrderStatusAsync(int id, OrderStatus status);
+    Task<OrderDetailsDto> UpdateOrderPaymentStatusAsync(int id, PaymentStatus status);
 }

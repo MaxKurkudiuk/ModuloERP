@@ -1,18 +1,18 @@
-<div class="space-y-6">
+<div id="page-order-create" class="space-y-6">
   <div class="flex items-center justify-between">
-    <h2 class="text-2xl font-bold text-slate-800">Нове замовлення</h2>
+    <h2 id="heading-order-create" class="text-2xl font-bold text-slate-800">Нове замовлення</h2>
   </div>
 
   @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-order-create" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-order-create" class="text-sm text-slate-500">Завантаження…</p>
   } @else {
-    <form [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
+    <form id="form-order-create" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
       <div class="grid gap-4 md:grid-cols-3">
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700" for="warehouse">
@@ -104,8 +104,9 @@
           Разом: {{ money(total()) }}
         </p>
         <div class="flex gap-3">
-          <app-ui-button variant="secondary" (click)="cancel()">Скасувати</app-ui-button>
+          <app-ui-button id="btn-cancel-order" variant="secondary" (click)="cancel()">Скасувати</app-ui-button>
           <app-ui-button
+            id="btn-save-order"
             type="submit"
             [isLoading]="isSaving()"
             [disabled]="isSaving() || form.invalid"

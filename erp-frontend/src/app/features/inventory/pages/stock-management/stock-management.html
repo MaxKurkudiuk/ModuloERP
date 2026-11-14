@@ -1,8 +1,8 @@
-<div class="space-y-6">
+<div id="page-stock-management" class="space-y-6">
   <div>
     <a routerLink="/inventory" class="text-sm text-blue-600 hover:text-blue-800">← Склади</a>
     <div class="mt-1 flex items-center justify-between">
-      <h2 class="text-2xl font-bold text-slate-800">
+      <h2 id="heading-stock-management" class="text-2xl font-bold text-slate-800">
         {{ warehouseName() ?? 'Склад #' + id() }}
       </h2>
       <div class="flex items-center gap-3">
@@ -13,26 +13,26 @@
         >
           Історія операцій →
         </a>
-        <app-ui-button variant="success" (click)="openModal()">Провести операцію</app-ui-button>
+        <app-ui-button id="btn-stock-operate" variant="success" (click)="openModal()">Провести операцію</app-ui-button>
       </div>
     </div>
   </div>
 
   @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-stock-management" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-stock-management" class="text-sm text-slate-500">Завантаження…</p>
   } @else {
-    <app-ui-table [data]="tableRows()" [columns]="columns" />
+    <app-ui-table id="table-stock-management" [data]="tableRows()" [columns]="columns" />
   }
 </div>
 
-<app-ui-modal [(isOpen)]="showModal" title="Оприбуткування / списання / переміщення">
-  <form [formGroup]="form" (ngSubmit)="save()" class="space-y-4">
+<app-ui-modal id="modal-stock-operate" [(isOpen)]="showModal" title="Оприбуткування / списання / переміщення">
+  <form id="form-stock-operate" [formGroup]="form" (ngSubmit)="save()" class="space-y-4">
     <div class="relative">
       <div class="mb-1 flex items-center justify-between">
         <label class="block text-sm font-medium text-slate-700" for="item-search">
@@ -40,6 +40,7 @@
         </label>
         @if (!isCreatingItem()) {
           <button
+            id="btn-quick-create-item"
             type="button"
             (click)="startQuickCreate()"
             class="text-sm font-medium text-blue-600 hover:text-blue-800"
@@ -71,10 +72,11 @@
             <p class="text-sm text-red-600">{{ quickError() }}</p>
           }
           <div class="flex justify-end gap-3 pt-2">
-            <app-ui-button variant="secondary" (click)="cancelQuickCreate()">
+            <app-ui-button id="btn-cancel-quick-item" variant="secondary" (click)="cancelQuickCreate()">
               Скасувати
             </app-ui-button>
             <app-ui-button
+              id="btn-save-quick-item"
               type="button"
               (click)="saveQuickItem()"
               [isLoading]="isQuickSaving()"
@@ -183,8 +185,9 @@
       <p class="text-sm text-red-600">{{ saveError() }}</p>
     }
     <div class="flex justify-end gap-3 pt-2">
-      <app-ui-button variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
+      <app-ui-button id="btn-cancel-stock-operate" variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
       <app-ui-button
+        id="btn-save-stock-operate"
         type="submit"
         [isLoading]="isSaving()"
         [disabled]="isSaving() || form.invalid || selectedItem() === null"

@@ -1,5 +1,5 @@
 <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-  <table class="min-w-full divide-y divide-gray-200">
+  <table [attr.id]="id" class="min-w-full divide-y divide-gray-200">
     <thead class="bg-slate-50">
       <tr>
         @for (col of columns; track col.key) {

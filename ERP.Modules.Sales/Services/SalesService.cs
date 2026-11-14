@@ -7,14 +7,16 @@ using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Sales.Services;
 
-public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator) : ISalesService
+public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator, ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly IMediator _mediator = mediator;
+    private readonly ILogger<SalesService> _logger = logger;
 
     public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
     {
@@ -78,6 +80,48 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
 
             await transaction.CommitAsync();
 
+            // Stage 19.2: publish post-commit event for Finance invoicing.
+            // The order is already committed, so a publishing failure must not
+            // return 500 to the client — the invoice can be generated via /sync.
+            try
+            {
+                var itemCodes = await _coreDb.Items
+                    .AsNoTracking()
+                    .Where(i => itemIds.Contains(i.Id))
+                    .Select(i => new { i.Id, i.Code, i.Name })
+                    .ToDictionaryAsync(i => i.Id);
+
+                await _mediator.Publish(new OrderCommittedEvent
+                {
+                    OrderId = order.Id,
+                    UserId = order.UserId,
+                    WarehouseId = dto.WarehouseId,
+                    CustomerInfo = order.CustomerInfo,
+                    TotalAmount = order.TotalAmount,
+                    CreatedAt = order.CreatedAt,
+                    Items = order.Items.Select(i =>
+                    {
+                        itemCodes.TryGetValue(i.ItemId, out var item);
+                        return new OrderInvoiceItem
+                        {
+                            ItemId = i.ItemId,
+                            Code = item?.Code ?? "—",
+                            Name = item?.Name ?? "—",
+                            Quantity = i.Quantity,
+                            UnitPrice = i.PriceAtSale,
+                        };
+                    }).ToList(),
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to publish OrderCommittedEvent for order {OrderId}. " +
+                    "Invoice can be generated via POST /api/finance/invoices/sync.",
+                    order.Id);
+            }
+
             return await GetOrderAsync(order.Id);
         }
         catch
@@ -121,6 +165,18 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             [OrderStatus.Cancelled] = [],
         };
 
+    // Allowed payment-status transitions (terminal: Cancelled).
+    // Unpaid → Paid | Cancelled
+    // Paid   → Cancelled
+    // Cancelled → (terminal, no changes)
+    private static readonly IReadOnlyDictionary<PaymentStatus, PaymentStatus[]> AllowedPaymentTransitions =
+        new Dictionary<PaymentStatus, PaymentStatus[]>
+        {
+            [PaymentStatus.Unpaid] = [PaymentStatus.Paid, PaymentStatus.Cancelled],
+            [PaymentStatus.Paid] = [PaymentStatus.Cancelled],
+            [PaymentStatus.Cancelled] = [],
+        };
+
     public async Task<OrderDetailsDto> UpdateOrderStatusAsync(int id, OrderStatus status)
     {
         var order = await _salesDb.Orders
@@ -156,6 +212,9 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                         "відвантаження, повернення залишків неможливе.");
                 }
                 order.RefundRequired = wasPaid;
+                // Скидаємо статус оплати при скасуванні замовлення:
+                // клієнт може запросити новий рахунок на іншу юрособу.
+                order.PaymentStatus = PaymentStatus.Unpaid;
             }
 
             await _salesDb.SaveChangesAsync();
@@ -177,6 +236,29 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             }
 
             await transaction.CommitAsync();
+
+            // Stage 19.2: publish post-commit cancellation event for Finance.
+            if (status == OrderStatus.Cancelled)
+            {
+                try
+                {
+                    await _mediator.Publish(new OrderCancelledCommittedEvent
+                    {
+                        OrderId = order.Id,
+                        WasPaid = wasPaid,
+                        TotalAmount = order.TotalAmount,
+                        CancelledAt = DateTime.UtcNow,
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Failed to publish OrderCancelledCommittedEvent for order {OrderId}.",
+                        order.Id);
+                }
+            }
+
             return await GetOrderAsync(id);
         }
         catch
@@ -184,6 +266,38 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             await transaction.RollbackAsync();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Updates only the payment status of an order, without touching the
+    /// logistics status (<see cref="OrderStatus"/>) and without creating
+    /// any stock movements. Used by Finance when an invoice is marked
+    /// paid or cancelled.
+    /// </summary>
+    public async Task<OrderDetailsDto> UpdateOrderPaymentStatusAsync(int id, PaymentStatus status)
+    {
+        var order = await _salesDb.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={id} не знайдено.");
+
+        if (order.PaymentStatus == status)
+        {
+            return await GetOrderAsync(id);
+        }
+
+        if (!AllowedPaymentTransitions.TryGetValue(order.PaymentStatus, out var allowed)
+            || !allowed.Contains(status))
+        {
+            throw new InvalidOperationException(
+                $"Неможливо перевести статус оплати замовлення {id} " +
+                $"з {order.PaymentStatus} у {status}.");
+        }
+
+        order.PaymentStatus = status;
+        await _salesDb.SaveChangesAsync();
+
+        return await GetOrderAsync(id);
     }
 
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
@@ -199,6 +313,7 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             Id = o.Id,
             UserId = o.UserId,
             Status = o.Status,
+            PaymentStatus = o.PaymentStatus,
             TotalAmount = o.TotalAmount,
             CreatedAt = o.CreatedAt,
             CustomerInfo = o.CustomerInfo,

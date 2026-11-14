@@ -40,7 +40,12 @@ export const routes: Routes = [
         path: 'profile',
         loadChildren: () =>
           import('./features/profile/profile.routes').then((m) => m.PROFILE_ROUTES),
-      }
+      },
+      {
+        path: 'finance',
+        loadChildren: () =>
+          import('./features/finance/finance.routes').then((m) => m.FINANCE_ROUTES),
+      },
     ]
   }
 ];

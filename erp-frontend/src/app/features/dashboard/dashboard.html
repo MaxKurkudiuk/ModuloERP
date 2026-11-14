@@ -1,50 +1,51 @@
-<div class="space-y-6">
-  <h2 class="text-2xl font-bold text-slate-800">Дашборд</h2>
+<div id="page-dashboard" class="space-y-6">
+  <h2 id="heading-dashboard" class="text-2xl font-bold text-slate-800">Дашборд</h2>
 
   <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-    <div class="bg-white rounded-lg border p-6">
+    <div id="kpi-items-count" class="bg-white rounded-lg border p-6">
       <p class="text-sm text-slate-500">Товарів у каталозі</p>
       @if (isLoadingSummary()) {
-        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+        <div id="loading-items-count" class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
       } @else if (summaryError() !== null) {
-        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+        <p id="error-items-count" class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
       } @else {
         <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.itemsCount }}</p>
       }
     </div>
-    <div class="bg-white rounded-lg border p-6">
+    <div id="kpi-warehouses-count" class="bg-white rounded-lg border p-6">
       <p class="text-sm text-slate-500">Складів</p>
       @if (isLoadingSummary()) {
-        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+        <div id="loading-warehouses-count" class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
       } @else if (summaryError() !== null) {
-        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+        <p id="error-warehouses-count" class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
       } @else {
         <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.warehousesCount }}</p>
       }
     </div>
-    <div class="bg-white rounded-lg border p-6">
+    <div id="kpi-active-orders" class="bg-white rounded-lg border p-6">
       <p class="text-sm text-slate-500">Замовлень за місяць</p>
       @if (isLoadingSummary()) {
-        <div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
+        <div id="loading-active-orders" class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження"></div>
       } @else if (summaryError() !== null) {
-        <p class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
+        <p id="error-active-orders" class="text-sm text-red-600 mt-2">{{ summaryError() }}</p>
       } @else {
         <p class="text-3xl font-bold text-slate-800 mt-2">{{ summary()?.activeOrdersThisMonth }}</p>
       }
     </div>
   </div>
 
-  <div class="bg-white rounded-lg border p-6 space-y-4">
-    <h3 class="text-lg font-semibold text-slate-800">Критичні залишки (Потребують оприбуткування)</h3>
+  <div id="section-low-stock" class="bg-white rounded-lg border p-6 space-y-4">
+    <h3 id="heading-low-stock" class="text-lg font-semibold text-slate-800">Критичні залишки (Потребують оприбуткування)</h3>
     @if (lowStockError() !== null) {
-      <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <p id="error-low-stock" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         {{ lowStockError() }}
       </p>
     }
     @if (isLoadingLowStock()) {
-      <p class="text-sm text-slate-500">Завантаження…</p>
+      <p id="loading-low-stock" class="text-sm text-slate-500">Завантаження…</p>
     } @else {
       <app-ui-table
+        id="table-low-stock"
         [data]="lowStockRows()"
         [columns]="lowStockColumns"
         [rowClass]="lowStockRowClass"

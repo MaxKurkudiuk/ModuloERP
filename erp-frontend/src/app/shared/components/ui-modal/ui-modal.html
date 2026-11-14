@@ -1,10 +1,12 @@
 @if (isOpen) {
   <div
+    [attr.id]="id"
     class="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50 p-4"
     (click)="close()"
   >
     <div
-      class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden"
+      class="bg-white rounded-lg shadow-xl w-full overflow-hidden"
+      [class]="class ?? 'max-w-lg'"
       (click)="$event.stopPropagation()"
     >
       <div class="flex items-center justify-between px-6 py-4 border-b">

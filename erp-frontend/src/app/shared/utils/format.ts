@@ -16,6 +16,21 @@ export function formatMoney(value: number | string): string {
   return `${UAH_FORMAT.format(amount)} ₴`;
 }
 
+// 12999.5 USD → "12 999,50 USD", 100 EUR → "100,00 EUR".
+export function formatCurrency(value: number | string, currency: string): string {
+  const amount = Number(value);
+  if (!isFinite(amount)) {
+    return String(value);
+  }
+  const fmt = new Intl.NumberFormat('uk-UA', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return fmt.format(amount);
+}
+
 // Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".
 // Accepts "0843422312", "+380843422312", "+38 (084) 342 23 12", "084 342-23-12".
 // Anything that is not a 10-digit local number (after 380→0 reduction)

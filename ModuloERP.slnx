@@ -5,4 +5,5 @@
   <Project Path="ERP.Modules.Inventory/ERP.Modules.Inventory.csproj" />
   <Project Path="ERP.Modules.Sales/ERP.Modules.Sales.csproj" />
   <Project Path="ERP.Modules.Analytics/ERP.Modules.Analytics.csproj" />
+  <Project Path="ERP.Modules.Finance/ERP.Modules.Finance.csproj" />
 </Solution>

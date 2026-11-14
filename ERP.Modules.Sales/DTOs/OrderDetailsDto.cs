@@ -7,6 +7,7 @@ public class OrderDetailsDto
     public int Id { get; set; }
     public int UserId { get; set; }
     public OrderStatus Status { get; set; }
+    public PaymentStatus PaymentStatus { get; set; }
     public decimal TotalAmount { get; set; }
     public DateTime CreatedAt { get; set; }
 

@@ -1,9 +1,9 @@
-<div class="space-y-6">
+<div id="page-movements" class="space-y-6">
   <div class="flex items-center justify-between">
-    <h2 class="text-2xl font-bold text-slate-800">Історія операцій</h2>
+    <h2 id="heading-movements" class="text-2xl font-bold text-slate-800">Історія операцій</h2>
   </div>
 
-  <div class="flex flex-wrap items-end gap-3">
+  <div id="filter-movements" class="flex flex-wrap items-end gap-3">
     <div>
       <label class="mb-1 block text-sm font-medium text-slate-700" for="movement-warehouse">
         Склад
@@ -63,20 +63,20 @@
         class="rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
       />
     </div>
-    <app-ui-button variant="secondary" (click)="resetFilters()">Скинути</app-ui-button>
+    <app-ui-button id="btn-reset-filters" variant="secondary" (click)="resetFilters()">Скинути</app-ui-button>
   </div>
 
   @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-movements" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-movements" class="text-sm text-slate-500">Завантаження…</p>
   } @else {
     <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table class="min-w-full divide-y divide-gray-200">
+      <table id="table-movements" class="min-w-full divide-y divide-gray-200">
         <thead class="bg-slate-50">
           <tr>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
@@ -136,7 +136,7 @@
             </tr>
           } @empty {
             <tr>
-              <td colspan="7" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td id="empty-movements" colspan="7" class="px-6 py-8 text-center text-sm text-slate-500">
                 Немає даних для відображення
               </td>
             </tr>
@@ -146,12 +146,12 @@
     </div>
 
     @if (totalPages() > 1) {
-      <div class="flex items-center justify-end gap-3">
+      <div class="flex items-center justify-end gap-3" id="pagination-movements">
         <p class="text-sm text-slate-500">Сторінка {{ page() }} з {{ totalPages() }}</p>
-        <app-ui-button variant="secondary" [disabled]="page() <= 1" (click)="prevPage()">
+        <app-ui-button id="btn-prev-movement" variant="secondary" [disabled]="page() <= 1" (click)="prevPage()">
           Назад
         </app-ui-button>
-        <app-ui-button variant="secondary" [disabled]="page() >= totalPages()" (click)="nextPage()">
+        <app-ui-button id="btn-next-movement" variant="secondary" [disabled]="page() >= totalPages()" (click)="nextPage()">
           Вперед
         </app-ui-button>
       </div>

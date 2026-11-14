@@ -38,6 +38,13 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Unpaid");
+
                     b.Property<bool>("RefundRequired")
                         .HasColumnType("boolean");
 

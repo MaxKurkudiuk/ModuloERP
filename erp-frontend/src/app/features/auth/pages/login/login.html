@@ -1,22 +1,24 @@
 <app-auth-card title="Вхід" subtitle="ModuloERP">
-  <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
+  <form id="form-login" [formGroup]="form" (ngSubmit)="submit()" class="space-y-4">
     <app-ui-input
+      id="input-login-email"
       [control]="form.controls.email"
       label="Email"
       type="email"
       placeholder="admin@erp.local"
     />
     <app-ui-input
+      id="input-login-password"
       [control]="form.controls.password"
       label="Пароль"
       type="password"
       placeholder="••••••••"
     />
     @if (error()) {
-      <p class="text-sm text-red-600">{{ error() }}</p>
+      <p id="error-login" class="text-sm text-red-600">{{ error() }}</p>
     }
     <div class="py-2">
-      <app-ui-button type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
+      <app-ui-button id="btn-login" type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
         Увійти
       </app-ui-button>
     </div>
@@ -24,6 +26,6 @@
 
   <p class="text-sm text-slate-600">
     Немає акаунта?
-    <a routerLink="/register" class="text-blue-600 hover:text-blue-800">Зареєструватися</a>
+    <a id="link-register" routerLink="/register" class="text-blue-600 hover:text-blue-800">Зареєструватися</a>
   </p>
 </app-auth-card>
