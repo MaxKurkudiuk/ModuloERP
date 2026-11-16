@@ -1,6 +1,6 @@
 ﻿namespace ERP.API.Extensions;
 
-public static class MediatRExtansion
+public static class MediatRExtension
 {
     public static void ConfigureMediatR(this WebApplicationBuilder builder)
     {
