@@ -96,6 +96,30 @@ public class TestFixture : IAsyncLifetime
         return body.GetProperty("token").GetString()!;
     }
 
+    public async Task<string> LoginAsAdminAsync()
+    {
+        var email = $"admin-{Guid.NewGuid():N}@erp.local";
+        const string password = "Erp_Test123!";
+
+        var register = await Client.PostAsJsonAsync("/api/auth/register", new
+        {
+            firstName = "Тест",
+            lastName = "Адмін",
+            email,
+            password,
+            role = 0, // Admin
+        });
+        register.EnsureSuccessStatusCode();
+
+        await ActivateUserAsync(email);
+
+        var login = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        login.EnsureSuccessStatusCode();
+
+        var body = await login.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("token").GetString()!;
+    }
+
     public async Task<string> LoginAsWarehouseWorkerAsync()
     {
         var email = $"worker-{Guid.NewGuid():N}@erp.local";

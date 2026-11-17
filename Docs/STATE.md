@@ -28,7 +28,7 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
   `detect-changes --scope all` → medium risk, affected flows `AdjustStock`/`TransferStock`
   (covered by tests).
 
-**Step 2 — suppliers, terms and price lists** (2026-11-17, uncommitted)
+**Step 2 — suppliers, terms and price lists** (2026-11-17, committed as `0369b0b`)
 
 - `Supplier` extended with the full column set (contact/address, `PaymentTermsDays`,
   `DeliveryTerms`, `MinOrderAmount`, `Currency` DB default `"UAH"`, `LeadTimeDays`,
@@ -68,7 +68,7 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
   duplicate `ItemId` grouping, price from request → active `SupplierItem` → 400,
   snapshots + totals in supplier currency, Draft-only update (line replacement),
   two-phase number (`TMP-…` → `PO-{yyyy}-{id:D6}`) inside one transaction,
-  status transitions with timestamps. `receive` is **status-only** in Step 3.
+  status transitions with timestamps. `receive` was status-only in Step 3.
 - Validators `CreatePurchaseOrderValidator` (+ item validator); `PurchaseOrdersController`
   at `api/purchasing/orders` (7 routes, Admin/Manager only).
 - `PurchasingExtension` registers `IPurchaseOrderService`.
@@ -78,6 +78,31 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
   `detect-changes --scope all` → medium risk, 3 affected flows — all new
   (`CreateOrder → PurchaseOrder(Item)`, `UpdateOrder → PurchaseOrderItem`), no
   pre-existing flow touched.
+
+**Step 4 — receiving + Inventory integration** (2026-11-17, uncommitted)
+
+- `ERP.Core/Events/PurchaseOrderReceivedEvent.cs` (immutable, items carry
+  `ItemId`/`Quantity`/`UnitCost`/`Currency`).
+- `PurchaseOrderService`: injects `IMediator` + `ILogger`; `ReceiveOrderAsync(id,
+  receivedBy)` commits `Received`/`ReceivedAt` **first**, then publishes the event in
+  `try/catch` (a failing Inventory handler is logged, not returned; repeat receive is a
+  no-op without republishing). New `RepostAsync(id, actor)` for `Received` orders only
+  (else 400).
+- `PurchaseOrdersController`: `receive` passes the JWT actor; new
+  `POST /{id}/repost` with method-level `[Authorize(Roles = "Admin")]`.
+- Inventory `EventHandlers/PurchaseOrderReceivedEventHandler.cs`: document-level
+  idempotency on `Reference = "PO-{id}"`, `Stock` upsert by `(WarehouseId, ItemId)`,
+  `Inbound` movements (`SourceWarehouseId`, `TargetWarehouseId = null`), one
+  `SaveChanges`. Discovered automatically (Inventory assembly already registered).
+- `StockMovementDto` + `InventoryService.GetMovementsAsync` expose `Reference`, so the
+  journal shows `PO-…`.
+- `TestFixture.LoginAsAdminAsync()` added for the Admin-only repost test.
+- No migration: `Reference` + unique index `(Reference, ItemId)` came from Step 1.
+- `ERP.IntegrationTests/PurchaseReceiptTests.cs`: 9 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 121/121`;
+  `detect-changes --scope all` → high risk, 12 affected flows — all new/changed
+  (`ReceiveOrder`/`RepostOrder`, `GetMovements`); `AdjustStock`/`TransferStock`
+  untouched.
 
 ### Modified files (step 3)
 
@@ -93,17 +118,35 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `ERP.IntegrationTests/PurchaseOrderTests.cs`, new
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+### Modified files (step 4)
+
+- `ERP.Core/Events/PurchaseOrderReceivedEvent.cs`, new
+- `ERP.Modules.Inventory/EventHandlers/PurchaseOrderReceivedEventHandler.cs`, new
+- `ERP.Modules.Inventory/DTOs/StockMovementDto.cs` (+ `Reference`)
+- `ERP.Modules.Inventory/Services/InventoryService.cs` (map `Reference`)
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`
+  (mediator/logger, receive actor, repost)
+- `ERP.API/Controllers/PurchaseOrdersController.cs` (actor + `/repost`)
+- `ERP.IntegrationTests/TestFixture.cs` (`LoginAsAdminAsync`)
+- `ERP.IntegrationTests/PurchaseReceiptTests.cs`, new
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 4 — receiving + Inventory integration:
-- `ERP.Core/Events/PurchaseOrderReceivedEvent` (items with id/qty/cost/currency).
-- `ReceiveOrderAsync` publishes the event **after commit** (`try/catch` + `ILogger`);
-  add `POST /api/purchasing/orders/{id}/repost` (Admin, Received only).
-- Inventory `PurchaseOrderReceivedEventHandler`: idempotent on
-  `StockMovement.Reference = "PO-{id}"`, upserts `Stock`, writes `Inbound` movements
-  (`SourceWarehouseId = WarehouseId`, `TargetWarehouseId = null`) in one `SaveChanges`.
-- Ensure cancel of Draft/Ordered creates no movements; `Received` cannot be cancelled.
-- `PurchaseReceiptTests` (receive → stocks + movements, idempotency, 400/404, 401/403).
+Step 5 — Reorder Points and automatic drafts:
+- `ReorderRule` entity columns (`MinQuantity`/`TargetQuantity`, unique
+  `(WarehouseId, ItemId)` already configured) + migration.
+- `ReorderRulesController` (`GET/POST/PUT/DELETE`, deactivate), validators
+  (`TargetQuantity > MinQuantity ≥ 0`, active warehouse/item/supplier).
+- `GET /api/purchasing/reorder/suggestions` — read `inventory.Stocks`, compute
+  `max(Target − current, SupplierItem.MinOrderQuantity)`, return skip reasons.
+- `IReorderService.GenerateDraftsAsync(actor)` — active rules where
+  `current <= MinQuantity`, skip without price/open order, group by
+  `(SupplierId, WarehouseId)`, one `Draft` with `Source = AutoReorder` per group, all in
+  one Purchasing transaction; `POST /api/purchasing/reorder/generate`.
+- `ReorderBackgroundService` gated by `Purchasing:AutoReorderEnabled` (tests set false)
+  and `Purchasing:ReorderIntervalHours` (default 24).
+- `ReorderTests` per the plan's test section.
 
 ### Notes
 
@@ -124,3 +167,7 @@ Step 4 — receiving + Inventory integration:
   after adding a migration — run it without `--no-build`.
 - `detect-changes` reads `git diff`, so brand-new untracked files are not listed in
   `changed_symbols`; their flows still appear via modified entities.
+- Receipt idempotency lives in two places: the handler's document-level check on
+  `Reference = "PO-{id}"` and the filtered unique index `(Reference, ItemId)` as the
+  concurrency backstop. `receive` on an already-Received order is a no-op and does **not**
+  republish; `repost` is the explicit repair path (Admin only).

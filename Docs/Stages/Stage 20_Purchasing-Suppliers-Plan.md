@@ -87,17 +87,19 @@
 
 ## 📦 Крок 4. Бекенд: отримання товару та інтеграція зі `StockMovement`
 
-* [ ] У `ERP.Core/Events` створити immutable `PurchaseOrderReceivedEvent`: `PurchaseOrderId`, `Number`, `WarehouseId`, `ReceivedBy`, `ReceivedAt`, `Items` (`ItemId`, `Quantity`, `UnitCost`, `Currency`).
-* [ ] `POST /api/purchasing/orders/{id}/receive` (Admin/Manager) дозволений лише зі статусу `Ordered`; у транзакції Purchasing виставити `Received`/`ReceivedAt`, зберегти, закомітити. Після коміту опублікувати подію в `try/catch` + `ILogger` (збій Inventory не повинен «вішати» HTTP-відповідь; є повторне проведення).
-* [ ] Inventory `EventHandlers/PurchaseOrderReceivedEventHandler.cs`:
+* [x] У `ERP.Core/Events` створити immutable `PurchaseOrderReceivedEvent`: `PurchaseOrderId`, `Number`, `WarehouseId`, `ReceivedBy`, `ReceivedAt`, `Items` (`ItemId`, `Quantity`, `UnitCost`, `Currency`).
+* [x] `POST /api/purchasing/orders/{id}/receive` (Admin/Manager) дозволений лише зі статусу `Ordered`; у транзакції Purchasing виставити `Received`/`ReceivedAt`, зберегти, закомітити. Після коміту опублікувати подію в `try/catch` + `ILogger` (збій Inventory не повинен «вішати» HTTP-відповідь; є повторне проведення).
+* [x] Inventory `EventHandlers/PurchaseOrderReceivedEventHandler.cs`:
   * `INotificationHandler<PurchaseOrderReceivedEvent>`;
   * якщо вже є `StockMovement` з `Reference = $"PO-{event.PurchaseOrderId}"` — вийти (ідемпотентність);
   * для кожної позиції знайти/створити `Stock` на вказаному складі, додати кількість, `UpdatedAt=UtcNow`;
   * додати `StockMovement` з `Type=Inbound`, `SourceWarehouseId=WarehouseId`, `TargetWarehouseId=null`, `Quantity`, `Reference="PO-{id}"`, `CreatedBy=event.ReceivedBy`;
   * усі зміни — одним `SaveChanges`/транзакцією: або весь документ проведено, або жодна позиція не змінилась.
-* [ ] `POST /api/purchasing/orders/{id}/repost` (Admin): дозволити лише для `Received`, повторно опублікувати подію; Inventory-обробник пропустить уже проведені рухи (кнопка «Повторити проведення» для звірки).
-* [ ] Перевірити, що скасування `Draft`/`Ordered` не створює рухів і не змінює залишки; `Received` скасувати не можна.
-* [ ] У `StockMovementDto`/журналі за потреби показати `Reference` (щоб було видно `PO-…`); якщо поле не виводиться — достатньо `CreatedBy`, але `Reference` лишається в БД для ідемпотентності.
+* [x] `POST /api/purchasing/orders/{id}/repost` (Admin): дозволити лише для `Received`, повторно опублікувати подію; Inventory-обробник пропустить уже проведені рухи (кнопка «Повторити проведення» для звірки).
+* [x] Перевірити, що скасування `Draft`/`Ordered` не створює рухів і не змінює залишки; `Received` скасувати не можна.
+* [x] У `StockMovementDto`/журналі за потреби показати `Reference` (щоб було видно `PO-…`); якщо поле не виводиться — достатньо `CreatedBy`, але `Reference` лишається в БД для ідемпотентності.
+
+> Крок 4: міграція не потрібна — `StockMovement.Reference` та унікальний індекс `(Reference, ItemId)` створені ще в кроці 1. Повторний `receive` — no-op без повторної публікації; `repost` — явний ремонтний шлях (лише Admin). `Reference` тепер видно в `GET /api/stocks/movements`. Тести: `PurchaseReceiptTests` (9).
 
 ---
 
@@ -177,9 +179,9 @@
 
 ## 🧪 План тестів (backend)
 
-* [ ] `SupplierTests`: CRUD, унікальність коду без урахування регістру, м'яка деактивація, валідація email/телефону/валют, upsert прайсу, 401/403.
-* [ ] `PurchaseOrderTests`: створення чернетки з цінами з прайсу, ручні ціни, підсумки, редагування лише `Draft`, переходи `Draft→Ordered→Received`, заборона скасування `Received`, скасування не змінює залишки, 401/403.
-* [ ] `PurchaseReceiptTests`: `receive` створює `Inbound`-рухи з `Reference="PO-{id}"` і збільшує `Stocks`; повторний `receive`/`repost` не дублює; неіснуючий товар/склад → 400/404; рухи видно в `GET /api/stocks/movements`.
+* [x] `SupplierTests`: CRUD, унікальність коду без урахування регістру, м'яка деактивація, валідація email/телефону/валют, upsert прайсу, 401/403.
+* [x] `PurchaseOrderTests`: створення чернетки з цінами з прайсу, ручні ціни, підсумки, редагування лише `Draft`, переходи `Draft→Ordered→Received`, заборона скасування `Received`, скасування не змінює залишки, 401/403.
+* [x] `PurchaseReceiptTests`: `receive` створює `Inbound`-рухи з `Reference="PO-{id}"` і збільшує `Stocks`; повторний `receive`/`repost` не дублює; неіснуючий товар/склад → 400/404; рухи видно в `GET /api/stocks/movements`.
 * [ ] `ReorderTests`: suggestion при `stock <= MinQuantity`; `suggested = Target - current` з урахуванням `MinOrderQuantity`; генерація групує за постачальником/складом; пропуск без прайсу; пропуск при відкритому замовленні; повторна генерація без дублів; неактивне правило ігнорується; 401/403.
 * [ ] Усі тести — у колекції `integration`, дельта-підхід, унікальні префікси (`SUP-`, `SKU-PO-`, `PO-`), без абсолютних COUNT; фоновий reorder вимкнений.
 * [ ] Frontend: сервіс (URL/методи), список постачальників, прайс, створення PO з автопідстановкою, отримання, reorder-генерація.
