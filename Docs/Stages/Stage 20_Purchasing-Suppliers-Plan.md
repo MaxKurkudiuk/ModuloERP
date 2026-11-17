@@ -44,17 +44,19 @@
 
 ## 🏢 Крок 2. Бекенд: постачальники, умови та прайс-листи
 
-* [ ] Сутність `Supplier`: `Id`, `Code` (унікальний, ≤32), `Name` (≤200), `ContactPerson`, `Email`, `Phone`, `Address`, `PaymentTermsDays` (int, ≥0), `DeliveryTerms` (≤200), `MinOrderAmount` (numeric), `Currency` (ISO 4217), `LeadTimeDays` (int, ≥0), `IsActive`, `Notes` (≤1000), `CreatedAt`, `UpdatedAt`.
-* [ ] Сутність `SupplierItem` (поточна позиція прайс-листа): `Id`, `SupplierId`, `ItemId` (логічний `core.Items.Id`), `UnitCost`, `Currency`, `MinOrderQuantity`, `LeadTimeDays?`, `IsActive`, `UpdatedAt`; унікальність `(SupplierId, ItemId)`.
-* [ ] `SuppliersController`:
+* [x] Сутність `Supplier`: `Id`, `Code` (унікальний, ≤32), `Name` (≤200), `ContactPerson`, `Email`, `Phone`, `Address`, `PaymentTermsDays` (int, ≥0), `DeliveryTerms` (≤200), `MinOrderAmount` (numeric), `Currency` (ISO 4217), `LeadTimeDays` (int, ≥0), `IsActive`, `Notes` (≤1000), `CreatedAt`, `UpdatedAt`.
+* [x] Сутність `SupplierItem` (поточна позиція прайс-листа): `Id`, `SupplierId`, `ItemId` (логічний `core.Items.Id`), `UnitCost`, `Currency`, `MinOrderQuantity`, `LeadTimeDays?`, `IsActive`, `UpdatedAt`; унікальність `(SupplierId, ItemId)`.
+* [x] `SuppliersController`:
   * `GET /api/purchasing/suppliers?query=&active=&page=&pageSize=` — пошук за назвою/кодом/email.
   * `GET /api/purchasing/suppliers/{id}` — картка з умовами й прайс-листом.
   * `POST /api/purchasing/suppliers`, `PUT /api/purchasing/suppliers/{id}`.
   * `DELETE /api/purchasing/suppliers/{id}` → м'яка деактивація (`IsActive=false`), не фізичне видалення.
   * `GET /api/purchasing/suppliers/{id}/items`, `PUT /api/purchasing/suppliers/{id}/items/{itemId}` (upsert ціни), `DELETE .../{itemId}` (деактивація позиції).
-* [ ] Валідатори: код/назва обов'язкові, код унікальний без урахування регістру, email/phone формат, `PaymentTermsDays`/`LeadTimeDays` ≥ 0, ціна > 0, кількість > 0, валюта зі списку підтримуваних (UAH/USD/EUR/PLN); валюта позиції прайсу має збігатися з валютою постачальника (у Stage 20 — одна валюта на постачальника).
-* [ ] `SupplierService` робить read-join до `CoreItems` для назв/артикулів у прайсі; назви товарів не дублюються в SupplierItem.
-* [ ] Ролі: усі ендпоінти `[Authorize(Roles = "Admin,Manager")]`; WarehouseWorker не керує закупівлями.
+* [x] Валідатори: код/назва обов'язкові, код унікальний без урахування регістру, email/phone формат, `PaymentTermsDays`/`LeadTimeDays` ≥ 0, ціна > 0, кількість > 0, валюта зі списку підтримуваних (UAH/USD/EUR/PLN); валюта позиції прайсу має збігатися з валютою постачальника (у Stage 20 — одна валюта на постачальника).
+* [x] `SupplierService` робить read-join до `CoreItems` для назв/артикулів у прайсі; назви товарів не дублюються в SupplierItem.
+* [x] Ролі: усі ендпоінти `[Authorize(Roles = "Admin,Manager")]`; WarehouseWorker не керує закупівлями.
+
+> Крок 2: `SupplierItem.Currency` наслідується від постачальника (DTO upsert без валюти), тож розбіжність валют неможлива; зміна валюти постачальника каскадно оновлює прайс. `Supplier.Code` зберігається у верхньому регістрі (унікальність без урахування регістру). Деактивація постачальника також деактивує його прайс-позиції. ⚠️ Параметр дії `GetSuppliers` має називатися `filter`, а не `query` (інакше MVC тихо не біндить DTO).
 
 ---
 
