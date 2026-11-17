@@ -188,6 +188,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
                     SourceWarehouseName = source?.Name ?? "—",
                     TargetWarehouseId = m.TargetWarehouseId,
                     TargetWarehouseName = target?.Name,
+                    Reference = m.Reference,
                 };
             }).ToList(),
             TotalCount = total,

@@ -16,4 +16,7 @@ public class StockMovementDto
     public string SourceWarehouseName { get; set; } = string.Empty;
     public int? TargetWarehouseId { get; set; }
     public string? TargetWarehouseName { get; set; }
+    // External document that produced the movement (Stage 20), e.g. "PO-123".
+    // NULL for manual adjustments/transfers.
+    public string? Reference { get; set; }
 }
