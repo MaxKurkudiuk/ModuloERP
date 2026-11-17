@@ -13,7 +13,9 @@ public interface IPurchaseOrderService
     Task<PurchaseOrderDetailsDto> MarkOrderedAsync(int id);
     Task<PurchaseOrderDetailsDto> CancelOrderAsync(int id);
 
-    // Step 3: status-only transition. Step 4 publishes PurchaseOrderReceivedEvent
-    // and lets Inventory post the inbound movements.
-    Task<PurchaseOrderDetailsDto> ReceiveOrderAsync(int id);
+    // Receive commits the status change first, then publishes
+    // PurchaseOrderReceivedEvent; Inventory posts the inbound movements.
+    // Repeating on a Received order is a no-op; /repost re-publishes explicitly.
+    Task<PurchaseOrderDetailsDto> ReceiveOrderAsync(int id, string receivedBy);
+    Task<PurchaseOrderDetailsDto> RepostAsync(int id, string receivedBy);
 }

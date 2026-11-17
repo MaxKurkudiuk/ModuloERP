@@ -1,11 +1,14 @@
 using ERP.Core.Data;
+using ERP.Core.Events;
 using ERP.Core.Exceptions;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Purchasing.DTOs;
 using ERP.Modules.Purchasing.Entities;
 using ERP.Modules.Purchasing.Enums;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Purchasing.Services;
 
@@ -17,11 +20,15 @@ namespace ERP.Modules.Purchasing.Services;
 public class PurchaseOrderService(
     PurchasingDbContext purchasingDb,
     CoreDbContext coreDb,
-    InventoryDbContext inventoryDb) : IPurchaseOrderService
+    InventoryDbContext inventoryDb,
+    IMediator mediator,
+    ILogger<PurchaseOrderService> logger) : IPurchaseOrderService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
+    private readonly IMediator _mediator = mediator;
+    private readonly ILogger<PurchaseOrderService> _logger = logger;
 
     // Allowed transitions (terminal: Received, Cancelled).
     // Repeating the current status is handled as an idempotent no-op.
@@ -198,8 +205,87 @@ public class PurchaseOrderService(
     public Task<PurchaseOrderDetailsDto> CancelOrderAsync(int id)
         => TransitionAsync(id, PurchaseOrderStatus.Cancelled);
 
-    public Task<PurchaseOrderDetailsDto> ReceiveOrderAsync(int id)
-        => TransitionAsync(id, PurchaseOrderStatus.Received);
+    public async Task<PurchaseOrderDetailsDto> ReceiveOrderAsync(int id, string receivedBy)
+    {
+        var order = await _purchasingDb.PurchaseOrders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення на закупівлю з Id={id} не знайдено.");
+
+        // Same status is an idempotent no-op: the receipt was already posted.
+        // Use /repost to publish the event again explicitly.
+        if (order.Status == PurchaseOrderStatus.Received)
+        {
+            return await GetOrderAsync(id);
+        }
+
+        if (order.Status != PurchaseOrderStatus.Ordered)
+        {
+            throw new InvalidOrderStatusTransitionException(
+                order.Status.ToString(), PurchaseOrderStatus.Received.ToString());
+        }
+
+        var receivedAt = DateTime.UtcNow;
+        order.Status = PurchaseOrderStatus.Received;
+        order.ReceivedAt = receivedAt;
+        await _purchasingDb.SaveChangesAsync();
+
+        // Post-commit publish: a failing Inventory handler must not turn the
+        // receipt into an HTTP 500. The receipt stays committed and /repost
+        // repairs a missing posting.
+        await PublishReceivedAsync(order, receivedAt, receivedBy);
+
+        return await GetOrderAsync(id);
+    }
+
+    public async Task<PurchaseOrderDetailsDto> RepostAsync(int id, string receivedBy)
+    {
+        var order = await _purchasingDb.PurchaseOrders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id)
+            ?? throw new KeyNotFoundException($"Замовлення на закупівлю з Id={id} не знайдено.");
+
+        if (order.Status != PurchaseOrderStatus.Received)
+        {
+            throw new InvalidOperationException(
+                "Повторно провести можна лише отримане замовлення.");
+        }
+
+        await PublishReceivedAsync(order, order.ReceivedAt ?? DateTime.UtcNow, receivedBy);
+
+        return await GetOrderAsync(id);
+    }
+
+    private async Task PublishReceivedAsync(PurchaseOrder order, DateTime receivedAt, string receivedBy)
+    {
+        try
+        {
+            await _mediator.Publish(new PurchaseOrderReceivedEvent
+            {
+                PurchaseOrderId = order.Id,
+                Number = order.Number,
+                WarehouseId = order.WarehouseId,
+                ReceivedBy = NormalizeActor(receivedBy),
+                ReceivedAt = receivedAt,
+                Items = order.Items.Select(i => new PurchaseOrderReceivedItem
+                {
+                    ItemId = i.ItemId,
+                    Quantity = i.Quantity,
+                    UnitCost = i.UnitCost,
+                    Currency = order.Currency,
+                }).ToList(),
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish PurchaseOrderReceivedEvent for {Number}. " +
+                "Stock can be posted via POST /api/purchasing/orders/{OrderId}/repost.",
+                order.Number,
+                order.Id);
+        }
+    }
 
     private async Task<PurchaseOrderDetailsDto> TransitionAsync(int id, PurchaseOrderStatus target)
     {
