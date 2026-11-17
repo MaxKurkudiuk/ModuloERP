@@ -11,6 +11,15 @@ public class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement
         entity.Property(e => e.CreatedBy)
             .HasMaxLength(256);
 
+        entity.Property(e => e.Reference)
+            .HasMaxLength(100);
+
+        // Idempotency guard for external documents (Stage 20): one movement per
+        // item per referenced document. Manual movements keep Reference = NULL.
+        entity.HasIndex(e => new { e.Reference, e.ItemId })
+            .IsUnique()
+            .HasFilter("\"Reference\" IS NOT NULL");
+
         // Audit log: movements survive warehouse deletion, so no cascade.
         entity.HasOne(e => e.SourceWarehouse)
             .WithMany()
