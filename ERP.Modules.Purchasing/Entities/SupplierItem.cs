@@ -11,7 +11,9 @@ public class SupplierItem
     public int SupplierId { get; set; }
     public int ItemId { get; set; } // Logical reference to core."Items".Id
     public decimal UnitCost { get; set; } // numeric(14,2)
-    public string Currency { get; set; } = "UAH"; // ISO 4217
+    public string Currency { get; set; } = "UAH"; // ISO 4217, inherited from the supplier
+    public int MinOrderQuantity { get; set; } = 1; // ≥1
+    public int? LeadTimeDays { get; set; } // Null = use the supplier default
     public bool IsActive { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

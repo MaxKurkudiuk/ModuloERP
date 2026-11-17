@@ -15,6 +15,9 @@ public class SupplierItemConfiguration : IEntityTypeConfiguration<SupplierItem>
             .IsRequired()
             .HasMaxLength(10);
 
+        entity.Property(e => e.MinOrderQuantity)
+            .HasDefaultValue(1);
+
         entity.Property(e => e.UpdatedAt)
             .HasColumnType("timestamp with time zone");
 
