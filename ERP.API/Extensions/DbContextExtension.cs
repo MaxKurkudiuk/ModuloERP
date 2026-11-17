@@ -1,6 +1,7 @@
 ﻿using ERP.Core.Data;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -30,5 +31,6 @@ public static class DbContextExtension
         builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddDbContext<FinanceDbContext>(options => options.UseNpgsql(connectionString));
+        builder.Services.AddDbContext<PurchasingDbContext>(options => options.UseNpgsql(connectionString));
     }
 }
