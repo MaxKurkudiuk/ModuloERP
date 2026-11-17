@@ -47,32 +47,63 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
   "Admin,Manager")]`.
 - `PurchasingExtension` registers `ISupplierService`.
 - Migration `20261117112726_AddSupplierTerms` generated and applied to the dev DB.
-- `ERP.IntegrationTests/SupplierTests.cs`: 10 tests (CRUD, case-insensitive duplicate
-  → 400, search/paging binding, price-list join, soft delete + DB assertion, unknown item
-  404, price deactivation, validation 400, 403, 401).
+- `ERP.IntegrationTests/SupplierTests.cs`: 10 tests.
 - Verification: `dotnet build` clean; full suite `Passed! 97/97`;
   `detect-changes --scope all` → low risk, 0 affected processes.
 
-### Modified files (step 2)
+**Step 3 — purchase orders** (2026-11-17, uncommitted)
 
-- `ERP.Modules.Purchasing/Entities/{Supplier,SupplierItem}.cs`
-- `ERP.Modules.Purchasing/Data/Configurations/{Supplier,SupplierItem}Configuration.cs`
-- `ERP.Modules.Purchasing/Data/Migrations/*AddSupplierTerms*` (+ snapshot), new
-- `ERP.Modules.Purchasing/DTOs/**`, new
-- `ERP.Modules.Purchasing/Constants/SupportedCurrencies.cs`, new
-- `ERP.Modules.Purchasing/Services/{ISupplierService,SupplierService}.cs`, new
-- `ERP.Modules.Purchasing/Validators/{SaveSupplier,UpsertSupplierItem}Validator.cs`, new
-- `ERP.API/Controllers/SuppliersController.cs`, new
+- `PurchaseOrder` extended: `SupplierName` snapshot, `Source` (`Manual`/`AutoReorder`),
+  `ExpectedDeliveryDate` (`date`/`DateOnly?`), `Notes`, `CreatedBy`, `OrderedAt?`,
+  `ReceivedAt?`, `CancelledAt?`; `Status` narrowed to `varchar(20)`; new index
+  `(WarehouseId, Status)`. `PurchaseOrderItem` gains `ItemCode`/`ItemName` snapshots.
+- New `Enums/PurchaseOrderSource.cs`; `PurchaseOrderStatus` transitions per plan
+  (Draft→Ordered|Cancelled, Ordered→Received|Cancelled, terminal Received/Cancelled,
+  same-status no-op).
+- DTOs: `CreatePurchaseOrderDto` (+ item input with optional `UnitCost`), `PurchaseOrderDto`,
+  `PurchaseOrderDetailsDto`, `PurchaseOrderItemDto`, `PurchaseOrderQuery`
+  (`status`, `supplierId`, `warehouseId`, `fromDate`, `toDate`, paging).
+- `IPurchaseOrderService`/`PurchaseOrderService`: active-supplier check (400), warehouse
+  existence via read-only `InventoryDbContext` (404), item existence in Core (404),
+  duplicate `ItemId` grouping, price from request → active `SupplierItem` → 400,
+  snapshots + totals in supplier currency, Draft-only update (line replacement),
+  two-phase number (`TMP-…` → `PO-{yyyy}-{id:D6}`) inside one transaction,
+  status transitions with timestamps. `receive` is **status-only** in Step 3.
+- Validators `CreatePurchaseOrderValidator` (+ item validator); `PurchaseOrdersController`
+  at `api/purchasing/orders` (7 routes, Admin/Manager only).
+- `PurchasingExtension` registers `IPurchaseOrderService`.
+- Migration `20261117133422_AddPurchaseOrderDetails` generated and applied to the dev DB.
+- `ERP.IntegrationTests/PurchaseOrderTests.cs`: 15 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 112/112`;
+  `detect-changes --scope all` → medium risk, 3 affected flows — all new
+  (`CreateOrder → PurchaseOrder(Item)`, `UpdateOrder → PurchaseOrderItem`), no
+  pre-existing flow touched.
+
+### Modified files (step 3)
+
+- `ERP.Modules.Purchasing/Entities/{PurchaseOrder,PurchaseOrderItem}.cs`
+- `ERP.Modules.Purchasing/Enums/PurchaseOrderSource.cs`, new
+- `ERP.Modules.Purchasing/Data/Configurations/{PurchaseOrder,PurchaseOrderItem}Configuration.cs`
+- `ERP.Modules.Purchasing/Data/Migrations/*AddPurchaseOrderDetails*` (+ snapshot), new
+- `ERP.Modules.Purchasing/DTOs/{CreatePurchaseOrderDto,CreatePurchaseOrderItemDto,PurchaseOrderDto,PurchaseOrderDetailsDto,PurchaseOrderItemDto,PurchaseOrderQuery}.cs`, new
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`, new
+- `ERP.Modules.Purchasing/Validators/CreatePurchaseOrderValidator.cs`, new
+- `ERP.API/Controllers/PurchaseOrdersController.cs`, new
 - `ERP.API/Extensions/PurchasingExtension.cs`
-- `ERP.IntegrationTests/SupplierTests.cs`, new
+- `ERP.IntegrationTests/PurchaseOrderTests.cs`, new
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
 ### Next step
 
-Step 3 — backend purchase orders: full `PurchaseOrder`/`PurchaseOrderItem` columns
-(migration), `PurchaseOrderStatus` transitions, `PurchaseOrderService`, DTOs, validators,
-`PurchaseOrdersController` (`/api/purchasing/orders...`, Admin/Manager only), paged list
-with status/date/supplier filters, item snapshots from the supplier price list.
+Step 4 — receiving + Inventory integration:
+- `ERP.Core/Events/PurchaseOrderReceivedEvent` (items with id/qty/cost/currency).
+- `ReceiveOrderAsync` publishes the event **after commit** (`try/catch` + `ILogger`);
+  add `POST /api/purchasing/orders/{id}/repost` (Admin, Received only).
+- Inventory `PurchaseOrderReceivedEventHandler`: idempotent on
+  `StockMovement.Reference = "PO-{id}"`, upserts `Stock`, writes `Inbound` movements
+  (`SourceWarehouseId = WarehouseId`, `TargetWarehouseId = null`) in one `SaveChanges`.
+- Ensure cancel of Draft/Ordered creates no movements; `Received` cannot be cancelled.
+- `PurchaseReceiptTests` (receive → stocks + movements, idempotency, 400/404, 401/403).
 
 ### Notes
 
@@ -82,10 +113,14 @@ with status/date/supplier filters, item snapshots from the supplier price list.
 - GitNexus FTS is unavailable on this host; resource/Cypher/context queries still work.
 - **Binding trap:** naming an action parameter `query` when the bound DTO also has a
   `Query` property silently disables `[FromQuery]` complex binding (MVC binds a default
-  instance, ignoring search/paging). Use a different parameter name (e.g. `filter`).
-  Applies to Step 3's `PurchaseOrderQuery`.
+  instance, ignoring search/paging). `PurchaseOrderQuery` has no `Query` property, so
+  `[FromQuery] PurchaseOrderQuery query` is safe; the suppliers endpoint uses `filter`.
 - Supplier codes are stored upper-case — tests/comparisons must use `ToUpperInvariant()`.
 - Test tags must stay short: `SUP-` + 32-char GUID exceeds the 32-char `Code` limit;
-  `SupplierTests` uses a 12-char tag.
+  supplier/order tests use a 12-char tag.
+- Status/Source enums serialize as **numbers** (no global string-enum converter);
+  `status=Ordered` still binds by name on input.
 - `dotnet ef database update --no-build` fails with `PendingModelChangesWarning` right
   after adding a migration — run it without `--no-build`.
+- `detect-changes` reads `git diff`, so brand-new untracked files are not listed in
+  `changed_symbols`; their flows still appear via modified entities.

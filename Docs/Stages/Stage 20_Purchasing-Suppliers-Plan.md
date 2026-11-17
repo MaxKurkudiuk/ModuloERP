@@ -62,24 +62,26 @@
 
 ## 🧾 Крок 3. Бекенд: замовлення на закупівлю (Purchase Orders)
 
-* [ ] Сутність `PurchaseOrder`: `Id`, `Number` (`PO-{yyyy}-{id:D6}`), `SupplierId`, `SupplierName` (знімок), `WarehouseId`, `Status`, `Currency`, `Subtotal`, `TotalAmount`, `ExpectedDeliveryDate?`, `Notes`, `Source` (`Manual`/`AutoReorder`), `CreatedBy`, `CreatedAt`, `OrderedAt?`, `ReceivedAt?`, `CancelledAt?`.
-* [ ] Сутність `PurchaseOrderItem`: `Id`, `PurchaseOrderId`, `ItemId`, `ItemCode`/`ItemName` (знімок), `Quantity`, `UnitCost`, `LineTotal`; cascade від замовлення.
-* [ ] `PurchaseOrderStatus`: `Draft`, `Ordered`, `Received`, `Cancelled`. Переходи: `Draft → Ordered | Cancelled`; `Ordered → Received | Cancelled`; `Received`/`Cancelled` — термінальні. Повторний перехід у той самий статус — ідемпотентний no-op.
-* [ ] `CreatePurchaseOrderDto`: supplier, warehouse, expected date, notes, items (`itemId`, `quantity`, `unitCost?`); якщо ціна не передана — береться з активного `SupplierItem`, інакше `400`.
-* [ ] `PurchaseOrderService`:
+* [x] Сутність `PurchaseOrder`: `Id`, `Number` (`PO-{yyyy}-{id:D6}`), `SupplierId`, `SupplierName` (знімок), `WarehouseId`, `Status`, `Currency`, `Subtotal`, `TotalAmount`, `ExpectedDeliveryDate?`, `Notes`, `Source` (`Manual`/`AutoReorder`), `CreatedBy`, `CreatedAt`, `OrderedAt?`, `ReceivedAt?`, `CancelledAt?`.
+* [x] Сутність `PurchaseOrderItem`: `Id`, `PurchaseOrderId`, `ItemId`, `ItemCode`/`ItemName` (знімок), `Quantity`, `UnitCost`, `LineTotal`; cascade від замовлення.
+* [x] `PurchaseOrderStatus`: `Draft`, `Ordered`, `Received`, `Cancelled`. Переходи: `Draft → Ordered | Cancelled`; `Ordered → Received | Cancelled`; `Received`/`Cancelled` — термінальні. Повторний перехід у той самий статус — ідемпотентний no-op.
+* [x] `CreatePurchaseOrderDto`: supplier, warehouse, expected date, notes, items (`itemId`, `quantity`, `unitCost?`); якщо ціна не передана — береться з активного `SupplierItem`, інакше `400`.
+* [x] `PurchaseOrderService`:
   * перевіряє активного постачальника, існування складу й товарів (read-only `InventoryDbContext`/`CoreDbContext`);
   * групує дублікати `ItemId`, рахує `LineTotal`/`TotalAmount` у валюті постачальника;
   * зберігає знімки `SupplierName`, `ItemCode`, `ItemName`, `UnitCost`;
   * дозволяє редагувати лише `Draft`;
   * `POST /api/purchasing/orders/{id}/order` переводить у `Ordered` і фіксує `OrderedAt`.
-* [ ] `PurchaseOrdersController`:
-  * `GET /api/purchasing/orders?status=&supplierId=&warehouseId=&from=&to=&page=&pageSize=`
+* [x] `PurchaseOrdersController`:
+  * `GET /api/purchasing/orders?status=&supplierId=&warehouseId=&fromDate=&toDate=&page=&pageSize=`
   * `GET /api/purchasing/orders/{id}`
   * `POST /api/purchasing/orders`, `PUT /api/purchasing/orders/{id}` (Draft only)
   * `POST /api/purchasing/orders/{id}/order`, `POST /api/purchasing/orders/{id}/cancel`
   * `POST /api/purchasing/orders/{id}/receive` — див. крок 4.
-* [ ] Валідатори: кількість > 0, ціна ≥ 0, склад/постачальник обов'язкові, дата доставки не в минулому (з допуском), максимум 100 позицій; українські повідомлення.
-* [ ] Фільтри/пагінація — за зразком `StockMovementQuery`/`PagedResult`.
+* [x] Валідатори: кількість > 0, ціна ≥ 0, склад/постачальник обов'язкові, дата доставки не в минулому (з допуском), максимум 100 позицій; українські повідомлення.
+* [x] Фільтри/пагінація — за зразком `StockMovementQuery`/`PagedResult`.
+
+> Крок 3: `receive` реалізовано як **перехід статусу** (`Ordered → Received` + `ReceivedAt`); проведення залишків і `PurchaseOrderReceivedEvent` — крок 4. Номер замовлення присвоюється після вставки (`TMP-…` → `PO-{yyyy}-{id:D6}`) в одній транзакції. Невдалий перехід статусу повертає 409 через наявний `InvalidOrderStatusTransitionException`. Фільтри дат названо `fromDate`/`toDate` для консистентності з журналами Inventory/Finance. Тести: `PurchaseOrderTests` (15).
 
 ---
 
