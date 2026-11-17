@@ -8,7 +8,8 @@ namespace ERP.API.Controllers;
 
 /// <summary>
 /// Purchase orders (Stage 20). Purchasing is an Admin/Manager capability:
-/// WarehouseWorker gets 403. Stock posting on receive is added in step 4.
+/// WarehouseWorker gets 403. Receipts post stock via
+/// PurchaseOrderReceivedEvent; /repost is Admin-only.
 /// </summary>
 [ApiController]
 [Route("api/purchasing/orders")]
@@ -64,11 +65,18 @@ public class PurchaseOrdersController(
     public async Task<ActionResult<PurchaseOrderDetailsDto>> CancelOrder(int id)
         => Ok(await _orders.CancelOrderAsync(id));
 
-    // Step 3: status-only (Ordered → Received). Step 4 adds the
-    // PurchaseOrderReceivedEvent that posts inbound stock movements.
+    // Commits the receipt, then publishes PurchaseOrderReceivedEvent so
+    // Inventory posts the inbound movements (failure is logged, not returned).
     [HttpPost("{id:int}/receive")]
     public async Task<ActionResult<PurchaseOrderDetailsDto>> ReceiveOrder(int id)
-        => Ok(await _orders.ReceiveOrderAsync(id));
+        => Ok(await _orders.ReceiveOrderAsync(id, Actor()));
+
+    // Repair path for a receipt whose Inventory posting failed: re-publishes
+    // the event; the Inventory handler skips already-posted documents.
+    [HttpPost("{id:int}/repost")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<PurchaseOrderDetailsDto>> RepostOrder(int id)
+        => Ok(await _orders.RepostAsync(id, Actor()));
 
     private async Task<ActionResult?> ValidateAsync(CreatePurchaseOrderDto request)
     {
