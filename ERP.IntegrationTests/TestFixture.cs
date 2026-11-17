@@ -4,6 +4,7 @@ using ERP.Core.Data;
 using ERP.Core.Enums;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,8 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("JwtSettings:Secret", "integration-test-secret-min-32-chars-000000");
             builder.UseSetting("JwtSettings:Issuer", "ModuloERP.API");
             builder.UseSetting("JwtSettings:Audience", "ModuloERP.Angular");
+            // Keep the reorder background worker out of the test run.
+            builder.UseSetting("Purchasing:AutoReorderEnabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -55,6 +58,7 @@ public class TestFixture : IAsyncLifetime
         await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
 
         Client = Factory.CreateClient();
     }

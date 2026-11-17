@@ -22,21 +22,23 @@
 
 ## 🏗 Крок 1. Бекенд: каркас модуля й підготовка Inventory
 
-* [ ] Створити class library `ERP.Modules.Purchasing` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` та read-only `ERP.Modules.Inventory`, `AssemblyMarker`.
-* [ ] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
-* [ ] `Data/PurchasingDbContext.cs`: `DbSet<Supplier>`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; `HasDefaultSchema("purchasing")`; `ApplyConfigurationsFromAssembly`.
-* [ ] Fluent-конфігурації: `numeric(14,2)` для цін/сум, `HasConversion<string>()` для статусів, унікальні індекси (`Suppliers.Code`, `SupplierItems (SupplierId, ItemId)`, `PurchaseOrders.Number`, `ReorderRules (WarehouseId, ItemId)`), індекси для фільтрів за статусом/датою.
-* [ ] Inventory: додати `StockMovement.Reference` (`string?`, ≤100) + індекс `(Reference, ItemId)` з фільтром `"Reference" IS NOT NULL`; міграція `AddStockMovementReference`. Існуючі рухи лишаються з `NULL`.
-* [ ] Зареєструвати `PurchasingDbContext` у `DbContextExtension`, створити `PurchasingExtension.ConfigurePurchasing()` (сервіси, валідатори, hosted reorder-сервіс) і викликати з `Program.cs`.
-* [ ] Додати `ERP.Modules.Purchasing.AssemblyMarker` у `ConfigureMediatR()`.
-* [ ] Згенерувати й застосувати міграції:
+* [x] Створити class library `ERP.Modules.Purchasing` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` та read-only `ERP.Modules.Inventory`, `AssemblyMarker`.
+* [x] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
+* [x] `Data/PurchasingDbContext.cs`: `DbSet<Supplier>`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; `HasDefaultSchema("purchasing")`; `ApplyConfigurationsFromAssembly`.
+* [x] Fluent-конфігурації: `numeric(14,2)` для цін/сум, `HasConversion<string>()` для статусів, унікальні індекси (`Suppliers.Code`, `SupplierItems (SupplierId, ItemId)`, `PurchaseOrders.Number`, `ReorderRules (WarehouseId, ItemId)`), індекси для фільтрів за статусом/датою.
+* [x] Inventory: додати `StockMovement.Reference` (`string?`, ≤100) + індекс `(Reference, ItemId)` з фільтром `"Reference" IS NOT NULL`; міграція `AddStockMovementReference`. Існуючі рухи лишаються з `NULL`.
+* [x] Зареєструвати `PurchasingDbContext` у `DbContextExtension`, створити `PurchasingExtension.ConfigurePurchasing()` (валідатори; hosted reorder-сервіс — крок 5) і викликати з `Program.cs`.
+* [x] Додати `ERP.Modules.Purchasing.AssemblyMarker` у `ConfigureMediatR()`.
+* [x] Згенерувати й застосувати міграції:
   ```bash
   dotnet ef migrations add InitialPurchasing --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API --output-dir Data/Migrations
   dotnet ef migrations add AddStockMovementReference --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API --output-dir Data/Migrations
   dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
   dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
   ```
-* [ ] `TestFixture`: міграції `PurchasingDbContext` + `InventoryDbContext`; вимкнути фоновий reorder у тестах (`Purchasing:AutoReorderEnabled=false`).
+* [x] `TestFixture`: міграції `PurchasingDbContext` + `InventoryDbContext`; вимкнути фоновий reorder у тестах (`Purchasing:AutoReorderEnabled=false`).
+
+> Крок 1 реалізовано з **мінімальними** сутностями: кроки 2, 3 і 5 додають решту колонок і власні міграції.
 
 ---
 
