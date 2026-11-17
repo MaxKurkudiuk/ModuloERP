@@ -8,6 +8,14 @@ public class PurchaseOrderItemConfiguration : IEntityTypeConfiguration<PurchaseO
 {
     public void Configure(EntityTypeBuilder<PurchaseOrderItem> entity)
     {
+        entity.Property(e => e.ItemCode)
+            .IsRequired()
+            .HasMaxLength(50);
+
+        entity.Property(e => e.ItemName)
+            .IsRequired()
+            .HasMaxLength(200);
+
         entity.Property(e => e.UnitCost)
             .HasPrecision(14, 2);
 
