@@ -1,7 +1,310 @@
 <div id="page-suppliers" class="space-y-6">
   <div class="flex items-center justify-between">
     <h2 id="heading-suppliers" class="text-2xl font-bold text-slate-800">Постачальники</h2>
+    <app-ui-button id="btn-add-supplier" (click)="openCreate()">+ Додати постачальника</app-ui-button>
   </div>
 
-  <p class="text-sm text-slate-500">Розділ у розробці.</p>
+  <form id="form-supplier-filter" (ngSubmit)="applyFilters()" class="flex flex-wrap items-end gap-4">
+    <div>
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-search">
+        Пошук
+      </label>
+      <input
+        id="input-supplier-search"
+        type="search"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+        placeholder="Код, назва або email"
+        class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      />
+    </div>
+    <div>
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-supplier-active">
+        Статус
+      </label>
+      <select
+        id="select-supplier-active"
+        [value]="activeFilter()"
+        (change)="onActiveChange($event)"
+        class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      >
+        <option value="all">Усі</option>
+        <option value="active">Активні</option>
+        <option value="inactive">Неактивні</option>
+      </select>
+    </div>
+    <button
+      id="btn-show-suppliers"
+      type="submit"
+      class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700"
+    >
+      Показати
+    </button>
+  </form>
+
+  @if (loadError()) {
+    <p id="error-suppliers" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-suppliers" class="text-sm text-slate-500">Завантаження…</p>
+  } @else {
+    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+      <table id="table-suppliers" class="min-w-full divide-y divide-gray-200">
+        <thead class="bg-slate-50">
+          <tr>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Код</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Назва</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Контакт</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Телефон</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Умови</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Валюта</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Статус</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="bg-white divide-y divide-gray-200">
+          @for (supplier of rows(); track supplier.id) {
+            <tr class="hover:bg-slate-50">
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">{{ supplier.code }}</td>
+              <td class="px-6 py-4 text-sm text-slate-800">
+                <a
+                  [id]="'link-supplier-' + supplier.id"
+                  [routerLink]="['/purchasing/suppliers', supplier.id]"
+                  class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                >
+                  {{ supplier.name }}
+                </a>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+                {{ supplier.contactPerson || '—' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+                {{ supplier.phone || '—' }}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+                {{ supplier.paymentTermsDays }} дн.
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">{{ supplier.currency }}</td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <span
+                  [id]="'status-supplier-' + supplier.id"
+                  [class]="
+                    'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+                    (supplier.isActive ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800')
+                  "
+                >
+                  {{ supplier.isActive ? 'Активний' : 'Неактивний' }}
+                </span>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm">
+                <a
+                  [id]="'btn-supplier-details-' + supplier.id"
+                  [routerLink]="['/purchasing/suppliers', supplier.id]"
+                  class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                >
+                  Деталі
+                </a>
+                @if (supplier.isActive) {
+                  <button
+                    [id]="'btn-supplier-edit-' + supplier.id"
+                    type="button"
+                    (click)="openEdit(supplier)"
+                    class="ml-3 hover:opacity-70"
+                    aria-label="Редагувати постачальника"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    [id]="'btn-supplier-delete-' + supplier.id"
+                    type="button"
+                    (click)="askDelete(supplier)"
+                    class="ml-2 hover:opacity-70"
+                    aria-label="Деактивувати постачальника"
+                  >
+                    🗑️
+                  </button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-suppliers" colspan="8" class="px-6 py-8 text-center text-sm text-slate-500">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-suppliers" class="flex items-center justify-between text-sm text-slate-600">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-suppliers-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-suppliers-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
 </div>
+
+<app-ui-modal
+  id="modal-supplier-form"
+  [(isOpen)]="showModal"
+  [title]="editingId() === null ? 'Новий постачальник' : 'Редагування постачальника'"
+>
+  <form id="form-supplier" [formGroup]="form" (ngSubmit)="save()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <app-ui-input
+      id="input-supplier-code"
+      [control]="form.controls.code"
+      label="Код"
+      placeholder="Напр. SUP-001"
+    />
+    <app-ui-input
+      id="input-supplier-name"
+      [control]="form.controls.name"
+      label="Назва"
+      placeholder="Напр. ТОВ Металоцентр"
+    />
+    <app-ui-input
+      id="input-supplier-contact"
+      [control]="form.controls.contactPerson"
+      label="Контактна особа"
+      placeholder="Напр. Іван Петренко"
+    />
+    <app-ui-input
+      id="input-supplier-email"
+      [control]="form.controls.email"
+      type="email"
+      label="Email"
+      placeholder="supplier@example.com"
+    />
+    <app-ui-input
+      id="input-supplier-phone"
+      [control]="form.controls.phone"
+      label="Телефон"
+      placeholder="+38 (044) 123-45-67"
+    />
+    <app-ui-input
+      id="input-supplier-address"
+      [control]="form.controls.address"
+      label="Адреса"
+      placeholder="Напр. м. Київ, вул. Хрещатик 1"
+    />
+    <app-ui-input
+      id="input-supplier-payment-terms"
+      [control]="form.controls.paymentTermsDays"
+      type="number"
+      [min]="0"
+      label="Відстрочка платежу, днів"
+      placeholder="0"
+    />
+    <app-ui-input
+      id="input-supplier-delivery-terms"
+      [control]="form.controls.deliveryTerms"
+      label="Умови доставки"
+      placeholder="Напр. Самовивіз"
+    />
+    <app-ui-input
+      id="input-supplier-min-order"
+      [control]="form.controls.minOrderAmount"
+      type="number"
+      [min]="0"
+      label="Мінімальна сума замовлення"
+      placeholder="0"
+    />
+    <app-ui-input
+      id="input-supplier-lead-time"
+      [control]="form.controls.leadTimeDays"
+      type="number"
+      [min]="0"
+      label="Термін поставки, днів"
+      placeholder="0"
+    />
+    <div>
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-currency">
+        Валюта
+      </label>
+      <select
+        id="input-supplier-currency"
+        [formControl]="form.controls.currency"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      >
+        @for (currency of currencies; track currency) {
+          <option [value]="currency">{{ currency }}</option>
+        }
+      </select>
+      <p class="mt-1 text-xs text-slate-500">Ціни прайс-листа успадковують цю валюту.</p>
+    </div>
+    <div class="sm:col-span-2">
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-notes">
+        Нотатки
+      </label>
+      <textarea
+        id="input-supplier-notes"
+        [formControl]="form.controls.notes"
+        rows="3"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      ></textarea>
+    </div>
+
+    @if (saveError()) {
+      <p id="error-supplier-save" class="sm:col-span-2 text-sm text-red-600">{{ saveError() }}</p>
+    }
+
+    <div class="sm:col-span-2 flex justify-end gap-3 pt-2">
+      <app-ui-button id="btn-cancel-supplier" variant="secondary" (click)="showModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-supplier"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal id="modal-confirm-supplier-delete" [(isOpen)]="showDeleteModal" title="Деактивувати постачальника?">
+  <div class="space-y-4">
+    <p class="text-sm text-slate-700">
+      Постачальника «{{ deleteTarget()?.name }}» буде деактивовано, а його прайс-лист — знято з
+      активного використання. Історія замовлень збережеться.
+    </p>
+    <div class="flex justify-end gap-3 pt-2">
+      <app-ui-button id="btn-cancel-supplier-delete" variant="secondary" (click)="showDeleteModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-supplier-delete"
+        variant="danger"
+        [isLoading]="isDeleting()"
+        [disabled]="isDeleting()"
+        (click)="confirmDelete()"
+      >
+        Деактивувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
