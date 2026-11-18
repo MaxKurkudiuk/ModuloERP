@@ -51,7 +51,7 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - Verification: `dotnet build` clean; full suite `Passed! 97/97`;
   `detect-changes --scope all` → low risk, 0 affected processes.
 
-**Step 3 — purchase orders** (2026-11-17, uncommitted)
+**Step 3 — purchase orders** (2026-11-17, committed as `d8135c6`)
 
 - `PurchaseOrder` extended: `SupplierName` snapshot, `Source` (`Manual`/`AutoReorder`),
   `ExpectedDeliveryDate` (`date`/`DateOnly?`), `Notes`, `CreatedBy`, `OrderedAt?`,
@@ -79,7 +79,7 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
   (`CreateOrder → PurchaseOrder(Item)`, `UpdateOrder → PurchaseOrderItem`), no
   pre-existing flow touched.
 
-**Step 4 — receiving + Inventory integration** (2026-11-17, uncommitted)
+**Step 4 — receiving + Inventory integration** (2026-11-17, committed as `3496cfd`)
 
 - `ERP.Core/Events/PurchaseOrderReceivedEvent.cs` (immutable, items carry
   `ItemId`/`Quantity`/`UnitCost`/`Currency`).
@@ -131,7 +131,7 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `ERP.IntegrationTests/PurchaseReceiptTests.cs`, new
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
-**Step 5 — reorder points and automatic drafts** (2026-11-17, uncommitted)
+**Step 5 — reorder points and automatic drafts** (2026-11-17, committed as `8d04aa7`)
 
 - No migration: `ReorderRules` (all columns + unique `(WarehouseId, ItemId)`) came from
   Step 1's `InitialPurchasing`.
@@ -175,15 +175,57 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `ERP.IntegrationTests/ReorderTests.cs`, new
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 6 — frontend models, service, routing and navigation** (2026-11-18, uncommitted)
+
+- `features/purchasing/models/purchasing.models.ts`: `PurchaseOrderStatus` (0 Draft … 3
+  Cancelled) and `PurchaseOrderSource` (0 Manual, 1 AutoReorder) as numeric enums, a
+  generic `PagedResult<T>`, supplier/price-list models, order models, reorder models —
+  each with a `// Mirrors <Dto>` comment, camelCase, `DateOnly` as `yyyy-MM-dd` strings.
+- `features/purchasing/services/purchasing.ts` (`PurchasingService`, `inject(ApiService)`):
+  suppliers (list/detail/create/update/deactivate), price list (read/upsert/delete),
+  orders (list/detail/create/update/`order`/`cancel`/`receive`/`repost`), reorder rules
+  (list/create/update/deactivate), `getReorderSuggestions`, `generateReorderDrafts`.
+  Status transitions POST a `null` body.
+- `features/purchasing/purchasing.routes.ts` (`PURCHASING_ROUTES`): `''` → `orders`
+  redirect, `orders/create`, `orders`, `suppliers`, `suppliers/:id`, `reorder` with
+  Ukrainian titles; `app.routes.ts` lazy-loads it as `purchasing`.
+- Sidebar: `nav-purchasing` (`🚚 Закупівлі`) right after «Продажі», wrapped in
+  `@if (isAdminOrManager())` — same precedent as Finance, the API is the real guard.
+- Five page shells (`PurchaseOrderList`, `PurchaseOrderCreate`, `SupplierList`,
+  `SupplierDetails`, `ReorderRules`) at their final paths — `OnPush`, page/heading ids,
+  «Розділ у розробці»; Steps 7–9 replace the bodies. They exist now so the lazy route
+  compiles.
+- `shared/utils/format.ts`: `formatQuantity` (`Intl.NumberFormat('uk-UA')`, max 3
+  decimals, no padding); `formatCurrency` already existed from Stage 19.
+- Specs: `services/purchasing.spec.ts` (18 cases — URLs, verbs, bodies, query params,
+  `false`/`0` kept, empty filters dropped), `purchasing.routes.spec.ts` (3 cases).
+- Also fixed a stale Stage 19 spec: `sales/pages/order-list/order-list.spec.ts` lacked
+  `paymentStatus`, which broke the whole `ng test` build (unrelated to this step).
+- Verification: `npm ci` (node_modules was missing `@angular/cdk`), `npx ng build` clean
+  with the `purchasing-routes` lazy chunk, `npx ng test --watch=false` → 39 files /
+  230 tests passed.
+
+### Modified files (step 6)
+
+- `erp-frontend/src/app/features/purchasing/models/purchasing.models.ts`, new
+- `erp-frontend/src/app/features/purchasing/services/purchasing.ts` (+ `.spec.ts`), new
+- `erp-frontend/src/app/features/purchasing/purchasing.routes.ts` (+ `.spec.ts`), new
+- `erp-frontend/src/app/features/purchasing/pages/{purchase-order-list,purchase-order-create,supplier-list,supplier-details,reorder-rules}/`, new shells
+- `erp-frontend/src/app/app.routes.ts` (lazy `purchasing`)
+- `erp-frontend/src/app/layout/sidebar/sidebar.html` (`nav-purchasing`)
+- `erp-frontend/src/app/shared/utils/format.ts` + `format.spec.ts` (`formatQuantity`)
+- `erp-frontend/src/app/features/sales/pages/order-list/order-list.spec.ts` (`paymentStatus`)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 6 — frontend models, service, routing and navigation:
-- `erp-frontend/src/app/features/purchasing/models/purchasing.models.ts` (numeric enums,
-  `ReorderRule`, `ReorderSuggestion`, `ReorderGenerationResult`, …).
-- `features/purchasing/services/purchasing.ts` via `ApiService`; routes under
-  `/purchasing` (orders, orders/create, suppliers, suppliers/:id, reorder) + lazy
-  `loadChildren` in `app.routes.ts` and the `🚚 Закупівлі` sidebar entry.
-- Shared `formatCurrency` (Stage 19) for UAH/USD/EUR/PLN.
+Step 7 — frontend suppliers and price lists:
+- `SupplierList`: table (code, name, contact, phone, currency, lead time, terms, status),
+  search/active filter, create/edit modal, soft-delete with confirm.
+- `SupplierDetails`: terms card + price list (item picker, unit cost, min quantity,
+  lead time, currency inherited from the supplier), upsert/delete price rows.
+- Ukrainian labels, `formatCurrency`/`formatQuantity`, ids per `erp-frontend/AGENTS.md`.
+
 
 ### Notes
 

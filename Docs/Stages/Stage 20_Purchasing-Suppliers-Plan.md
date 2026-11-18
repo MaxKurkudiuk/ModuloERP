@@ -124,17 +124,23 @@
 
 ## 🎨 Крок 6. Фронтенд: моделі, сервіс, роутинг і навігація
 
-* [ ] `features/purchasing/models/purchasing.models.ts`: `Supplier`, `SupplierItem`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderStatus`, `ReorderRule`, `ReorderSuggestion`, `ReorderGenerationResult` — camelCase, числові enum (бекенд без `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
-* [ ] `features/purchasing/services/purchasing.ts` через `inject(ApiService)`: CRUD постачальників/прайсу, замовлень, reorder-правил, `getSuggestions`, `generateDrafts`, `receiveOrder`, `repostOrder`.
-* [ ] `features/purchasing/purchasing.routes.ts`:
+* [x] `features/purchasing/models/purchasing.models.ts`: `Supplier`, `SupplierItem`, `PurchaseOrder`, `PurchaseOrderItem`, `PurchaseOrderStatus`, `ReorderRule`, `ReorderSuggestion`, `ReorderGenerationResult` — camelCase, числові enum (бекенд без `JsonStringEnumConverter`), коментарі-посилання на C# DTO.
+* [x] `features/purchasing/services/purchasing.ts` через `inject(ApiService)`: CRUD постачальників/прайсу, замовлень, reorder-правил, `getSuggestions`, `generateDrafts`, `receiveOrder`, `repostOrder`.
+* [x] `features/purchasing/purchasing.routes.ts`:
   * `/purchasing` → редирект на `/purchasing/orders`;
   * `/purchasing/orders` → `PurchaseOrderList`;
   * `/purchasing/orders/create` → `PurchaseOrderCreate`;
   * `/purchasing/suppliers` → `SupplierList`;
   * `/purchasing/suppliers/:id` → `SupplierDetails`;
   * `/purchasing/reorder` → `ReorderRules`.
-* [ ] `app.routes.ts`: lazy `loadChildren` для `purchasing`; sidebar `🚚 Закупівлі` (після «Складський облік» або «Продажі»).
-* [ ] Shared `format.ts`: використати `formatCurrency` зі Stage 19 (UAH/USD/EUR/PLN); якщо його ще немає — додати локально/в shared і покрити спекою. Для кількостей — звичайні числа з `Intl.NumberFormat`.
+* [x] `app.routes.ts`: lazy `loadChildren` для `purchasing`; sidebar `🚚 Закупівлі` (після «Складський облік» або «Продажі»).
+* [x] Shared `format.ts`: використати `formatCurrency` зі Stage 19 (UAH/USD/EUR/PLN); якщо його ще немає — додати локально/в shared і покрити спекою. Для кількостей — звичайні числа з `Intl.NumberFormat`.
+
+> Крок 6: сторінки на цьому кроці — мінімальні заглушки (`page-*`/`heading-*` id,
+> «Розділ у розробці»), щоб lazy-роут компілювався; кроки 7–9 замінюють вміст. Спеки:
+> `purchasing.spec.ts` (18) і `purchasing.routes.spec.ts` (3). `formatCurrency` уже був,
+> додано лише `formatQuantity`. Перевірка: `npx ng build` (lazy-чанк
+> `purchasing-routes`), `npx ng test --watch=false` → 39 файлів / 230 тестів.
 
 ---
 
