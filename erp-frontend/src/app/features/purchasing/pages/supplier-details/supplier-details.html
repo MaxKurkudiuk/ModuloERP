@@ -1,7 +1,298 @@
 <div id="page-supplier-details" class="space-y-6">
   <div class="flex items-center justify-between">
-    <h2 id="heading-supplier-details" class="text-2xl font-bold text-slate-800">Постачальник</h2>
+    <div class="flex items-center gap-3">
+      <a
+        id="link-suppliers-back"
+        routerLink="/purchasing/suppliers"
+        class="text-sm font-medium text-blue-600 hover:text-blue-800"
+      >
+        ← До списку
+      </a>
+      <h2 id="heading-supplier-details" class="text-2xl font-bold text-slate-800">
+        {{ supplier()?.name ?? 'Постачальник' }}
+      </h2>
+      @if (supplier(); as details) {
+        <span
+          id="status-supplier-details"
+          [class]="
+            'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+            (details.isActive ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800')
+          "
+        >
+          {{ details.isActive ? 'Активний' : 'Неактивний' }}
+        </span>
+      }
+    </div>
   </div>
 
-  <p class="text-sm text-slate-500">Розділ у розробці.</p>
+  @if (loadError()) {
+    <p id="error-supplier-details" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-supplier-details" class="text-sm text-slate-500">Завантаження…</p>
+  } @else if (supplier(); as details) {
+    @if (!details.isActive) {
+      <p id="warning-supplier-inactive" class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        Постачальник деактивований — прайс-лист доступний лише для перегляду.
+      </p>
+    }
+
+    <div id="section-supplier-terms" class="bg-white rounded-lg border p-6 space-y-4">
+      <h3 class="text-lg font-semibold text-slate-800">Умови співпраці</h3>
+      <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div>
+          <dt class="text-slate-500">Код</dt>
+          <dd class="mt-1 text-slate-800">{{ details.code }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Валюта</dt>
+          <dd class="mt-1 text-slate-800">{{ details.currency }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Відстрочка платежу</dt>
+          <dd class="mt-1 text-slate-800">{{ details.paymentTermsDays }} дн.</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Термін поставки</dt>
+          <dd class="mt-1 text-slate-800">{{ details.leadTimeDays }} дн.</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Мінімальна сума замовлення</dt>
+          <dd class="mt-1 text-slate-800">{{ money(details.minOrderAmount, details.currency) }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Умови доставки</dt>
+          <dd class="mt-1 text-slate-800">{{ details.deliveryTerms || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Контактна особа</dt>
+          <dd class="mt-1 text-slate-800">{{ details.contactPerson || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Email</dt>
+          <dd class="mt-1 text-slate-800">{{ details.email || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Телефон</dt>
+          <dd class="mt-1 text-slate-800">{{ details.phone || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="text-slate-500">Адреса</dt>
+          <dd class="mt-1 text-slate-800">{{ details.address || '—' }}</dd>
+        </div>
+        @if (details.notes) {
+          <div class="sm:col-span-2">
+            <dt class="text-slate-500">Нотатки</dt>
+            <dd class="mt-1 whitespace-pre-line text-slate-800">{{ details.notes }}</dd>
+          </div>
+        }
+      </dl>
+    </div>
+
+    <div class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-semibold text-slate-800">Прайс-лист</h3>
+        <app-ui-button
+          id="btn-add-price-item"
+          [disabled]="!details.isActive"
+          (click)="openAddItem()"
+        >
+          + Додати товар
+        </app-ui-button>
+      </div>
+
+      <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+        <table id="table-supplier-prices" class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-slate-50">
+            <tr>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Артикул</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Товар</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Ціна</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Мін. кількість</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Термін</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Статус</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            @for (row of prices(); track row.itemId) {
+              <tr class="hover:bg-slate-50">
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">{{ row.itemCode }}</td>
+                <td class="px-6 py-4 text-sm text-slate-800">{{ row.itemName }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
+                  {{ money(row.unitCost, row.currency) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
+                  {{ row.minOrderQuantity }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
+                  {{ row.leadTimeDays ?? '—' }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap">
+                  <span
+                    [id]="'status-price-' + row.itemId"
+                    [class]="
+                      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+                      (row.isActive ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800')
+                    "
+                  >
+                    {{ row.isActive ? 'Активна' : 'Неактивна' }}
+                  </span>
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                  @if (row.isActive && details.isActive) {
+                    <button
+                      [id]="'btn-price-edit-' + row.itemId"
+                      type="button"
+                      (click)="openEditItem(row)"
+                      class="mr-3 hover:opacity-70"
+                      aria-label="Редагувати ціну"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      [id]="'btn-price-delete-' + row.itemId"
+                      type="button"
+                      (click)="askDeleteItem(row)"
+                      class="hover:opacity-70"
+                      aria-label="Зняти позицію"
+                    >
+                      🗑️
+                    </button>
+                  } @else {
+                    <span class="text-slate-400">—</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-supplier-prices" colspan="7" class="px-6 py-8 text-center text-sm text-slate-500">
+                  Немає даних для відображення
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
 </div>
+
+<app-ui-modal
+  id="modal-price-item"
+  [(isOpen)]="showItemModal"
+  [title]="editingItemId() === null ? 'Нова позиція прайс-листа' : 'Редагування ціни'"
+>
+  <form id="form-price-item" [formGroup]="itemForm" (ngSubmit)="saveItem()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    @if (editingItemId() === null) {
+      <div class="sm:col-span-2">
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="input-price-item-search">
+          Пошук товару
+        </label>
+        <input
+          id="input-price-item-search"
+          type="search"
+          [value]="itemSearch()"
+          (input)="onItemSearchInput($event)"
+          placeholder="Артикул або назва"
+          class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        />
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="select-price-item">
+          Товар
+        </label>
+        <select
+          id="select-price-item"
+          [value]="selectedItemId() ?? ''"
+          (change)="onItemSelect($event)"
+          class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        >
+          <option value="">Оберіть товар</option>
+          @for (item of availableItems(); track item.id) {
+            <option [value]="item.id">{{ item.code }} — {{ item.name }}</option>
+          }
+        </select>
+      </div>
+    } @else {
+      <p class="sm:col-span-2 text-sm text-slate-700">
+        Товар:
+        <span class="font-medium text-slate-800">
+          {{ editingItem()?.itemCode }} — {{ editingItem()?.itemName }}
+        </span>
+      </p>
+    }
+
+    <app-ui-input
+      id="input-price-item-cost"
+      [control]="itemForm.controls.unitCost"
+      type="number"
+      [min]="0.01"
+      label="Ціна за одиницю"
+      placeholder="Напр. 125.50"
+    />
+    <app-ui-input
+      id="input-price-item-min-qty"
+      [control]="itemForm.controls.minOrderQuantity"
+      type="number"
+      [min]="1"
+      label="Мінімальна кількість"
+      placeholder="1"
+    />
+    <app-ui-input
+      id="input-price-item-lead-time"
+      [control]="itemForm.controls.leadTimeDays"
+      type="number"
+      [min]="0"
+      label="Термін поставки, днів"
+      [placeholder]="'Як у постачальника (' + (supplier()?.leadTimeDays ?? 0) + ')'"
+    />
+    <p class="text-xs text-slate-500 sm:col-span-2">
+      Валюта успадковується від постачальника: {{ supplier()?.currency }}.
+    </p>
+
+    @if (itemError()) {
+      <p id="error-price-item" class="sm:col-span-2 text-sm text-red-600">{{ itemError() }}</p>
+    }
+
+    <div class="sm:col-span-2 flex justify-end gap-3 pt-2">
+      <app-ui-button id="btn-cancel-price-item" variant="secondary" (click)="showItemModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-price-item"
+        type="submit"
+        [isLoading]="isSavingItem()"
+        [disabled]="isSavingItem() || itemForm.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal id="modal-confirm-price-delete" [(isOpen)]="showDeleteModal" title="Зняти позицію прайс-листа?">
+  <div class="space-y-4">
+    <p class="text-sm text-slate-700">
+      Позицію «{{ deleteTarget()?.itemName }}» буде позначено неактивною. Історія замовлень
+      збережеться, а ціну можна буде повернути, додавши товар повторно.
+    </p>
+    <div class="flex justify-end gap-3 pt-2">
+      <app-ui-button id="btn-cancel-price-delete" variant="secondary" (click)="showDeleteModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-price-delete"
+        variant="danger"
+        [isLoading]="isDeleting()"
+        [disabled]="isDeleting()"
+        (click)="confirmDeleteItem()"
+      >
+        Зняти
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
