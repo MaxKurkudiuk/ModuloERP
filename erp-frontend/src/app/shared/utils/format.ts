@@ -1,5 +1,5 @@
-// Shared presentation formatters — the single design code for money and
-// phone numbers across the app (order list, order builder, …).
+// Shared presentation formatters — the single design code for money,
+// quantities and phone numbers across the app (order list, order builder, …).
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 
 const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
@@ -14,6 +14,20 @@ export function formatMoney(value: number | string): string {
     return String(value);
   }
   return `${UAH_FORMAT.format(amount)} ₴`;
+}
+
+const QUANTITY_FORMAT = new Intl.NumberFormat('uk-UA', {
+  maximumFractionDigits: 3,
+});
+
+// 1200 → "1 200", 12.5 → "12,5", 0.125 → "0,125".
+// Quantities are grouped but never padded, so whole numbers stay clean.
+export function formatQuantity(value: number | string): string {
+  const amount = Number(value);
+  if (!isFinite(amount)) {
+    return String(value);
+  }
+  return QUANTITY_FORMAT.format(amount);
 }
 
 // 12999.5 USD → "12 999,50 USD", 100 EUR → "100,00 EUR".

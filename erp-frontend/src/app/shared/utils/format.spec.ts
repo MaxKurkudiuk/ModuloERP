@@ -3,6 +3,7 @@ import {
   formatCurrency,
   formatMoney,
   formatPhone,
+  formatQuantity,
   maskPhoneInput,
   normalizePhoneDigits,
   validateUkrainianPhone,
@@ -33,6 +34,17 @@ describe('format utils', () => {
 
   it('passes non-numeric currency through', () => {
     expect(formatCurrency('—', 'USD')).toBe('—');
+  });
+
+  it('formats quantities grouped with up to three decimals', () => {
+    expect(normalizeSpaces(formatQuantity(1200))).toBe('1 200');
+    expect(normalizeSpaces(formatQuantity(12.5))).toBe('12,5');
+    expect(normalizeSpaces(formatQuantity(0.125))).toBe('0,125');
+    expect(normalizeSpaces(formatQuantity(0))).toBe('0');
+  });
+
+  it('passes non-numeric quantities through', () => {
+    expect(formatQuantity('—')).toBe('—');
   });
 
   it('normalizes every Ukrainian mobile notation to one mask', () => {
