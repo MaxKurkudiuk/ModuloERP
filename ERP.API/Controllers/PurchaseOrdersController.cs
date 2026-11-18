@@ -1,4 +1,5 @@
 using ERP.Modules.Purchasing.DTOs;
+using ERP.Modules.Purchasing.Enums;
 using ERP.Modules.Purchasing.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
@@ -40,7 +41,7 @@ public class PurchaseOrdersController(
             return invalid;
         }
 
-        var created = await _orders.CreateOrderAsync(request, Actor());
+        var created = await _orders.CreateOrderAsync(request, Actor(), PurchaseOrderSource.Manual);
         return CreatedAtAction(nameof(GetOrder), new { id = created.Id }, created);
     }
 
