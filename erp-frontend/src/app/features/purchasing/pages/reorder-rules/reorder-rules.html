@@ -1,7 +1,615 @@
 <div id="page-reorder" class="space-y-6">
   <div class="flex items-center justify-between">
     <h2 id="heading-reorder" class="text-2xl font-bold text-slate-800">Поповнення запасів</h2>
+    <app-ui-button id="btn-add-reorder-rule" (click)="openCreate()">
+      + Нове правило
+    </app-ui-button>
   </div>
 
-  <p class="text-sm text-slate-500">Розділ у розробці.</p>
+  <div id="section-reorder-rules" class="space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-lg font-semibold text-slate-800">Правила</h3>
+      <span id="count-reorder-rules" class="text-sm text-slate-500">
+        Знайдено: {{ visibleRules().length }}
+      </span>
+    </div>
+
+    <form
+      id="form-reorder-rule-filter"
+      (ngSubmit)="applyFilters()"
+      class="flex flex-wrap items-end gap-4"
+    >
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="input-reorder-rule-search">
+          Пошук
+        </label>
+        <input
+          id="input-reorder-rule-search"
+          type="search"
+          [value]="search()"
+          (input)="onSearchInput($event)"
+          placeholder="Артикул, товар, постачальник"
+          class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-active">
+          Статус
+        </label>
+        <select
+          id="select-reorder-rule-active"
+          [value]="activeFilter()"
+          (change)="onActiveChange($event)"
+          class="w-44 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        >
+          <option value="all">Усі</option>
+          <option value="active">Активні</option>
+          <option value="inactive">Неактивні</option>
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-warehouse">
+          Склад
+        </label>
+        <select
+          id="select-reorder-rule-warehouse"
+          [value]="warehouseFilter() ?? ''"
+          (change)="onWarehouseChange($event)"
+          class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        >
+          <option value="">Усі</option>
+          @for (warehouse of warehouses(); track warehouse.id) {
+            <option [value]="warehouse.id">{{ warehouse.name }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-supplier">
+          Постачальник
+        </label>
+        <select
+          id="select-reorder-rule-supplier"
+          [value]="supplierFilter() ?? ''"
+          (change)="onSupplierChange($event)"
+          class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        >
+          <option value="">Усі</option>
+          @for (supplier of suppliers(); track supplier.id) {
+            <option [value]="supplier.id">
+              {{ supplier.name }}{{ supplier.isActive ? '' : ' (неактивний)' }}
+            </option>
+          }
+        </select>
+      </div>
+      <button
+        id="btn-show-reorder-rules"
+        type="submit"
+        class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700"
+      >
+        Показати
+      </button>
+    </form>
+
+    @if (loadError()) {
+      <p id="error-reorder-rules" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        {{ loadError() }}
+      </p>
+    }
+
+    @if (isLoading()) {
+      <p id="loading-reorder-rules" class="text-sm text-slate-500">Завантаження…</p>
+    } @else {
+      <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+        <table id="table-reorder-rules" class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-slate-50">
+            <tr>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Склад</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Товар</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Постачальник</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Мін.</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Ціль</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Статус</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            @for (rule of visibleRules(); track rule.id) {
+              <tr class="hover:bg-slate-50">
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+                  {{ rule.warehouseName }}
+                </td>
+                <td class="px-6 py-4 text-sm text-slate-800">
+                  <span [id]="'code-reorder-rule-' + rule.id" class="font-medium">{{ rule.itemCode }}</span>
+                  · {{ rule.itemName }}
+                </td>
+                <td class="px-6 py-4 text-sm text-slate-800">{{ rule.supplierName }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+                  {{ quantity(rule.minQuantity) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+                  {{ quantity(rule.targetQuantity) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap">
+                  <span
+                    [id]="'status-reorder-rule-' + rule.id"
+                    [class]="
+                      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+                      (rule.isActive ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800')
+                    "
+                  >
+                    {{ rule.isActive ? 'Активне' : 'Неактивне' }}
+                  </span>
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                  <button
+                    [id]="'btn-reorder-rule-edit-' + rule.id"
+                    type="button"
+                    (click)="openEdit(rule)"
+                    class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                  >
+                    Редагувати
+                  </button>
+                  @if (rule.isActive) {
+                    <button
+                      [id]="'btn-reorder-rule-deactivate-' + rule.id"
+                      type="button"
+                      (click)="askDeactivate(rule)"
+                      class="ml-3 font-medium text-red-600 hover:text-red-800 hover:underline"
+                    >
+                      Деактивувати
+                    </button>
+                  } @else {
+                    <button
+                      [id]="'btn-reorder-rule-activate-' + rule.id"
+                      type="button"
+                      [disabled]="activatingId() !== null"
+                      (click)="activate(rule)"
+                      class="ml-3 font-medium text-green-700 hover:text-green-900 hover:underline disabled:opacity-60"
+                    >
+                      Активувати
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-reorder-rules" colspan="7" class="px-6 py-8 text-center text-sm text-slate-500">
+                  Немає даних для відображення
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <div id="section-reorder-suggestions" class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-lg font-semibold text-slate-800">Пропозиції</h3>
+      <div class="flex items-center gap-3">
+        <app-ui-button
+          id="btn-refresh-reorder-suggestions"
+          variant="secondary"
+          [disabled]="isLoadingSuggestions()"
+          (click)="loadSuggestions()"
+        >
+          Оновити
+        </app-ui-button>
+        <app-ui-button
+          id="btn-generate-reorder-drafts"
+          [disabled]="generatableCount() === 0"
+          (click)="askGenerate()"
+        >
+          Згенерувати чернетки ({{ generatableCount() }})
+        </app-ui-button>
+      </div>
+    </div>
+
+    <p class="text-sm text-slate-500">
+      Чернетки створюються для правил, де залишок не перевищує мінімум, є активна ціна і немає
+      відкритого замовлення на цю пару «постачальник + склад».
+    </p>
+
+    @if (suggestionsError()) {
+      <p id="error-reorder-suggestions" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        {{ suggestionsError() }}
+      </p>
+    }
+
+    @if (isLoadingSuggestions()) {
+      <p id="loading-reorder-suggestions" class="text-sm text-slate-500">Завантаження…</p>
+    } @else {
+      <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
+        <table id="table-reorder-suggestions" class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-slate-50">
+            <tr>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Склад</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Товар</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Постачальник</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Залишок</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Мін.</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Ціль</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">До замовлення</th>
+              <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Ціна</th>
+              <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Статус</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            @for (suggestion of suggestions(); track suggestion.ruleId) {
+              <tr class="hover:bg-slate-50">
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+                  {{ suggestion.warehouseName }}
+                </td>
+                <td class="px-6 py-4 text-sm text-slate-800">
+                  <span [id]="'code-reorder-suggestion-' + suggestion.ruleId" class="font-medium">
+                    {{ suggestion.itemCode }}
+                  </span>
+                  · {{ suggestion.itemName }}
+                </td>
+                <td class="px-6 py-4 text-sm text-slate-800">{{ suggestion.supplierName }}</td>
+                <td
+                  [id]="'stock-reorder-suggestion-' + suggestion.ruleId"
+                  class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800"
+                >
+                  {{ quantity(suggestion.currentQuantity) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+                  {{ quantity(suggestion.minQuantity) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+                  {{ quantity(suggestion.targetQuantity) }}
+                </td>
+                <td
+                  [id]="'suggested-reorder-suggestion-' + suggestion.ruleId"
+                  class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-800"
+                >
+                  {{ suggestionQuantity(suggestion) }}
+                </td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+                  {{ suggestionPrice(suggestion) }}
+                </td>
+                <td class="px-6 py-4 text-sm">
+                  <span
+                    [id]="'status-reorder-suggestion-' + suggestion.ruleId"
+                    [class]="
+                      'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
+                      (suggestion.canGenerate
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-amber-100 text-amber-800')
+                    "
+                  >
+                    {{ suggestion.canGenerate ? 'Готово' : 'Пропущено' }}
+                  </span>
+                  @if (!suggestion.canGenerate && suggestion.skipReason) {
+                    <p
+                      [id]="'reason-reorder-suggestion-' + suggestion.ruleId"
+                      class="mt-1 text-xs text-slate-500"
+                    >
+                      {{ suggestion.skipReason }}
+                    </p>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-reorder-suggestions" colspan="9" class="px-6 py-8 text-center text-sm text-slate-500">
+                  Немає активних правил для оцінки
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  @if (generationResult(); as result) {
+    <div id="section-reorder-result" class="bg-white rounded-lg border p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-semibold text-slate-800">Результат генерації</h3>
+        <button
+          id="btn-dismiss-reorder-result"
+          type="button"
+          (click)="dismissResult()"
+          class="text-slate-400 hover:text-slate-600 text-2xl leading-none"
+          aria-label="Закрити"
+        >
+          &times;
+        </button>
+      </div>
+
+      <p id="generated-at-reorder" class="text-sm text-slate-500">
+        Згенеровано: {{ dateTime(result.generatedAt) }}
+      </p>
+
+      <div class="space-y-2">
+        <h4 class="text-sm font-semibold text-slate-700">Створені чернетки</h4>
+        @if (result.createdOrders.length > 0) {
+          <div class="overflow-x-auto rounded-md border border-gray-200">
+            <table id="table-reorder-created-orders" class="min-w-full divide-y divide-gray-200">
+              <thead class="bg-slate-50">
+                <tr>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Номер</th>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Постачальник</th>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Склад</th>
+                  <th class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">Позицій</th>
+                  <th class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">Сума</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-200">
+                @for (order of result.createdOrders; track order.id) {
+                  <tr>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm">
+                      <a
+                        [id]="'link-reorder-order-' + order.id"
+                        routerLink="/purchasing/orders"
+                        class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        {{ order.number }}
+                      </a>
+                    </td>
+                    <td class="px-4 py-2 text-sm text-slate-800">{{ order.supplierName }}</td>
+                    <td class="px-4 py-2 text-sm text-slate-800">{{ order.warehouseName }}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                      {{ order.itemCount }}
+                    </td>
+                    <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                      {{ money(order.totalAmount, order.currency) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p id="empty-reorder-created-orders" class="text-sm text-slate-500">
+            Нових чернеток не створено.
+          </p>
+        }
+      </div>
+
+      <div class="space-y-2">
+        <h4 class="text-sm font-semibold text-slate-700">Пропущені позиції</h4>
+        @if (result.skippedItems.length > 0) {
+          <div class="overflow-x-auto rounded-md border border-gray-200">
+            <table id="table-reorder-skipped-items" class="min-w-full divide-y divide-gray-200">
+              <thead class="bg-slate-50">
+                <tr>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Склад</th>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Товар</th>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Причина</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-200">
+                @for (item of result.skippedItems; track item.ruleId) {
+                  <tr>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800">
+                      {{ item.warehouseName }}
+                    </td>
+                    <td class="px-4 py-2 text-sm text-slate-800">
+                      {{ item.itemCode }} · {{ item.itemName }}
+                    </td>
+                    <td [id]="'reason-reorder-skipped-' + item.ruleId" class="px-4 py-2 text-sm text-slate-600">
+                      {{ item.reason }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p id="empty-reorder-skipped-items" class="text-sm text-slate-500">
+            Пропущених позицій немає.
+          </p>
+        }
+      </div>
+    </div>
+  }
 </div>
+
+<app-ui-modal
+  id="modal-reorder-rule"
+  [(isOpen)]="showModal"
+  [title]="editingId() === null ? 'Нове правило закупівлі' : 'Редагування правила'"
+>
+  <form
+    id="form-reorder-rule"
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+  >
+    <div>
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-form-warehouse">
+        Склад
+      </label>
+      <select
+        id="select-reorder-rule-form-warehouse"
+        formControlName="warehouseId"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      >
+        <option [ngValue]="null">— Оберіть склад —</option>
+        @for (warehouse of warehouses(); track warehouse.id) {
+          <option [ngValue]="warehouse.id">{{ warehouse.name }}</option>
+        }
+      </select>
+      @if (warehouseError()) {
+        <p id="error-reorder-rule-warehouse" class="mt-1 text-sm text-red-500">{{ warehouseError() }}</p>
+      }
+    </div>
+
+    <div>
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-form-supplier">
+        Постачальник
+      </label>
+      <select
+        id="select-reorder-rule-form-supplier"
+        formControlName="supplierId"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      >
+        <option [ngValue]="null">— Оберіть постачальника —</option>
+        @for (supplier of suppliers(); track supplier.id) {
+          <option
+            [ngValue]="supplier.id"
+            [disabled]="!supplier.isActive && supplier.id !== form.controls.supplierId.value"
+          >
+            {{ supplierLabel(supplier) }}
+          </option>
+        }
+      </select>
+      @if (supplierError()) {
+        <p id="error-reorder-rule-supplier" class="mt-1 text-sm text-red-500">{{ supplierError() }}</p>
+      }
+    </div>
+
+    <div class="sm:col-span-2">
+      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-reorder-rule-item-search">
+        Пошук товару
+      </label>
+      <input
+        id="input-reorder-rule-item-search"
+        type="search"
+        [value]="itemSearch()"
+        (input)="onItemSearchInput($event)"
+        placeholder="Артикул або назва"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      />
+
+      <label class="mt-3 mb-1 block text-sm font-medium text-slate-700" for="select-reorder-rule-form-item">
+        Товар
+      </label>
+      <select
+        id="select-reorder-rule-form-item"
+        formControlName="itemId"
+        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      >
+        <option [ngValue]="null">— Оберіть товар —</option>
+        @for (item of formItems(); track item.id) {
+          <option [ngValue]="item.id">{{ item.code }} · {{ item.name }}</option>
+        }
+      </select>
+      @if (itemError()) {
+        <p id="error-reorder-rule-item" class="mt-1 text-sm text-red-500">{{ itemError() }}</p>
+      }
+    </div>
+
+    <app-ui-input
+      id="input-reorder-rule-min"
+      [control]="form.controls.minQuantity"
+      label="Мінімальний залишок"
+      type="number"
+      [min]="0"
+    />
+
+    <div>
+      <app-ui-input
+        id="input-reorder-rule-target"
+        [control]="form.controls.targetQuantity"
+        label="Цільовий залишок"
+        type="number"
+        [min]="0"
+      />
+      @if (targetError()) {
+        <p id="error-reorder-rule-target" class="mt-1 text-sm text-red-500">{{ targetError() }}</p>
+      }
+    </div>
+
+    @if (editingId() !== null) {
+      <label class="sm:col-span-2 inline-flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+        <input
+          id="input-reorder-rule-active"
+          type="checkbox"
+          formControlName="isActive"
+          class="h-4 w-4 rounded border-slate-300"
+        />
+        Правило активне
+      </label>
+    }
+
+    @if (saveError()) {
+      <p id="error-reorder-rule-save" class="sm:col-span-2 text-sm text-red-600">{{ saveError() }}</p>
+    }
+
+    <div class="sm:col-span-2 flex justify-end gap-3 pt-2">
+      <app-ui-button id="btn-cancel-reorder-rule" variant="secondary" (click)="showModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-reorder-rule"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-deactivate-reorder-rule"
+  [(isOpen)]="showDeactivateModal"
+  title="Деактивувати правило?"
+>
+  <div class="space-y-4">
+    <p class="text-sm text-slate-700">
+      Правило для «{{ deactivateTarget()?.itemCode }} · {{ deactivateTarget()?.itemName }}» на складі
+      «{{ deactivateTarget()?.warehouseName }}» більше не братиме участі в автозакупівлях. Його
+      можна активувати знову.
+    </p>
+    <div class="flex justify-end gap-3 pt-2">
+      <app-ui-button
+        id="btn-cancel-reorder-rule-deactivate"
+        variant="secondary"
+        (click)="showDeactivateModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-reorder-rule-deactivate"
+        variant="danger"
+        [isLoading]="isDeactivating()"
+        [disabled]="isDeactivating()"
+        (click)="confirmDeactivate()"
+      >
+        Деактивувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-generate-reorder"
+  [(isOpen)]="showGenerateModal"
+  title="Згенерувати чернетки замовлень?"
+>
+  <div class="space-y-4">
+    <p class="text-sm text-slate-700">
+      Буде створено <span class="font-semibold text-slate-800">{{ generatableCount() }}</span>
+      чернеток — по одній на пару «постачальник + склад». Кожну чернетку можна переглянути й
+      скасувати у списку замовлень.
+    </p>
+
+    @if (generateError()) {
+      <p id="error-generate-reorder" class="text-sm text-red-600">{{ generateError() }}</p>
+    }
+
+    <div class="flex justify-end gap-3 pt-2">
+      <app-ui-button
+        id="btn-cancel-generate-reorder"
+        variant="secondary"
+        (click)="showGenerateModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-generate-reorder"
+        [isLoading]="isGenerating()"
+        [disabled]="isGenerating()"
+        (click)="confirmGenerate()"
+      >
+        Згенерувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

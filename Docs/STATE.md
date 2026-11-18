@@ -286,15 +286,44 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `erp-frontend/src/app/shared/utils/format.ts` (+ `formatDateOnly`, `.spec.ts` extended)
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 9 — frontend reorder rules and auto-reorder** (2026-11-18, uncommitted)
+
+- `ReorderRules` (replaces the shell at `/purchasing/reorder`) has three sections: «Правила»,
+  «Пропозиції» and a «Результат генерації» panel that appears after a run.
+- The rules endpoint returns a plain array (unpaged), so status/warehouse/supplier filters go
+  to the backend and the text search (`itemCode`, `itemName`, `supplierName`, `warehouseName`)
+  narrows the already-loaded array without another request.
+- Deactivate goes through a confirmation modal (`DELETE`); reactivate is a direct `PUT` with
+  the row's own values and `isActive: true` — there is nothing to edit.
+- `Target > Min` is a **group** validator (`targetAboveMin`), not a control validator: a
+  control error would fall through to `UiInput`'s generic «Некоректне значення» text. The
+  message renders as soon as the rule breaks, because the same error disables Save (a
+  touched-only message would be unreachable).
+- The supplier select lists inactive suppliers disabled and flagged «(неактивний)», except
+  the currently selected one (the backend rejects inactive suppliers with 400 and its message
+  is shown inline). The item search never hides the current selection.
+- Generate is behind a confirmation modal (it creates real drafts) and is disabled when no
+  suggestion has `canGenerate`. On success the result panel lists created drafts (linking to
+  the orders list) and skipped items with reasons, and the suggestions reload — pairs with a
+  new open order immediately flip to «Вже є відкрите замовлення».
+- The optional Analytics `low-stock` cross-reference was deliberately skipped: the
+  suggestions panel already gives the per-rule view and generation uses per-rule thresholds.
+- Specs: `reorder-rules.spec.ts` (19). Verification: `npx ng build` clean;
+  `npx ng test --watch=false` → 44 files / 320 tests.
+
+### Modified files (step 9)
+
+- `erp-frontend/src/app/features/purchasing/pages/reorder-rules/reorder-rules.{ts,html}` (+ `.spec.ts`)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 9 — frontend reorder rules and auto-reorder:
-- `ReorderRules`: table (warehouse, item, supplier, min, target, active), create/edit modal,
-  deactivate/reactivate.
-- «Пропозиції» panel from `GET /reorder/suggestions` (current stock, threshold, suggested
-  quantity, price, skip reason) and «Згенерувати чернетки» → `POST /reorder/generate`.
-- Result panel: created drafts (links) and skipped items with reasons.
-- Optional Analytics `low-stock` cross-reference; per-rule thresholds drive generation.
+Step 10 — roles, documentation and final verification:
+- Confirm `Admin`/`Manager` can read and write, `WarehouseWorker` gets 403 and anonymous 401
+  (integration coverage), update `README.md` (Stages 1–20, `purchasing` schema, endpoints,
+  `PurchaseOrderReceivedEvent` / `StockMovement.Reference`) and `ERP.API.http`.
+- Dark theme and mobile width pass over the new tables/modals/badges.
+- `dotnet test`, `ng test`, `ng build` (purchasing lazy chunk present) and the manual E2E.
 
 
 
