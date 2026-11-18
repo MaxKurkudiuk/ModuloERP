@@ -249,17 +249,52 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `erp-frontend/src/app/core/utils/http-error.ts` (+ `readErrorMessage`, `.spec.ts` extended)
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 8 — frontend purchase orders and receiving** (2026-11-18, uncommitted)
+
+- `PurchaseOrderList` (replaces the shell): filters (status incl. `Draft = 0`, supplier,
+  warehouse, period), 20/page paging, expandable rows that fetch `getOrder(id)` once and
+  cache the lines, status badges (Draft slate, Ordered blue, Received green, Cancelled red),
+  an «авто» badge for `AutoReorder` drafts, and the action matrix from the backend's
+  `AllowedTransitions`: Draft → edit/order/cancel, Ordered → receive/cancel,
+  Received → repost (Admin only), Cancelled → none.
+- «Склад» maps `warehouseId` → name via `InventoryService.getWarehouses()` (the DTO has no
+  `WarehouseName`); unknown ids render `#id`. Sorting is client-side over the loaded page
+  (`sortRows`), since `PurchaseOrderQuery` has no sort parameters.
+- Receiving goes through a confirmation modal (lines, warehouse, Inbound warning). It stays
+  open on failure with the backend message and a working retry button. Repost is a direct
+  action + toast — the handler is idempotent (`Reference = "PO-{id}"`).
+- `PurchaseOrderCreate` (new + `orders/:id/edit`): supplier/warehouse/expected date/notes
+  plus a `FormArray` of lines. One search box narrows every row's item options; each row
+  excludes items already picked elsewhere. Picking an item autofills `unitCost` from the
+  supplier's **active** price row (empty → the form blocks until a manual price is entered,
+  so the backend never has to guess). Manual override and live line/subtotal recalculation.
+- Supplier change resets the lines (prices belong to the supplier). `MinOrderQuantity` is
+  an amber hint, not a validator (the backend doesn't enforce it). A non-Draft order is
+  locked behind an amber banner with the form disabled; a deactivated supplier blocks saving
+  with its own banner (the backend's `GetActiveSupplierAsync` would reject it).
+- Added `formatDateOnly` to `shared/utils/format.ts` (anchors `DateOnly` to local midnight,
+  no UTC day shift) with 3 specs.
+- Specs: `purchase-order-list.spec.ts` (19), `purchase-order-create.spec.ts` (17),
+  `purchasing.routes.spec.ts` (+1 route, +1 ordering assertion), `format.spec.ts` (+3).
+  Verification: `npx ng build` clean; `npx ng test --watch=false` → 43 files / 301 tests.
+
+### Modified files (step 8)
+
+- `erp-frontend/src/app/features/purchasing/pages/purchase-order-list/purchase-order-list.{ts,html}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/pages/purchase-order-create/purchase-order-create.{ts,html}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/purchasing.routes.ts` (+ `.spec.ts`)
+- `erp-frontend/src/app/shared/utils/format.ts` (+ `formatDateOnly`, `.spec.ts` extended)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 8 — frontend purchase orders and receiving:
-- `PurchaseOrderList`: number/supplier/warehouse/total/status/expected/created columns,
-  status badges (Draft slate, Ordered blue, Received green, Cancelled red), filters by
-  status/supplier/warehouse/period, expandable rows with lines, actions «Оформити»
-  (`Draft→Ordered`), «Отримати» (`Ordered→Received`), «Скасувати», «Повторити проведення»
-  (Received, Admin only).
-- `PurchaseOrderCreate`: supplier/warehouse/expected date/notes, `FormArray` lines with
-  catalog search, price autofill from the supplier's price list, manual price override,
-  live line and total calculation, save draft (`POST`), edit a draft, lock after `Ordered`.
+Step 9 — frontend reorder rules and auto-reorder:
+- `ReorderRules`: table (warehouse, item, supplier, min, target, active), create/edit modal,
+  deactivate/reactivate.
+- «Пропозиції» panel from `GET /reorder/suggestions` (current stock, threshold, suggested
+  quantity, price, skip reason) and «Згенерувати чернетки» → `POST /reorder/generate`.
+- Result panel: created drafts (links) and skipped items with reasons.
+- Optional Analytics `low-stock` cross-reference; per-rule thresholds drive generation.
 
 
 

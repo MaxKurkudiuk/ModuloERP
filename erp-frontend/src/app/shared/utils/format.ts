@@ -45,6 +45,23 @@ export function formatCurrency(value: number | string, currency: string): string
   return fmt.format(amount);
 }
 
+// DateOnly values arrive as "yyyy-MM-dd" (no time, no zone). Parsing them with
+// `new Date(value)` treats them as UTC midnight, which renders as the previous
+// day west of Greenwich — so anchor them to local midnight instead.
+// 2026-11-18 → "18.11.2026"; null/empty → "—".
+export function formatDateOnly(value: string | null | undefined): string {
+  if (value == null || value === '') {
+    return '—';
+  }
+  const date = new Date(`${value}T00:00:00`);
+  if (isNaN(date.getTime())) {
+    return value;
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}.${month}.${date.getFullYear()}`;
+}
+
 // Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".
 // Accepts "0843422312", "+380843422312", "+38 (084) 342 23 12", "084 342-23-12".
 // Anything that is not a 10-digit local number (after 380→0 reduction)
