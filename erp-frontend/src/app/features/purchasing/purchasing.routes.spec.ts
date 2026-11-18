@@ -16,6 +16,7 @@ describe('PURCHASING_ROUTES', () => {
     const expected: Array<[string, string]> = [
       ['orders', 'Замовлення на закупівлю'],
       ['orders/create', 'Нове замовлення на закупівлю'],
+      ['orders/:id/edit', 'Редагування замовлення на закупівлю'],
       ['suppliers', 'Постачальники'],
       ['suppliers/:id', 'Постачальник'],
       ['reorder', 'Поповнення запасів'],
@@ -32,5 +33,10 @@ describe('PURCHASING_ROUTES', () => {
   it('declares orders/create before the orders list', () => {
     const paths = PURCHASING_ROUTES.map((r) => r.path);
     expect(paths.indexOf('orders/create')).toBeLessThan(paths.indexOf('orders'));
+  });
+
+  it('declares the draft editor before the orders list', () => {
+    const paths = PURCHASING_ROUTES.map((r) => r.path);
+    expect(paths.indexOf('orders/:id/edit')).toBeLessThan(paths.indexOf('orders'));
   });
 });
