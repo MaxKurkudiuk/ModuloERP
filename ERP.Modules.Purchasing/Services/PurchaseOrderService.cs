@@ -8,6 +8,7 @@ using ERP.Modules.Purchasing.Entities;
 using ERP.Modules.Purchasing.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Purchasing.Services;
@@ -117,7 +118,8 @@ public class PurchaseOrderService(
         return ToDetails(order);
     }
 
-    public async Task<PurchaseOrderDetailsDto> CreateOrderAsync(CreatePurchaseOrderDto dto, string createdBy)
+    public async Task<PurchaseOrderDetailsDto> CreateOrderAsync(
+        CreatePurchaseOrderDto dto, string createdBy, PurchaseOrderSource source)
     {
         var supplier = await GetActiveSupplierAsync(dto.SupplierId);
         await EnsureWarehouseExistsAsync(dto.WarehouseId);
@@ -133,7 +135,7 @@ public class PurchaseOrderService(
             SupplierName = supplier.Name,
             WarehouseId = dto.WarehouseId,
             Status = PurchaseOrderStatus.Draft,
-            Source = PurchaseOrderSource.Manual,
+            Source = source,
             Currency = supplier.Currency,
             ExpectedDeliveryDate = dto.ExpectedDeliveryDate,
             Notes = dto.Notes.Trim(),
@@ -143,7 +145,14 @@ public class PurchaseOrderService(
         order.Items.AddRange(lines);
         order.Subtotal = order.TotalAmount = lines.Sum(l => l.LineTotal);
 
-        await using var transaction = await _purchasingDb.Database.BeginTransactionAsync();
+        // A reorder run wraps several orders in one transaction: join the
+        // ambient transaction instead of starting a nested one.
+        IDbContextTransaction? transaction = null;
+        if (_purchasingDb.Database.CurrentTransaction is null)
+        {
+            transaction = await _purchasingDb.Database.BeginTransactionAsync();
+        }
+
         try
         {
             _purchasingDb.PurchaseOrders.Add(order);
@@ -152,12 +161,25 @@ public class PurchaseOrderService(
             order.Number = $"PO-{order.CreatedAt:yyyy}-{order.Id:D6}";
             await _purchasingDb.SaveChangesAsync();
 
-            await transaction.CommitAsync();
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync();
+            }
         }
         catch
         {
-            await transaction.RollbackAsync();
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync();
+            }
             throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
         }
 
         return await GetOrderAsync(order.Id);
