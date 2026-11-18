@@ -217,14 +217,50 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `erp-frontend/src/app/features/sales/pages/order-list/order-list.spec.ts` (`paymentStatus`)
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 7 — frontend suppliers and price lists** (2026-11-18, uncommitted)
+
+- `SupplierList` (replaces the shell): search (`query`), 3-state status filter
+  (`all`/`active`/`inactive` → `active: null|true|false`), paging (20/page, «N–M з total»),
+  create/edit modal, deactivate confirmation. The table is hand-rolled: `UiTable` projects
+  the actions `ng-content` once, so per-row links/badges/icon buttons would repeat.
+- Edit fetches `getSupplier(id)` first — address/notes/terms are not in the list row.
+  Text fields are trimmed **before** validation, so a pasted `" new@example.com "` passes
+  the email pattern instead of failing on the padding.
+- Validators mirror `SaveSupplierValidator` exactly (Code ≤32, Name ≤200, contact ≤200,
+  email regex, phone `^[0-9+\-()\s]{5,50}$`, address ≤300, terms ≥0, delivery ≤200,
+  min order ≥0, currency ∈ UAH/USD/EUR/PLN, lead time ≥0, notes ≤1000). Phone uses the
+  backend pattern, not the Ukrainian mobile mask (suppliers publish landlines).
+- `SupplierDetails` (replaces the shell): read-only terms card, status badge, back link,
+  price-list table showing active **and** retired rows (the API returns both) with a
+  badge; add/edit modal with a catalog search + picker that excludes already-priced
+  items; delete confirmation. Inactive supplier → amber banner, add/edit/delete disabled.
+- Upsert sends only `{unitCost, minOrderQuantity, leadTimeDays}`; currency is inherited
+  and shown as a hint. Rows are keyed by `itemId`.
+- `readErrorMessage(err, fallback)` moved into `core/utils/http-error.ts` (was copied
+  into four pages) and used by both new pages; the old copies are untouched.
+- Specs: `supplier-list.spec.ts` (14), `supplier-details.spec.ts` (13),
+  `http-error.spec.ts` (+4). Verification: `npx ng build` clean;
+  `npx ng test --watch=false` → 41 files / 261 tests passed.
+
+### Modified files (step 7)
+
+- `erp-frontend/src/app/features/purchasing/pages/supplier-list/supplier-list.{ts,html,css}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/pages/supplier-details/supplier-details.{ts,html,css}` (+ `.spec.ts`)
+- `erp-frontend/src/app/core/utils/http-error.ts` (+ `readErrorMessage`, `.spec.ts` extended)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 7 — frontend suppliers and price lists:
-- `SupplierList`: table (code, name, contact, phone, currency, lead time, terms, status),
-  search/active filter, create/edit modal, soft-delete with confirm.
-- `SupplierDetails`: terms card + price list (item picker, unit cost, min quantity,
-  lead time, currency inherited from the supplier), upsert/delete price rows.
-- Ukrainian labels, `formatCurrency`/`formatQuantity`, ids per `erp-frontend/AGENTS.md`.
+Step 8 — frontend purchase orders and receiving:
+- `PurchaseOrderList`: number/supplier/warehouse/total/status/expected/created columns,
+  status badges (Draft slate, Ordered blue, Received green, Cancelled red), filters by
+  status/supplier/warehouse/period, expandable rows with lines, actions «Оформити»
+  (`Draft→Ordered`), «Отримати» (`Ordered→Received`), «Скасувати», «Повторити проведення»
+  (Received, Admin only).
+- `PurchaseOrderCreate`: supplier/warehouse/expected date/notes, `FormArray` lines with
+  catalog search, price autofill from the supplier's price list, manual price override,
+  live line and total calculation, save draft (`POST`), edit a draft, lock after `Ordered`.
+
 
 
 ### Notes
