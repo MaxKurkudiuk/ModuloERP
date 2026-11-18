@@ -131,22 +131,59 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `ERP.IntegrationTests/PurchaseReceiptTests.cs`, new
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 5 — reorder points and automatic drafts** (2026-11-17, uncommitted)
+
+- No migration: `ReorderRules` (all columns + unique `(WarehouseId, ItemId)`) came from
+  Step 1's `InitialPurchasing`.
+- DTOs: `ReorderRuleDto`, `ReorderRuleQuery` (active/warehouseId/supplierId, no paging),
+  `SaveReorderRuleDto` (includes `IsActive` so PUT can reactivate), `ReorderSuggestionDto`,
+  `ReorderGenerationResultDto`, `ReorderGeneratedOrderDto`, `ReorderSkippedItemDto`.
+- `IReorderService`/`ReorderService`: rule CRUD with soft deactivate; suggestions evaluate
+  every active rule in four batch queries (stock, catalog, supplier, active price) plus one
+  open-order query. Check order: sufficient stock → no price → open order → suggested.
+  Reasons are strings (`Достатньо на складі`, `Немає прайсу`, `Вже є відкрите замовлення`).
+  `suggested = max(Target − current, MinOrderQuantity)`, only when `current <= MinQuantity`.
+- `GenerateDraftsAsync(actor)`: groups candidates by `(SupplierId, WarehouseId)`, builds
+  `CreatePurchaseOrderDto` with explicit `UnitCost`, one Purchasing transaction; reports
+  only triggered-but-skipped rules (healthy rules are not noise).
+- `PurchaseOrderService.CreateOrderAsync(dto, actor, PurchaseOrderSource source)`: source
+  is now a parameter (controller passes `Manual`); the method joins an ambient transaction
+  instead of starting a nested one, so a reorder run is all-or-nothing.
+- Controllers: `ReorderRulesController` (`api/purchasing/reorder-rules`, GET/POST/PUT/DELETE)
+  and `ReorderController` (`api/purchasing/reorder`: `suggestions`, `generate`).
+- `SaveReorderRuleValidator`: ids > 0, `MinQuantity >= 0`, `TargetQuantity > MinQuantity`.
+- `ERP.API/BackgroundServices/ReorderBackgroundService.cs`: registered unconditionally in
+  `PurchasingExtension`, exits immediately unless `Purchasing:AutoReorderEnabled=true`;
+  first run after 30 s, then `Purchasing:ReorderIntervalHours` (default 24, min 1 min);
+  scope + `IReorderService`, actor `auto-reorder`, `try/catch` + log.
+- `ERP.IntegrationTests/ReorderTests.cs`: 16 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 137/137`;
+  `detect-changes --scope all` → high risk, 9 affected flows — `Generate` (new) and
+  `CreateOrder` (source/transaction); all `CreateOrder` tests still pass.
+
+### Modified files (step 5)
+
+- `ERP.Modules.Purchasing/DTOs/{ReorderRuleDto,ReorderRuleQuery,SaveReorderRuleDto,ReorderSuggestionDto,ReorderGenerationResultDto,ReorderGeneratedOrderDto,ReorderSkippedItemDto}.cs`, new
+- `ERP.Modules.Purchasing/Services/{IReorderService,ReorderService}.cs`, new
+- `ERP.Modules.Purchasing/Validators/SaveReorderRuleValidator.cs`, new
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`
+  (source parameter, ambient transaction)
+- `ERP.API/Controllers/{ReorderRulesController,ReorderController}.cs`, new
+- `ERP.API/Controllers/PurchaseOrdersController.cs` (passes `PurchaseOrderSource.Manual`)
+- `ERP.API/BackgroundServices/ReorderBackgroundService.cs`, new
+- `ERP.API/Extensions/PurchasingExtension.cs` (register service + hosted service)
+- `ERP.IntegrationTests/ReorderTests.cs`, new
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 5 — Reorder Points and automatic drafts:
-- `ReorderRule` entity columns (`MinQuantity`/`TargetQuantity`, unique
-  `(WarehouseId, ItemId)` already configured) + migration.
-- `ReorderRulesController` (`GET/POST/PUT/DELETE`, deactivate), validators
-  (`TargetQuantity > MinQuantity ≥ 0`, active warehouse/item/supplier).
-- `GET /api/purchasing/reorder/suggestions` — read `inventory.Stocks`, compute
-  `max(Target − current, SupplierItem.MinOrderQuantity)`, return skip reasons.
-- `IReorderService.GenerateDraftsAsync(actor)` — active rules where
-  `current <= MinQuantity`, skip without price/open order, group by
-  `(SupplierId, WarehouseId)`, one `Draft` with `Source = AutoReorder` per group, all in
-  one Purchasing transaction; `POST /api/purchasing/reorder/generate`.
-- `ReorderBackgroundService` gated by `Purchasing:AutoReorderEnabled` (tests set false)
-  and `Purchasing:ReorderIntervalHours` (default 24).
-- `ReorderTests` per the plan's test section.
+Step 6 — frontend models, service, routing and navigation:
+- `erp-frontend/src/app/features/purchasing/models/purchasing.models.ts` (numeric enums,
+  `ReorderRule`, `ReorderSuggestion`, `ReorderGenerationResult`, …).
+- `features/purchasing/services/purchasing.ts` via `ApiService`; routes under
+  `/purchasing` (orders, orders/create, suppliers, suppliers/:id, reorder) + lazy
+  `loadChildren` in `app.routes.ts` and the `🚚 Закупівлі` sidebar entry.
+- Shared `formatCurrency` (Stage 19) for UAH/USD/EUR/PLN.
 
 ### Notes
 

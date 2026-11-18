@@ -105,18 +105,20 @@
 
 ## 🔁 Крок 5. Бекенд: Reorder Points та автоматичні чернетки
 
-* [ ] Сутність `ReorderRule`: `Id`, `WarehouseId`, `ItemId`, `SupplierId`, `MinQuantity` (поріг), `TargetQuantity` (бажаний залишок), `IsActive`, `CreatedAt`, `UpdatedAt`; унікальність `(WarehouseId, ItemId)` (один пріоритетний постачальник на пару).
-* [ ] `ReorderRulesController`: `GET /api/purchasing/reorder-rules`, `POST`, `PUT /{id}`, `DELETE /{id}` (деактивація). Валідація: `TargetQuantity > MinQuantity ≥ 0`, склад/товар/постачальник існують і активні.
-* [ ] `GET /api/purchasing/reorder/suggestions`: для активних правил прочитати `inventory.Stocks` (той самий read-model, що й Analytics); повернути `currentQuantity`, `minQuantity`, `suggestedQuantity = max(Target − current, SupplierItem.MinOrderQuantity)`, постачальника, ціну/валюту, `canGenerate` і причину пропуску (`Немає прайсу`, `Вже є відкрите замовлення`, `Достатньо на складі`). Це per-rule аналог `GET /api/analytics/low-stock`.
-* [ ] `IReorderService.GenerateDraftsAsync(actor)`:
+* [x] Сутність `ReorderRule`: `Id`, `WarehouseId`, `ItemId`, `SupplierId`, `MinQuantity` (поріг), `TargetQuantity` (бажаний залишок), `IsActive`, `CreatedAt`, `UpdatedAt`; унікальність `(WarehouseId, ItemId)` (один пріоритетний постачальник на пару).
+* [x] `ReorderRulesController`: `GET /api/purchasing/reorder-rules`, `POST`, `PUT /{id}`, `DELETE /{id}` (деактивація). Валідація: `TargetQuantity > MinQuantity ≥ 0`, склад/товар/постачальник існують і активні.
+* [x] `GET /api/purchasing/reorder/suggestions`: для активних правил прочитати `inventory.Stocks` (той самий read-model, що й Analytics); повернути `currentQuantity`, `minQuantity`, `suggestedQuantity = max(Target − current, SupplierItem.MinOrderQuantity)`, постачальника, ціну/валюту, `canGenerate` і причину пропуску (`Немає прайсу`, `Вже є відкрите замовлення`, `Достатньо на складі`). Це per-rule аналог `GET /api/analytics/low-stock`.
+* [x] `IReorderService.GenerateDraftsAsync(actor)`:
   * взяти активні правила, де `currentQuantity <= MinQuantity`;
   * пропустити позиції без активної ціни `SupplierItem`;
   * пропустити, якщо на `(WarehouseId, ItemId)` уже є рядок у `Draft`/`Ordered` замовленні;
   * згрупувати за `(SupplierId, WarehouseId)`, створити по одному `Draft`-замовленню `Source=AutoReorder` з позиціями за поточним прайсом;
   * повернути `ReorderGenerationResultDto`: створені замовлення, пропущені позиції та причини; усе — в транзакції Purchasing.
-* [ ] `POST /api/purchasing/reorder/generate` (Admin/Manager) — ручний запуск; idempotent у межах одного запуску й повторних запусків (відкриті замовлення блокують дублі).
-* [ ] `ReorderBackgroundService : BackgroundService`: запуск раз на `Purchasing:ReorderIntervalHours` (за замовчуванням 24 год), перший запуск — після невеликої затримки/за розкладом; scope + `IReorderService`, actor `auto-reorder`, `try/catch` + лог. Вмикається `Purchasing:AutoReorderEnabled` (у тестах — `false`, у dev — за потреби).
-* [ ] Не створювати замовлення для нульового/від'ємного suggested quantity; не чіпати `Received`/`Cancelled` історію.
+* [x] `POST /api/purchasing/reorder/generate` (Admin/Manager) — ручний запуск; idempotent у межах одного запуску й повторних запусків (відкриті замовлення блокують дублі).
+* [x] `ReorderBackgroundService : BackgroundService`: запуск раз на `Purchasing:ReorderIntervalHours` (за замовчуванням 24 год), перший запуск — після невеликої затримки/за розкладом; scope + `IReorderService`, actor `auto-reorder`, `try/catch` + лог. Вмикається `Purchasing:AutoReorderEnabled` (у тестах — `false`, у dev — за потреби).
+* [x] Не створювати замовлення для нульового/від'ємного suggested quantity; не чіпати `Received`/`Cancelled` історію.
+
+> Крок 5: міграція не потрібна — `ReorderRules` з усіма колонками й унікальним індексом `(WarehouseId, ItemId)` створена ще в кроці 1. `POST` на існуючу (навіть деактивовану) пару → 400; повторна активація — через `PUT` з `IsActive=true`. `ReorderBackgroundService` живе в `ERP.API/BackgroundServices` (модуль не тягне Hosting-пакету), реєструється завжди й сам виходить, якщо `Purchasing:AutoReorderEnabled=false`. `CreateOrderAsync` отримав `PurchaseOrderSource` і приєднується до зовнішньої транзакції, тому весь reorder-запуск комітиться або відкочується разом. Тести: `ReorderTests` (16).
 
 ---
 
@@ -182,7 +184,7 @@
 * [x] `SupplierTests`: CRUD, унікальність коду без урахування регістру, м'яка деактивація, валідація email/телефону/валют, upsert прайсу, 401/403.
 * [x] `PurchaseOrderTests`: створення чернетки з цінами з прайсу, ручні ціни, підсумки, редагування лише `Draft`, переходи `Draft→Ordered→Received`, заборона скасування `Received`, скасування не змінює залишки, 401/403.
 * [x] `PurchaseReceiptTests`: `receive` створює `Inbound`-рухи з `Reference="PO-{id}"` і збільшує `Stocks`; повторний `receive`/`repost` не дублює; неіснуючий товар/склад → 400/404; рухи видно в `GET /api/stocks/movements`.
-* [ ] `ReorderTests`: suggestion при `stock <= MinQuantity`; `suggested = Target - current` з урахуванням `MinOrderQuantity`; генерація групує за постачальником/складом; пропуск без прайсу; пропуск при відкритому замовленні; повторна генерація без дублів; неактивне правило ігнорується; 401/403.
+* [x] `ReorderTests`: suggestion при `stock <= MinQuantity`; `suggested = Target - current` з урахуванням `MinOrderQuantity`; генерація групує за постачальником/складом; пропуск без прайсу; пропуск при відкритому замовленні; повторна генерація без дублів; неактивне правило ігнорується; 401/403.
 * [ ] Усі тести — у колекції `integration`, дельта-підхід, унікальні префікси (`SUP-`, `SKU-PO-`, `PO-`), без абсолютних COUNT; фоновий reorder вимкнений.
 * [ ] Frontend: сервіс (URL/методи), список постачальників, прайс, створення PO з автопідстановкою, отримання, reorder-генерація.
 
