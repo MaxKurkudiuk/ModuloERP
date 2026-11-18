@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
-import { OrderDetails, OrderStatus } from '../../models/sales.models';
+import { OrderDetails, OrderStatus, PaymentStatus } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 import { OrderList } from './order-list';
 
@@ -10,6 +10,7 @@ const SAMPLE_ORDER: OrderDetails = {
   id: 7,
   userId: 2,
   status: OrderStatus.Pending,
+  paymentStatus: PaymentStatus.Unpaid,
   totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
   customerInfo: '{"name":"E2E","phone":"0843422312"}',

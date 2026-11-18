@@ -109,9 +109,11 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 ### 3. Apply migrations
 
 ```bash
-dotnet ef database update --context CoreDbContext --project ERP.Core --startup-project ERP.API
-dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
-dotnet ef database update --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API
+dotnet ef database update --context CoreDbContext       --project ERP.Core               --startup-project ERP.API
+dotnet ef database update --context InventoryDbContext  --project ERP.Modules.Inventory  --startup-project ERP.API
+dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
+dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
+dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
 ```
 
 Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the three above).
