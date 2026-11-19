@@ -1,17 +1,492 @@
 @import "tailwindcss";
 
-/* Stage 17.6 — class-based dark theme.
-   ThemeService toggles `.dark` on <html>; these unlayered rules override the
-   light utility palette app-wide, so components keep their existing classes.
-   The sidebar, badges and buttons stay as-is unless they read as surfaces. */
+/* ==========================================================================
+   ModuloERP design system
+   --------------------------------------------------------------------------
+   Three layers:
+     1. Design tokens  — CSS variables on :root, flipped wholesale by `.dark`.
+     2. Component classes — semantic `erp-*` classes built from Tailwind
+        utilities (@apply) plus token-driven colours.
+     3. Legacy utility overrides — the Stage 17.6 `.dark .bg-white` block, kept
+        for templates that still use raw utilities and pruned as they migrate.
+
+   Why tokens instead of `@apply bg-white`: @apply inlines a literal colour, so
+   the `.dark .bg-white` override would never reach the generated class. Reading
+   colours from variables makes dark mode automatic for every `erp-*` class.
+   ========================================================================== */
 
 :root {
   color-scheme: light;
+
+  /* Surfaces */
+  --erp-surface: #ffffff;
+  --erp-surface-muted: #f8fafc;
+  --erp-surface-subtle: #f1f5f9;
+  --erp-surface-raised: #e2e8f0;
+  --erp-row-hover: #f8fafc;
+  --erp-backdrop: rgba(100, 116, 139, 0.75);
+
+  /* Borders */
+  --erp-border: #e5e7eb;
+  --erp-border-strong: #cbd5e1;
+
+  /* Text */
+  --erp-text: #1e293b;
+  --erp-text-muted: #475569;
+  --erp-text-subtle: #64748b;
+  --erp-text-faint: #94a3b8;
+
+  /* Links and actions */
+  --erp-link: #2563eb;
+  --erp-link-hover: #1e40af;
+  --erp-danger: #dc2626;
+  --erp-danger-hover: #991b1b;
+  --erp-success: #15803d;
+  --erp-success-hover: #14532d;
+
+  /* Form feedback */
+  --erp-field-error: #ef4444;
+
+  /* Alerts */
+  --erp-alert-error-bg: #fef2f2;
+  --erp-alert-error-border: #fecaca;
+  --erp-alert-error-text: #b91c1c;
+  --erp-alert-warning-bg: #fffbeb;
+  --erp-alert-warning-border: #fde68a;
+  --erp-alert-warning-text: #92400e;
+  --erp-alert-success-bg: #f0fdf4;
+  --erp-alert-success-border: #bbf7d0;
+  --erp-alert-success-text: #166534;
+
+  /* Badges */
+  --erp-badge-success-bg: #dcfce7;
+  --erp-badge-success-fg: #166534;
+  --erp-badge-warning-bg: #fef3c7;
+  --erp-badge-warning-fg: #92400e;
+  --erp-badge-info-bg: #dbeafe;
+  --erp-badge-info-fg: #1e40af;
+  --erp-badge-danger-bg: #fee2e2;
+  --erp-badge-danger-fg: #991b1b;
+  --erp-badge-neutral-bg: #f1f5f9;
+  --erp-badge-neutral-fg: #1e293b;
+  --erp-badge-accent-bg: #e0e7ff;
+  --erp-badge-accent-fg: #3730a3;
+  --erp-badge-purple-bg: #f3e8ff;
+  --erp-badge-purple-fg: #6b21a8;
+
+  /* Buttons */
+  --erp-btn-secondary-hover: #cbd5e1;
 }
 
 .dark {
   color-scheme: dark;
+
+  --erp-surface: #1e293b;
+  --erp-surface-muted: #0f172a;
+  --erp-surface-subtle: #020617;
+  --erp-surface-raised: #334155;
+  --erp-row-hover: #334155;
+  --erp-backdrop: rgba(2, 6, 23, 0.75);
+
+  --erp-border: #334155;
+  --erp-border-strong: #334155;
+
+  --erp-text: #e2e8f0;
+  --erp-text-muted: #94a3b8;
+  --erp-text-subtle: #94a3b8;
+  --erp-text-faint: #64748b;
+
+  --erp-link: #60a5fa;
+  --erp-link-hover: #93c5fd;
+  --erp-danger: #fca5a5;
+  --erp-danger-hover: #fca5a5;
+  --erp-success: #86efac;
+  --erp-success-hover: #bbf7d0;
+
+  --erp-field-error: #f87171;
+
+  --erp-alert-error-bg: rgba(127, 29, 29, 0.35);
+  --erp-alert-error-border: #7f1d1d;
+  --erp-alert-error-text: #fca5a5;
+  --erp-alert-warning-bg: rgba(120, 53, 15, 0.3);
+  --erp-alert-warning-border: #92400e;
+  --erp-alert-warning-text: #fcd34d;
+  --erp-alert-success-bg: rgba(22, 101, 52, 0.3);
+  --erp-alert-success-border: #166534;
+  --erp-alert-success-text: #86efac;
+
+  --erp-badge-success-bg: rgba(22, 101, 52, 0.35);
+  --erp-badge-success-fg: #86efac;
+  --erp-badge-warning-bg: rgba(120, 53, 15, 0.35);
+  --erp-badge-warning-fg: #fcd34d;
+  --erp-badge-info-bg: rgba(30, 64, 175, 0.35);
+  --erp-badge-info-fg: #93c5fd;
+  --erp-badge-danger-bg: rgba(127, 29, 29, 0.35);
+  --erp-badge-danger-fg: #fca5a5;
+  --erp-badge-neutral-bg: #334155;
+  --erp-badge-neutral-fg: #e2e8f0;
+  --erp-badge-accent-bg: rgba(49, 46, 129, 0.35);
+  --erp-badge-accent-fg: #a5b4fc;
+  --erp-badge-purple-bg: rgba(88, 28, 135, 0.35);
+  --erp-badge-purple-fg: #d8b4fe;
+
+  --erp-btn-secondary-hover: #475569;
 }
+
+/* ==========================================================================
+   Component layer
+   ========================================================================== */
+
+@layer components {
+  /* --- Layout ----------------------------------------------------------- */
+  .erp-page {
+    @apply space-y-6;
+  }
+
+  .erp-page-header {
+    @apply flex items-center justify-between;
+  }
+
+  .erp-page-title {
+    @apply text-2xl font-bold;
+    color: var(--erp-text);
+  }
+
+  .erp-section-title {
+    @apply text-lg font-semibold;
+    color: var(--erp-text);
+  }
+
+  .erp-toolbar {
+    @apply flex flex-wrap items-end gap-4;
+  }
+
+  /* --- Surfaces --------------------------------------------------------- */
+  .erp-card {
+    @apply space-y-4 rounded-lg border p-6;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-card-flat {
+    @apply rounded-lg border p-6;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-kpi-label {
+    @apply text-sm;
+    color: var(--erp-text-subtle);
+  }
+
+  .erp-kpi-value {
+    @apply mt-2 text-3xl font-bold;
+    color: var(--erp-text);
+  }
+
+  .erp-skeleton {
+    @apply animate-pulse rounded;
+    background-color: var(--erp-surface-raised);
+  }
+
+  .erp-muted {
+    @apply text-sm;
+    color: var(--erp-text-subtle);
+  }
+
+  /* --- Tables ----------------------------------------------------------- */
+  .erp-table-wrap {
+    @apply overflow-x-auto border shadow sm:rounded-lg;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-table {
+    @apply min-w-full;
+  }
+
+  .erp-table > :not(:last-child) {
+    border-bottom: 1px solid var(--erp-border);
+  }
+
+  .erp-thead {
+    background-color: var(--erp-surface-muted);
+  }
+
+  .erp-th {
+    @apply px-6 py-3 text-left text-xs font-medium uppercase tracking-wider;
+    color: var(--erp-text-subtle);
+  }
+
+  .erp-th--right {
+    @apply text-right;
+  }
+
+  .erp-tbody {
+    background-color: var(--erp-surface);
+  }
+
+  .erp-tbody > :not(:last-child) {
+    border-bottom: 1px solid var(--erp-border);
+  }
+
+  .erp-tr:hover {
+    background-color: var(--erp-row-hover);
+  }
+
+  .erp-td {
+    @apply whitespace-nowrap px-6 py-4 text-sm;
+    color: var(--erp-text);
+  }
+
+  .erp-td--right {
+    @apply text-right;
+  }
+
+  .erp-td--center {
+    @apply text-center;
+  }
+
+  .erp-empty {
+    @apply px-6 py-8 text-center text-sm;
+    color: var(--erp-text-subtle);
+  }
+
+  /* Nested detail table inside an expanded row */
+  .erp-subtable {
+    @apply min-w-full rounded-md border;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-subtable > :not(:last-child) {
+    border-bottom: 1px solid var(--erp-border);
+  }
+
+  .erp-subth {
+    @apply border-b px-4 py-2 text-left text-xs font-medium uppercase tracking-wider;
+    color: var(--erp-text-faint);
+    border-color: var(--erp-border);
+  }
+
+  .erp-subtd {
+    @apply whitespace-nowrap px-4 py-2 text-sm;
+    color: var(--erp-text);
+  }
+
+  /* --- Forms ------------------------------------------------------------ */
+  .erp-label {
+    @apply mb-1 block text-sm font-medium;
+    color: var(--erp-text-muted);
+  }
+
+  .erp-field {
+    @apply rounded-md border px-3 py-2 text-sm focus:outline-none;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border-strong);
+    color: var(--erp-text);
+  }
+
+  .erp-field:focus {
+    border-color: var(--erp-link);
+  }
+
+  .erp-field-error {
+    @apply mt-1 text-sm;
+    color: var(--erp-field-error);
+  }
+
+  .erp-checkbox {
+    @apply h-4 w-4 rounded;
+    border-color: var(--erp-border-strong);
+  }
+
+  /* --- Alerts ----------------------------------------------------------- */
+  .erp-alert {
+    @apply rounded-md border px-4 py-3 text-sm;
+  }
+
+  .erp-alert--error {
+    background-color: var(--erp-alert-error-bg);
+    border-color: var(--erp-alert-error-border);
+    color: var(--erp-alert-error-text);
+  }
+
+  .erp-alert--warning {
+    background-color: var(--erp-alert-warning-bg);
+    border-color: var(--erp-alert-warning-border);
+    color: var(--erp-alert-warning-text);
+  }
+
+  .erp-alert--success {
+    background-color: var(--erp-alert-success-bg);
+    border-color: var(--erp-alert-success-border);
+    color: var(--erp-alert-success-text);
+  }
+
+  /* --- Badges ----------------------------------------------------------- */
+  .erp-badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .erp-badge--success {
+    background-color: var(--erp-badge-success-bg);
+    color: var(--erp-badge-success-fg);
+  }
+
+  .erp-badge--warning {
+    background-color: var(--erp-badge-warning-bg);
+    color: var(--erp-badge-warning-fg);
+  }
+
+  .erp-badge--info {
+    background-color: var(--erp-badge-info-bg);
+    color: var(--erp-badge-info-fg);
+  }
+
+  .erp-badge--danger {
+    background-color: var(--erp-badge-danger-bg);
+    color: var(--erp-badge-danger-fg);
+  }
+
+  .erp-badge--neutral {
+    background-color: var(--erp-badge-neutral-bg);
+    color: var(--erp-badge-neutral-fg);
+  }
+
+  .erp-badge--accent {
+    background-color: var(--erp-badge-accent-bg);
+    color: var(--erp-badge-accent-fg);
+  }
+
+  .erp-badge--purple {
+    background-color: var(--erp-badge-purple-bg);
+    color: var(--erp-badge-purple-fg);
+  }
+
+  .erp-dot {
+    @apply inline-block h-2.5 w-2.5 rounded-full;
+  }
+
+  /* --- Buttons ---------------------------------------------------------- */
+  .erp-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-0;
+  }
+
+  .erp-btn--primary {
+    @apply bg-blue-600 text-white hover:bg-blue-700;
+  }
+
+  .erp-btn--secondary {
+    @apply border;
+    background-color: var(--erp-surface-raised);
+    border-color: var(--erp-border-strong);
+    color: var(--erp-text);
+  }
+
+  .erp-btn--secondary:hover {
+    background-color: var(--erp-btn-secondary-hover);
+  }
+
+  .erp-btn--danger {
+    @apply bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .erp-btn--success {
+    @apply bg-green-600 text-white hover:bg-green-700;
+  }
+
+  .erp-btn:disabled,
+  .erp-btn[disabled] {
+    @apply cursor-not-allowed opacity-60;
+  }
+
+  /* --- Links and inline actions ----------------------------------------- */
+  .erp-link {
+    @apply font-medium hover:underline;
+    color: var(--erp-link);
+  }
+
+  .erp-link:hover {
+    color: var(--erp-link-hover);
+  }
+
+  .erp-link--danger {
+    color: var(--erp-danger);
+  }
+
+  .erp-link--danger:hover {
+    color: var(--erp-danger-hover);
+  }
+
+  .erp-link--success {
+    color: var(--erp-success);
+  }
+
+  .erp-link--success:hover {
+    color: var(--erp-success-hover);
+  }
+
+  /* --- Modal ------------------------------------------------------------ */
+  .erp-modal-backdrop {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+    background-color: var(--erp-backdrop);
+  }
+
+  .erp-modal-panel {
+    @apply w-full overflow-hidden rounded-lg shadow-xl;
+    background-color: var(--erp-surface);
+  }
+
+  .erp-modal-header {
+    @apply flex items-center justify-between border-b px-6 py-4;
+    border-color: var(--erp-border);
+  }
+
+  .erp-modal-title {
+    @apply text-lg font-semibold;
+    color: var(--erp-text);
+  }
+
+  .erp-modal-body {
+    @apply px-6 py-4;
+  }
+
+  .erp-modal-footer {
+    @apply flex justify-end gap-3 pt-2;
+  }
+
+  /* --- Dropdown menu ---------------------------------------------------- */
+  .erp-menu {
+    @apply w-44 rounded-md border py-1 shadow-lg;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-menu-item {
+    @apply flex w-full items-center gap-2 px-3 py-2 text-left text-sm;
+    color: var(--erp-text-muted);
+  }
+
+  .erp-menu-item:hover {
+    background-color: var(--erp-row-hover);
+  }
+
+  /* --- Toasts ----------------------------------------------------------- */
+  .erp-toast {
+    @apply flex items-start justify-between gap-3 rounded-md border px-4 py-3 text-sm shadow-lg;
+    background-color: var(--erp-alert-error-bg);
+    border-color: var(--erp-alert-error-border);
+    color: var(--erp-alert-error-text);
+  }
+}
+
+/* ==========================================================================
+   Legacy utility overrides (Stage 17.6)
+   --------------------------------------------------------------------------
+   Kept for templates that still use raw utilities; each feature migrates to
+   the `erp-*` layer and the now-dead selectors are pruned at the end.
+   ========================================================================== */
 
 .dark body {
   background-color: #020617;
@@ -116,12 +591,7 @@
   color: #fca5a5;
 }
 
-/* Stage 20.10 — status badges, tinted banners and action links.
-   The light palette pairs a *-100 background with *-800 text; on a dark surface
-   that reads as a bright chip, so the tint is dimmed and the label lifted to the
-   *-300 step. Applies app-wide (sales, movements, profile, purchasing). */
-
-/* Badge background */
+/* Status badges, tinted banners and action links used as raw utilities. */
 .dark .bg-green-100 {
   background-color: rgba(22, 101, 52, 0.35);
 }
@@ -146,7 +616,6 @@
   background-color: rgba(88, 28, 135, 0.35);
 }
 
-/* Badge label and success text */
 .dark .text-green-800,
 .dark .text-green-700 {
   color: #86efac;
@@ -173,7 +642,6 @@
   color: #d8b4fe;
 }
 
-/* Amber warning banners (locked order, inactive supplier, receive warning) */
 .dark .bg-amber-50 {
   background-color: rgba(120, 53, 15, 0.3);
 }
@@ -182,7 +650,6 @@
   border-color: #92400e;
 }
 
-/* Green success banner (registration) */
 .dark .bg-green-50 {
   background-color: rgba(22, 101, 52, 0.3);
 }
@@ -191,7 +658,6 @@
   border-color: #166534;
 }
 
-/* Action links */
 .dark .text-blue-600,
 .dark .text-blue-700 {
   color: #60a5fa;
