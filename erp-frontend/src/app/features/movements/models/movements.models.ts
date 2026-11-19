@@ -23,6 +23,7 @@ export interface StockMovement {
   sourceWarehouseName: string;
   targetWarehouseId: number | null;
   targetWarehouseName: string | null;
+  reference: string | null;
 }
 
 // Mirrors PagedResult<StockMovementDto>.

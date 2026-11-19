@@ -247,6 +247,18 @@
     @apply text-center;
   }
 
+  .erp-td--wrap {
+    @apply whitespace-normal;
+  }
+
+  .erp-th-sort {
+    @apply inline-flex items-center gap-1 uppercase tracking-wider;
+  }
+
+  .erp-th-sort:hover {
+    color: var(--erp-text);
+  }
+
   .erp-empty {
     @apply px-6 py-8 text-center text-sm;
     color: var(--erp-text-subtle);

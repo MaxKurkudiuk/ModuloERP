@@ -1,18 +1,18 @@
-<div id="page-movements" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-movements" class="text-2xl font-bold text-slate-800">Історія операцій</h2>
+<div id="page-movements" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-movements" class="erp-page-title">Історія операцій</h2>
   </div>
 
-  <div id="filter-movements" class="flex flex-wrap items-end gap-3">
+  <div id="filter-movements" class="erp-toolbar gap-3">
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="movement-warehouse">
+      <label class="erp-label" for="movement-warehouse">
         Склад
       </label>
       <select
         id="movement-warehouse"
         [value]="warehouseId() ?? ''"
         (change)="onWarehouseChange($event)"
-        class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-56"
       >
         <option value="">Усі склади</option>
         @for (w of warehouses(); track w.id) {
@@ -24,14 +24,14 @@
       </select>
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="movement-type">
+      <label class="erp-label" for="movement-type">
         Тип операції
       </label>
       <select
         id="movement-type"
         [value]="movementType() ?? ''"
         (change)="onTypeChange($event)"
-        class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-56"
       >
         <option value="">Усі типи</option>
         <option value="0">Оприбуткування</option>
@@ -40,7 +40,7 @@
       </select>
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="movement-from">
+      <label class="erp-label" for="movement-from">
         Період з
       </label>
       <input
@@ -48,11 +48,11 @@
         type="date"
         [value]="fromDate()"
         (change)="onFromDateChange($event)"
-        class="rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field"
       />
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="movement-to">
+      <label class="erp-label" for="movement-to">
         Період по
       </label>
       <input
@@ -60,83 +60,84 @@
         type="date"
         [value]="toDate()"
         (change)="onToDateChange($event)"
-        class="rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field"
       />
     </div>
     <app-ui-button id="btn-reset-filters" variant="secondary" (click)="resetFilters()">Скинути</app-ui-button>
   </div>
 
   @if (loadError()) {
-    <p id="error-movements" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-movements" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-movements" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-movements" class="erp-muted">Завантаження…</p>
   } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-movements" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-movements" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Дата/Час
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Користувач
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Тип
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Товар (SKU)
             </th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th erp-th--right">
               Кількість
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Зі складу
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               На склад
+            </th>
+            <th class="erp-th">
+              Постачальник
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (row of rows(); track row.id) {
-            <tr class="hover:bg-slate-50">
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+            <tr class="erp-tr">
+              <td class="erp-td">
                 {{ formatDateTime(row.createdAt) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ row.createdBy }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                <span
-                  [class]="
-                    'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                    typeBadgeClass(row.type)
-                  "
-                >
+              <td class="erp-td">
+                <span class="erp-badge" [class]="typeBadgeClass(row.type)">
                   {{ typeLabel(row.type) }}
                 </span>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ row.itemCode }} · {{ row.itemName }}
               </td>
-              <td [class]="'px-6 py-4 whitespace-nowrap text-sm text-right font-medium ' + quantityClass(row.type)">
+              <td class="erp-td erp-td--right font-medium" [class]="quantityClass(row.type)">
                 {{ quantityText(row) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ row.sourceWarehouseName }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ row.targetWarehouseName ?? '—' }}
+              </td>
+              <td class="erp-td">
+                {{ row.reference ?? '—' }}
               </td>
             </tr>
           } @empty {
             <tr>
-              <td id="empty-movements" colspan="7" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td id="empty-movements" colspan="8" class="erp-empty">
                 Немає даних для відображення
               </td>
             </tr>
@@ -147,7 +148,7 @@
 
     @if (totalPages() > 1) {
       <div class="flex items-center justify-end gap-3" id="pagination-movements">
-        <p class="text-sm text-slate-500">Сторінка {{ page() }} з {{ totalPages() }}</p>
+        <p class="erp-muted">Сторінка {{ page() }} з {{ totalPages() }}</p>
         <app-ui-button id="btn-prev-movement" variant="secondary" [disabled]="page() <= 1" (click)="prevPage()">
           Назад
         </app-ui-button>
