@@ -35,10 +35,10 @@ const STATUS_LABELS: Record<PurchaseOrderStatus, string> = {
 };
 
 const STATUS_BADGE_CLASSES: Record<PurchaseOrderStatus, string> = {
-  [PurchaseOrderStatus.Draft]: 'bg-slate-100 text-slate-800',
-  [PurchaseOrderStatus.Ordered]: 'bg-blue-100 text-blue-800',
-  [PurchaseOrderStatus.Received]: 'bg-green-100 text-green-800',
-  [PurchaseOrderStatus.Cancelled]: 'bg-red-100 text-red-800',
+  [PurchaseOrderStatus.Draft]: 'erp-badge--neutral',
+  [PurchaseOrderStatus.Ordered]: 'erp-badge--info',
+  [PurchaseOrderStatus.Received]: 'erp-badge--success',
+  [PurchaseOrderStatus.Cancelled]: 'erp-badge--danger',
 };
 
 type SortKey =
@@ -425,7 +425,7 @@ export class PurchaseOrderList implements OnInit {
   }
 
   statusBadgeClass(status: PurchaseOrderStatus): string {
-    return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+    return STATUS_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
   }
 
   isAutoReorder(row: PurchaseOrder): boolean {

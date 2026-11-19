@@ -1,6 +1,6 @@
-<div id="page-purchase-orders" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-purchase-orders" class="text-2xl font-bold text-slate-800">
+<div id="page-purchase-orders" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-purchase-orders" class="erp-page-title">
       Замовлення на закупівлю
     </h2>
     <app-ui-button id="btn-add-purchase-order" (click)="createOrder()">
@@ -8,16 +8,16 @@
     </app-ui-button>
   </div>
 
-  <form id="form-order-filter" (ngSubmit)="applyFilters()" class="flex flex-wrap items-end gap-4">
+  <form id="form-order-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-order-status">
+      <label class="erp-label" for="select-order-status">
         Статус
       </label>
       <select
         id="select-order-status"
         [value]="statusFilter() ?? ''"
         (change)="onStatusChange($event)"
-        class="w-44 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-44"
       >
         <option value="">Усі</option>
         @for (status of statuses; track status) {
@@ -26,14 +26,14 @@
       </select>
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-order-supplier">
+      <label class="erp-label" for="select-order-supplier">
         Постачальник
       </label>
       <select
         id="select-order-supplier"
         [value]="supplierFilter() ?? ''"
         (change)="onSupplierChange($event)"
-        class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-56"
       >
         <option value="">Усі</option>
         @for (supplier of suppliers(); track supplier.id) {
@@ -44,14 +44,14 @@
       </select>
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-order-warehouse">
+      <label class="erp-label" for="select-order-warehouse">
         Склад
       </label>
       <select
         id="select-order-warehouse"
         [value]="warehouseFilter() ?? ''"
         (change)="onWarehouseChange($event)"
-        class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-48"
       >
         <option value="">Усі</option>
         @for (warehouse of warehouses(); track warehouse.id) {
@@ -60,7 +60,7 @@
       </select>
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-order-from">
+      <label class="erp-label" for="input-order-from">
         З дати
       </label>
       <input
@@ -68,11 +68,11 @@
         type="date"
         [value]="fromDate()"
         (input)="onFromDateInput($event)"
-        class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-48"
       />
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-order-to">
+      <label class="erp-label" for="input-order-to">
         По дату
       </label>
       <input
@@ -80,139 +80,137 @@
         type="date"
         [value]="toDate()"
         (input)="onToDateInput($event)"
-        class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-48"
       />
     </div>
     <button
       id="btn-show-orders"
       type="submit"
-      class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700"
+      class="erp-btn erp-btn--primary"
     >
       Показати
     </button>
   </form>
 
   @if (loadError()) {
-    <p id="error-purchase-orders" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-purchase-orders" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-purchase-orders" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-purchase-orders" class="erp-muted">Завантаження…</p>
   } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-purchase-orders" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-purchase-orders" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               <button
                 type="button"
                 (click)="toggleSort('number')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Номер{{ sortArrow('number') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               <button
                 type="button"
                 (click)="toggleSort('supplierName')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Постачальник{{ sortArrow('supplierName') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Склад
             </th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th erp-th--right">
               <button
                 type="button"
                 (click)="toggleSort('totalAmount')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Сума{{ sortArrow('totalAmount') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               <button
                 type="button"
                 (click)="toggleSort('status')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Статус{{ sortArrow('status') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               <button
                 type="button"
                 (click)="toggleSort('expectedDeliveryDate')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Очікується{{ sortArrow('expectedDeliveryDate') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               <button
                 type="button"
                 (click)="toggleSort('createdAt')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
+                class="erp-th-sort"
               >
                 Створено{{ sortArrow('createdAt') }}
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th">
               Дії
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (row of visibleRows(); track row.id) {
-            <tr class="hover:bg-slate-50 cursor-pointer" (click)="toggleDetails(row)">
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
-                <span class="mr-2 text-slate-400">{{ isExpanded(row.id) ? '▾' : '▸' }}</span>
+            <tr class="erp-tr cursor-pointer" (click)="toggleDetails(row)">
+              <td class="erp-td">
+                <span class="erp-faint mr-2">{{ isExpanded(row.id) ? '▾' : '▸' }}</span>
                 <span [id]="'number-order-' + row.id" class="font-medium">{{ row.number }}</span>
                 @if (isAutoReorder(row)) {
                   <span
                     [id]="'source-order-' + row.id"
-                    class="ml-2 inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-800"
+                    class="erp-badge erp-badge--accent ml-2"
                   >
                     авто
                   </span>
                 }
               </td>
-              <td class="px-6 py-4 text-sm text-slate-800">{{ row.supplierName }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td erp-td--wrap">{{ row.supplierName }}</td>
+              <td class="erp-td">
                 {{ warehouseName(row.warehouseId) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">
+              <td class="erp-td erp-td--right">
                 {{ money(row.totalAmount, row.currency) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap">
+              <td class="erp-td">
                 <span
                   [id]="'status-order-' + row.id"
-                  [class]="
-                    'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                    statusBadgeClass(row.status)
-                  "
+                  class="erp-badge"
+                  [class]="statusBadgeClass(row.status)"
                 >
                   {{ statusLabel(row.status) }}
                 </span>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ dateOnly(row.expectedDeliveryDate) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ dateTime(row.createdAt) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm" (click)="$event.stopPropagation()">
+              <td class="erp-td" (click)="$event.stopPropagation()">
                 @switch (row.status) {
                   @case (Status.Draft) {
                     <a
                       [id]="'btn-order-edit-' + row.id"
                       [routerLink]="['/purchasing/orders', row.id, 'edit']"
-                      class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                      class="erp-link"
                     >
                       Редагувати
                     </a>
@@ -220,7 +218,7 @@
                       [id]="'btn-order-mark-ordered-' + row.id"
                       type="button"
                       (click)="markOrdered(row)"
-                      class="ml-3 font-medium text-green-700 hover:text-green-900 hover:underline"
+                      class="erp-link erp-link--success ml-3"
                     >
                       Оформити
                     </button>
@@ -228,7 +226,7 @@
                       [id]="'btn-order-cancel-' + row.id"
                       type="button"
                       (click)="askCancel(row)"
-                      class="ml-3 font-medium text-red-600 hover:text-red-800 hover:underline"
+                      class="erp-link erp-link--danger ml-3"
                     >
                       Скасувати
                     </button>
@@ -238,7 +236,7 @@
                       [id]="'btn-order-receive-' + row.id"
                       type="button"
                       (click)="openReceive(row)"
-                      class="font-medium text-green-700 hover:text-green-900 hover:underline"
+                      class="erp-link erp-link--success"
                     >
                       Отримати
                     </button>
@@ -246,7 +244,7 @@
                       [id]="'btn-order-cancel-' + row.id"
                       type="button"
                       (click)="askCancel(row)"
-                      class="ml-3 font-medium text-red-600 hover:text-red-800 hover:underline"
+                      class="erp-link erp-link--danger ml-3"
                     >
                       Скасувати
                     </button>
@@ -257,65 +255,65 @@
                         [id]="'btn-order-repost-' + row.id"
                         type="button"
                         (click)="repost(row)"
-                        class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                        class="erp-link"
                       >
                         Повторити проведення
                       </button>
                     } @else {
-                      <span class="text-slate-400">—</span>
+                      <span class="erp-faint">—</span>
                     }
                   }
                   @default {
-                    <span class="text-slate-400">—</span>
+                    <span class="erp-faint">—</span>
                   }
                 }
               </td>
             </tr>
 
             @if (isExpanded(row.id)) {
-              <tr class="bg-slate-100">
+              <tr class="erp-row-expanded">
                 <td colspan="8" class="px-6 py-4">
                   @if (detailsOf(row.id); as details) {
-                    <table class="min-w-full divide-y divide-gray-200 rounded-md border border-gray-200 bg-white">
+                    <table class="erp-subtable">
                       <thead>
                         <tr>
-                          <th class="border-b border-gray-200 px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
+                          <th class="erp-subth">
                             Артикул
                           </th>
-                          <th class="border-b border-gray-200 px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
+                          <th class="erp-subth">
                             Товар
                           </th>
-                          <th class="border-b border-gray-200 px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
+                          <th class="erp-subth erp-subth--right">
                             Кількість
                           </th>
-                          <th class="border-b border-gray-200 px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
+                          <th class="erp-subth erp-subth--right">
                             Ціна
                           </th>
-                          <th class="border-b border-gray-200 px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
+                          <th class="erp-subth erp-subth--right">
                             Сума
                           </th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-gray-200">
+                      <tbody class="erp-tbody">
                         @for (line of details.items; track line.id) {
                           <tr>
-                            <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800">
+                            <td class="erp-subtd">
                               {{ line.itemCode }}
                             </td>
-                            <td class="px-4 py-2 text-sm text-slate-800">{{ line.itemName }}</td>
-                            <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                            <td class="erp-subtd erp-td--wrap">{{ line.itemName }}</td>
+                            <td class="erp-subtd erp-subtd--right">
                               {{ quantity(line.quantity) }}
                             </td>
-                            <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                            <td class="erp-subtd erp-subtd--right">
                               {{ money(line.unitCost, details.currency) }}
                             </td>
-                            <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                            <td class="erp-subtd erp-subtd--right">
                               {{ money(line.lineTotal, details.currency) }}
                             </td>
                           </tr>
                         } @empty {
                           <tr>
-                            <td colspan="5" class="px-4 py-4 text-center text-sm text-slate-500">
+                            <td colspan="5" class="erp-empty">
                               Немає позицій
                             </td>
                           </tr>
@@ -323,22 +321,22 @@
                       </tbody>
                     </table>
 
-                    <div class="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+                    <div class="erp-text mt-3 flex flex-wrap items-center justify-between gap-3">
                       <span id="meta-order-created-by">
                         Створив: {{ details.createdBy || '—' }}
                       </span>
-                      <span [id]="'total-order-' + row.id" class="font-semibold text-slate-800">
+                      <span [id]="'total-order-' + row.id" class="font-semibold">
                         Разом: {{ money(details.totalAmount, details.currency) }}
                       </span>
                     </div>
 
                     @if (details.notes) {
-                      <p [id]="'notes-order-' + row.id" class="mt-2 whitespace-pre-line text-sm text-slate-600">
+                      <p [id]="'notes-order-' + row.id" class="erp-text mt-2 whitespace-pre-line">
                         {{ details.notes }}
                       </p>
                     }
                   } @else {
-                    <p [id]="'loading-order-details-' + row.id" class="text-sm text-slate-500">
+                    <p [id]="'loading-order-details-' + row.id" class="erp-muted">
                       Завантаження позицій…
                     </p>
                   }
@@ -347,7 +345,7 @@
             }
           } @empty {
             <tr>
-              <td id="empty-purchase-orders" colspan="8" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td id="empty-purchase-orders" colspan="8" class="erp-empty">
                 Немає даних для відображення
               </td>
             </tr>
@@ -357,7 +355,7 @@
     </div>
 
     @if (totalCount() > pageSize) {
-      <div id="pagination-purchase-orders" class="flex items-center justify-between text-sm text-slate-600">
+      <div id="pagination-purchase-orders" class="erp-text flex items-center justify-between">
         <span>{{ rangeLabel() }}</span>
         <div class="flex gap-2">
           <app-ui-button
@@ -385,38 +383,38 @@
 <app-ui-modal id="modal-receive-order" [(isOpen)]="showReceiveModal" title="Отримати замовлення?">
   @if (receiveTarget(); as target) {
     <div class="space-y-4">
-      <p class="text-sm text-slate-700">
-        Замовлення <span class="font-medium text-slate-800">{{ target.number }}</span>
+      <p class="erp-text">
+        Замовлення <span class="font-medium">{{ target.number }}</span>
         · {{ target.supplierName }}
       </p>
-      <p id="receive-order-warehouse" class="text-sm text-slate-700">
-        Склад: <span class="font-medium text-slate-800">{{ warehouseName(target.warehouseId) }}</span>
+      <p id="receive-order-warehouse" class="erp-text">
+        Склад: <span class="font-medium">{{ warehouseName(target.warehouseId) }}</span>
       </p>
 
       @if (receiveDetails(); as details) {
-        <div class="overflow-x-auto rounded-md border border-gray-200">
-          <table id="table-receive-lines" class="min-w-full divide-y divide-gray-200">
-            <thead class="bg-slate-50">
+        <div class="overflow-x-auto">
+          <table id="table-receive-lines" class="erp-subtable">
+            <thead>
               <tr>
-                <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
+                <th class="erp-subth">
                   Товар
                 </th>
-                <th class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
+                <th class="erp-subth erp-subth--right">
                   Кількість
                 </th>
-                <th class="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
+                <th class="erp-subth erp-subth--right">
                   Сума
                 </th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-gray-200">
+            <tbody>
               @for (line of details.items; track line.id) {
                 <tr>
-                  <td class="px-4 py-2 text-sm text-slate-800">{{ line.itemCode }} · {{ line.itemName }}</td>
-                  <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                  <td class="erp-subtd erp-td--wrap">{{ line.itemCode }} · {{ line.itemName }}</td>
+                  <td class="erp-subtd erp-subtd--right">
                     {{ quantity(line.quantity) }}
                   </td>
-                  <td class="px-4 py-2 whitespace-nowrap text-right text-sm text-slate-800">
+                  <td class="erp-subtd erp-subtd--right">
                     {{ money(line.lineTotal, details.currency) }}
                   </td>
                 </tr>
@@ -424,22 +422,22 @@
             </tbody>
           </table>
         </div>
-        <p class="text-right text-sm font-semibold text-slate-800">
+        <p class="text-right erp-value font-semibold">
           Разом: {{ money(details.totalAmount, details.currency) }}
         </p>
       } @else if (!receiveError()) {
-        <p id="loading-receive-order" class="text-sm text-slate-500">Завантаження позицій…</p>
+        <p id="loading-receive-order" class="erp-muted">Завантаження позицій…</p>
       }
 
-      <p id="warning-receive-order" class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p id="warning-receive-order" class="erp-alert erp-alert--warning">
         Залишки буде збільшено, рухи типу Inbound створено.
       </p>
 
       @if (receiveError()) {
-        <p id="error-receive-order" class="text-sm text-red-600">{{ receiveError() }}</p>
+        <p id="error-receive-order" class="erp-field-error">{{ receiveError() }}</p>
       }
 
-      <div class="flex justify-end gap-3 pt-2">
+      <div class="erp-modal-footer">
         <app-ui-button
           id="btn-cancel-receive-order"
           variant="secondary"
@@ -462,16 +460,16 @@
 
 <app-ui-modal id="modal-cancel-order" [(isOpen)]="showCancelModal" title="Скасувати замовлення?">
   <div class="space-y-4">
-    <p class="text-sm text-slate-700">
+    <p class="erp-text">
       Замовлення «{{ cancelTarget()?.number }}» буде скасовано. Отримані замовлення скасувати
       неможливо — для них доступне лише повторне проведення.
     </p>
 
     @if (cancelError()) {
-      <p id="error-cancel-order" class="text-sm text-red-600">{{ cancelError() }}</p>
+      <p id="error-cancel-order" class="erp-field-error">{{ cancelError() }}</p>
     }
 
-    <div class="flex justify-end gap-3 pt-2">
+    <div class="erp-modal-footer">
       <app-ui-button
         id="btn-cancel-order-dismiss"
         variant="secondary"

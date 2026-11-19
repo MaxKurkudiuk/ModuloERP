@@ -1,12 +1,12 @@
-<div id="page-suppliers" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-suppliers" class="text-2xl font-bold text-slate-800">Постачальники</h2>
+<div id="page-suppliers" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-suppliers" class="erp-page-title">Постачальники</h2>
     <app-ui-button id="btn-add-supplier" (click)="openCreate()">+ Додати постачальника</app-ui-button>
   </div>
 
-  <form id="form-supplier-filter" (ngSubmit)="applyFilters()" class="flex flex-wrap items-end gap-4">
+  <form id="form-supplier-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-search">
+      <label class="erp-label" for="input-supplier-search">
         Пошук
       </label>
       <input
@@ -15,18 +15,18 @@
         [value]="search()"
         (input)="onSearchInput($event)"
         placeholder="Код, назва або email"
-        class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-64"
       />
     </div>
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="select-supplier-active">
+      <label class="erp-label" for="select-supplier-active">
         Статус
       </label>
       <select
         id="select-supplier-active"
         [value]="activeFilter()"
         (change)="onActiveChange($event)"
-        class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-56"
       >
         <option value="all">Усі</option>
         <option value="active">Активні</option>
@@ -36,74 +36,72 @@
     <button
       id="btn-show-suppliers"
       type="submit"
-      class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700"
+      class="erp-btn erp-btn--primary"
     >
       Показати
     </button>
   </form>
 
   @if (loadError()) {
-    <p id="error-suppliers" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-suppliers" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-suppliers" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-suppliers" class="erp-muted">Завантаження…</p>
   } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-suppliers" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-suppliers" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Код</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Назва</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Контакт</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Телефон</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Умови</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Валюта</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Статус</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+            <th class="erp-th">Код</th>
+            <th class="erp-th">Назва</th>
+            <th class="erp-th">Контакт</th>
+            <th class="erp-th">Телефон</th>
+            <th class="erp-th">Умови</th>
+            <th class="erp-th">Валюта</th>
+            <th class="erp-th">Статус</th>
+            <th class="erp-th">Дії</th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (supplier of rows(); track supplier.id) {
-            <tr class="hover:bg-slate-50">
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">{{ supplier.code }}</td>
-              <td class="px-6 py-4 text-sm text-slate-800">
+            <tr class="erp-tr">
+              <td class="erp-td">{{ supplier.code }}</td>
+              <td class="erp-td erp-td--wrap">
                 <a
                   [id]="'link-supplier-' + supplier.id"
                   [routerLink]="['/purchasing/suppliers', supplier.id]"
-                  class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                  class="erp-link"
                 >
                   {{ supplier.name }}
                 </a>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ supplier.contactPerson || '—' }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ supplier.phone || '—' }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ supplier.paymentTermsDays }} дн.
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">{{ supplier.currency }}</td>
-              <td class="px-6 py-4 whitespace-nowrap">
+              <td class="erp-td">{{ supplier.currency }}</td>
+              <td class="erp-td">
                 <span
                   [id]="'status-supplier-' + supplier.id"
-                  [class]="
-                    'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                    (supplier.isActive ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-800')
-                  "
+                  class="erp-badge"
+                  [class]="supplier.isActive ? 'erp-badge--success' : 'erp-badge--neutral'"
                 >
                   {{ supplier.isActive ? 'Активний' : 'Неактивний' }}
                 </span>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
+              <td class="erp-td">
                 <a
                   [id]="'btn-supplier-details-' + supplier.id"
                   [routerLink]="['/purchasing/suppliers', supplier.id]"
-                  class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                  class="erp-link"
                 >
                   Деталі
                 </a>
@@ -112,7 +110,7 @@
                     [id]="'btn-supplier-edit-' + supplier.id"
                     type="button"
                     (click)="openEdit(supplier)"
-                    class="ml-3 hover:opacity-70"
+                    class="erp-icon-btn ml-3"
                     aria-label="Редагувати постачальника"
                   >
                     ✏️
@@ -121,7 +119,7 @@
                     [id]="'btn-supplier-delete-' + supplier.id"
                     type="button"
                     (click)="askDelete(supplier)"
-                    class="ml-2 hover:opacity-70"
+                    class="erp-icon-btn ml-2"
                     aria-label="Деактивувати постачальника"
                   >
                     🗑️
@@ -131,7 +129,7 @@
             </tr>
           } @empty {
             <tr>
-              <td id="empty-suppliers" colspan="8" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td id="empty-suppliers" colspan="8" class="erp-empty">
                 Немає даних для відображення
               </td>
             </tr>
@@ -141,7 +139,7 @@
     </div>
 
     @if (totalCount() > pageSize) {
-      <div id="pagination-suppliers" class="flex items-center justify-between text-sm text-slate-600">
+      <div id="pagination-suppliers" class="erp-text flex items-center justify-between">
         <span>{{ rangeLabel() }}</span>
         <div class="flex gap-2">
           <app-ui-button
@@ -240,37 +238,37 @@
       placeholder="0"
     />
     <div>
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-currency">
+      <label class="erp-label" for="input-supplier-currency">
         Валюта
       </label>
       <select
         id="input-supplier-currency"
         [formControl]="form.controls.currency"
-        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-full"
       >
         @for (currency of currencies; track currency) {
           <option [value]="currency">{{ currency }}</option>
         }
       </select>
-      <p class="mt-1 text-xs text-slate-500">Ціни прайс-листа успадковують цю валюту.</p>
+      <p class="erp-faint mt-1">Ціни прайс-листа успадковують цю валюту.</p>
     </div>
     <div class="sm:col-span-2">
-      <label class="mb-1 block text-sm font-medium text-slate-700" for="input-supplier-notes">
+      <label class="erp-label" for="input-supplier-notes">
         Нотатки
       </label>
       <textarea
         id="input-supplier-notes"
         [formControl]="form.controls.notes"
         rows="3"
-        class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        class="erp-field w-full"
       ></textarea>
     </div>
 
     @if (saveError()) {
-      <p id="error-supplier-save" class="sm:col-span-2 text-sm text-red-600">{{ saveError() }}</p>
+      <p id="error-supplier-save" class="erp-field-error sm:col-span-2">{{ saveError() }}</p>
     }
 
-    <div class="sm:col-span-2 flex justify-end gap-3 pt-2">
+    <div class="erp-modal-footer sm:col-span-2">
       <app-ui-button id="btn-cancel-supplier" variant="secondary" (click)="showModal.set(false)">
         Скасувати
       </app-ui-button>
@@ -288,11 +286,11 @@
 
 <app-ui-modal id="modal-confirm-supplier-delete" [(isOpen)]="showDeleteModal" title="Деактивувати постачальника?">
   <div class="space-y-4">
-    <p class="text-sm text-slate-700">
+    <p class="erp-text">
       Постачальника «{{ deleteTarget()?.name }}» буде деактивовано, а його прайс-лист — знято з
       активного використання. Історія замовлень збережеться.
     </p>
-    <div class="flex justify-end gap-3 pt-2">
+    <div class="erp-modal-footer">
       <app-ui-button id="btn-cancel-supplier-delete" variant="secondary" (click)="showDeleteModal.set(false)">
         Скасувати
       </app-ui-button>

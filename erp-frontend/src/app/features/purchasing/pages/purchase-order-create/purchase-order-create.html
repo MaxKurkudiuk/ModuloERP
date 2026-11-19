@@ -1,14 +1,14 @@
-<div id="page-purchase-order-create" class="space-y-6">
+<div id="page-purchase-order-create" class="erp-page">
   <div class="flex items-center justify-between">
     <div class="flex items-center gap-3">
       <a
         id="link-purchase-orders-back"
         routerLink="/purchasing/orders"
-        class="text-sm font-medium text-blue-600 hover:text-blue-800"
+        class="erp-link text-sm"
       >
         ← До списку
       </a>
-      <h2 id="heading-purchase-order-create" class="text-2xl font-bold text-slate-800">
+      <h2 id="heading-purchase-order-create" class="erp-page-title">
         @if (isEditMode) {
           Редагування замовлення {{ orderNumber() }}
         } @else {
@@ -19,41 +19,41 @@
   </div>
 
   @if (loadError()) {
-    <p id="error-purchase-order-load" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-purchase-order-load" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-purchase-order" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-purchase-order" class="erp-muted">Завантаження…</p>
   } @else {
     @if (isLocked()) {
-      <p id="warning-order-locked" class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p id="warning-order-locked" class="erp-alert erp-alert--warning">
         Редагувати можна лише чернетку. Це замовлення вже оформлено або закрито — доступний
         лише перегляд.
       </p>
     }
 
     @if (inactiveSupplier()) {
-      <p id="warning-supplier-inactive" class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p id="warning-supplier-inactive" class="erp-alert erp-alert--warning">
         Постачальника деактивовано — чернетку не можна зберегти, доки його не активують.
       </p>
     }
 
     <form id="form-purchase-order" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
-      <div class="bg-white rounded-lg border p-6 space-y-4">
-        <h3 class="text-lg font-semibold text-slate-800">Основне</h3>
+      <div class="erp-card">
+        <h3 class="erp-section-title">Основне</h3>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700" for="select-order-form-supplier">
+            <label class="erp-label" for="select-order-form-supplier">
               Постачальник
             </label>
             <select
               id="select-order-form-supplier"
               formControlName="supplierId"
               (change)="onSupplierChange()"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              class="erp-field w-full"
             >
               <option [ngValue]="null">— Оберіть постачальника —</option>
               @for (supplier of suppliers(); track supplier.id) {
@@ -61,18 +61,18 @@
               }
             </select>
             @if (supplierError()) {
-              <p id="error-order-supplier" class="mt-1 text-sm text-red-500">{{ supplierError() }}</p>
+              <p id="error-order-supplier" class="erp-field-error">{{ supplierError() }}</p>
             }
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700" for="select-order-form-warehouse">
+            <label class="erp-label" for="select-order-form-warehouse">
               Склад
             </label>
             <select
               id="select-order-form-warehouse"
               formControlName="warehouseId"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              class="erp-field w-full"
             >
               <option [ngValue]="null">— Оберіть склад —</option>
               @for (warehouse of warehouses(); track warehouse.id) {
@@ -80,52 +80,52 @@
               }
             </select>
             @if (warehouseError()) {
-              <p id="error-order-warehouse" class="mt-1 text-sm text-red-500">{{ warehouseError() }}</p>
+              <p id="error-order-warehouse" class="erp-field-error">{{ warehouseError() }}</p>
             }
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700" for="input-order-expected-date">
+            <label class="erp-label" for="input-order-expected-date">
               Очікувана дата доставки
             </label>
             <input
               id="input-order-expected-date"
               type="date"
               formControlName="expectedDeliveryDate"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              class="erp-field w-full"
             />
             @if (dateError()) {
-              <p id="error-order-expected-date" class="mt-1 text-sm text-red-500">{{ dateError() }}</p>
+              <p id="error-order-expected-date" class="erp-field-error">{{ dateError() }}</p>
             }
           </div>
 
           <div class="sm:col-span-2">
-            <label class="mb-1 block text-sm font-medium text-slate-700" for="input-order-notes">
+            <label class="erp-label" for="input-order-notes">
               Нотатки
             </label>
             <textarea
               id="input-order-notes"
               formControlName="notes"
               rows="3"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              class="erp-field w-full"
             ></textarea>
             @if (notesError()) {
-              <p id="error-order-notes" class="mt-1 text-sm text-red-500">{{ notesError() }}</p>
+              <p id="error-order-notes" class="erp-field-error">{{ notesError() }}</p>
             }
           </div>
         </div>
       </div>
 
-      <div class="bg-white rounded-lg border p-6 space-y-4">
+      <div class="erp-card">
         <div class="flex items-center justify-between">
-          <h3 class="text-lg font-semibold text-slate-800">Позиції</h3>
-          <span id="label-order-currency" class="text-sm text-slate-500">
+          <h3 class="erp-section-title">Позиції</h3>
+          <span id="label-order-currency" class="erp-muted">
             Валюта: {{ currency() }}
           </span>
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="input-order-item-search">
+          <label class="erp-label" for="input-order-item-search">
             Пошук товару
           </label>
           <input
@@ -134,23 +134,23 @@
             [value]="itemSearch()"
             (input)="onItemSearchInput($event)"
             placeholder="Артикул або назва"
-            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            class="erp-field w-full"
           />
         </div>
 
         <div formArrayName="items" class="space-y-3">
           @for (row of itemsFormArray.controls; track $index; let i = $index) {
-            <div class="rounded-md border border-slate-200 p-3">
+            <div class="erp-form-row">
               <div [formGroup]="row" class="grid grid-cols-1 sm:grid-cols-[1fr_140px_160px_40px] items-end gap-3">
                 <div>
-                  <label class="mb-1 block text-sm font-medium text-slate-700" [for]="'item-' + i">
+                  <label class="erp-label" [for]="'item-' + i">
                     Товар
                   </label>
                   <select
                     [id]="'item-' + i"
                     formControlName="itemId"
                     (change)="onItemChange(i)"
-                    class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    class="erp-field w-full"
                   >
                     <option [ngValue]="null">— Оберіть товар —</option>
                     @for (item of availableCatalog(i); track item.id) {
@@ -180,25 +180,25 @@
                   type="button"
                   (click)="removeLine(i)"
                   title="Видалити ряд"
-                  class="pb-2 text-xl leading-none text-red-500 hover:text-red-700"
+                  class="erp-icon-danger pb-2 text-xl leading-none"
                 >
                   ✕
                 </button>
               </div>
 
-              <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <div class="erp-text mt-2 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   @if (hasNoPrice(i)) {
-                    <span [id]="'hint-order-no-price-' + i" class="text-amber-700">
+                    <span [id]="'hint-order-no-price-' + i" class="erp-text-warning">
                       Немає ціни в прайсі — вкажіть вручну.
                     </span>
                   } @else if (minOrderHint(i); as minQuantity) {
-                    <span [id]="'hint-order-min-quantity-' + i" class="text-amber-700">
+                    <span [id]="'hint-order-min-quantity-' + i" class="erp-text-warning">
                       Мін. кількість у прайсі: {{ quantity(minQuantity) }}.
                     </span>
                   }
                 </span>
-                <span [id]="'total-order-line-' + i" class="text-slate-600">
+                <span [id]="'total-order-line-' + i" class="erp-muted">
                   Сума: {{ money(lineTotal(i)) }}
                 </span>
               </div>
@@ -212,18 +212,18 @@
           </app-ui-button>
         </div>
 
-        <div class="flex items-center justify-between border-t border-slate-200 pt-4">
-          <p class="text-sm text-slate-500">
+        <div class="erp-form-footer">
+          <p class="erp-muted">
             Позицій: {{ itemsFormArray.length }}
           </p>
-          <p id="total-order-subtotal" class="text-lg font-semibold text-slate-800">
+          <p id="total-order-subtotal" class="erp-section-title">
             Разом: {{ money(subtotal()) }}
           </p>
         </div>
       </div>
 
       @if (saveError()) {
-        <p id="error-purchase-order" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p id="error-purchase-order" class="erp-alert erp-alert--error">
           {{ saveError() }}
         </p>
       }
