@@ -226,6 +226,14 @@
     @apply text-right;
   }
 
+  .erp-th--center {
+    @apply text-center;
+  }
+
+  .erp-th--sortable {
+    @apply cursor-pointer;
+  }
+
   .erp-tbody {
     background-color: var(--erp-surface);
   }
@@ -253,6 +261,32 @@
 
   .erp-td--wrap {
     @apply whitespace-normal;
+  }
+
+  .erp-td--muted {
+    color: var(--erp-text-subtle);
+  }
+
+  .erp-value {
+    @apply text-sm;
+    color: var(--erp-text);
+  }
+
+  .erp-faint {
+    @apply text-xs;
+    color: var(--erp-text-faint);
+  }
+
+  .erp-text-success {
+    color: var(--erp-success);
+  }
+
+  .erp-text-danger {
+    color: var(--erp-danger);
+  }
+
+  .erp-divide > :not(:last-child) {
+    border-bottom: 1px solid var(--erp-border);
   }
 
   .erp-th-sort {
@@ -596,6 +630,25 @@
 
   .erp-menu-item:hover {
     background-color: var(--erp-row-hover);
+  }
+
+  /* --- Pagination ------------------------------------------------------- */
+  .erp-pager-btn {
+    @apply rounded-md px-2 py-1 text-xs font-medium;
+    background-color: var(--erp-surface-subtle);
+    color: var(--erp-text-muted);
+  }
+
+  .erp-pager-btn:hover {
+    background-color: var(--erp-surface-raised);
+  }
+
+  .erp-pager-btn:disabled {
+    @apply opacity-50;
+  }
+
+  .erp-pager-btn--active {
+    @apply bg-blue-600 text-white;
   }
 
   /* --- Toasts ----------------------------------------------------------- */
