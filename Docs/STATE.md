@@ -1,8 +1,10 @@
 # Session state
 
-## Current work: Stage 20 — Purchasing module
+## Current work: frontend styling refactor (Stage 20 complete)
 
-Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
+Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
+The frontend-wide `erp-*` styling refactor is documented in the section below; the next
+feature stage is Stage 21 — CRM.
 
 ### Completed
 
@@ -347,14 +349,70 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `README.md`, `ERP.API/ERP.API.http`
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+## Frontend styling refactor (2026-11-19)
+
+App-wide move of the shared visual language out of templates and into
+`erp-frontend/src/styles.css`. Every module now uses semantic `erp-*` classes; inline
+Tailwind is limited to layout (`flex`, `gap-3`, `w-56`), per-instance overrides and the
+deliberate dark-chrome sidebar. Documented in `erp-frontend/AGENTS.md`.
+
+### `styles.css` layer model
+
+1. **Design tokens** — CSS custom properties on `:root`, re-declared under `.dark`
+   (surfaces, borders, text, links/actions, field errors, alert and badge palettes).
+   Every colour is a `var(--erp-*)`; components never `@apply bg-white`, so the theme
+   flip is automatic.
+2. **`@layer components`** — the `erp-*` semantic layer: page/card/section shells,
+   tables (`erp-table`/`erp-th`/`erp-td`/`erp-subtable`/`erp-subth`/`erp-subtd`),
+   form controls (`erp-field`, `erp-label`, `erp-field-error`, `erp-checkbox`),
+   buttons (`erp-btn--{primary,secondary,danger,success}`), badges
+   (`erp-badge--{success,warning,info,danger,neutral,accent,purple}`), links, modals,
+   menus, pagination, toasts, app shell and header.
+3. **Dark shims** — a 7-rule unlayered `.dark` block for the few raw utilities that
+   must keep per-instance meaning: `bg-red-50` (depleted-stock row), `bg-slate-100`
+   (read-only field), `text-slate-800/900` (inline emphasis) and the signed movement
+   amount colours `text-green-700`/`text-red-700`/`text-blue-600|700`.
+   The previous ~190-line legacy `.dark` override block was deleted.
+
+Utilities beat components, so `erp-card w-96`, `erp-td--right`, `bg-red-50`,
+`text-2xl` and `w-36` still override the class defaults. `erp-tr` sets only the hover
+background, which is what keeps `UiTable.rowClass` utilities working.
+
+### Commits
+
+| # | Hash | Scope |
+|---|---|---|
+| 1 | `89f4d4d` | tokens + full `erp-*` component layer in `styles.css` (no template changes) |
+| 2 | `868e973` | shared components: `ui-button`, `ui-table`, `ui-modal`, `ui-input`, `ui-toasts`, `auth-card` |
+| 3 | `558d72c` | catalog, dashboard, movements |
+| 4 | `85c6627` | inventory (stock management, warehouses) + sales (orders) |
+| 5 | `1046acf` | profile + auth (login, register) |
+| 6 | `d07c322` | finance (invoices, rates, summary, transactions) + badge maps |
+| 7 | `0eaa7fc` | purchasing (suppliers, purchase orders, reorder rules) |
+| 8 | `c80c43c` | app shell + header, `themeOptionClass()` rewritten |
+| 9 | — | legacy `.dark` prune, `erp-frontend/AGENTS.md` rewrite, this entry |
+
+### Notes (styling refactor)
+
+- Spec class assertions were updated alongside the templates: `ui-button.spec.ts`,
+  `movement-list.spec.ts`, `order-list.spec.ts`, `user-profile.spec.ts`.
+  Deliberately preserved assertions: `w-36`, `bg-red-50`, `max-w-[400px]`,
+  `space-y-4`, `[&_button]:w-full`.
+- The sidebar stays permanent dark chrome (`bg-slate-900`/`border-slate-700`/
+  `text-slate-400`) and does not flip with the theme.
+- The `StockMovement.reference` field and the «Постачальник» column landed in the same
+  working tree and were bundled into commit 3.
+- Verification after every commit: `npx ng build` clean, `npx ng test --watch=false`
+  → 44 files / 320 tests. CSS bundle 42 927 → 42 138 bytes after the prune.
+- No manual light/dark/mobile browser pass was done.
+
 ### Next step
 
-Stage 20 is complete. Next is **Stage 21 — CRM / customers / loyalty**
-(`Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`). Follow the same module recipe the README
-developer guide now describes (own `crm` schema, `CrmDbContext`, `CrmExtension`, `AssemblyMarker`,
-`OrderCommittedEvent` hook for loyalty accrual).
-
-
+Stage 20 and the styling refactor are complete. Next is **Stage 21 — CRM / customers /
+loyalty** (`Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`). Follow the same module
+recipe the README developer guide now describes (own `crm` schema, `CrmDbContext`,
+`CrmExtension`, `AssemblyMarker`, `OrderCommittedEvent` hook for loyalty accrual) and
+build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.md`.
 
 ### Notes
 
@@ -379,9 +437,10 @@ developer guide now describes (own `crm` schema, `CrmDbContext`, `CrmExtension`,
   `Reference = "PO-{id}"` and the filtered unique index `(Reference, ItemId)` as the
   concurrency backstop. `receive` on an already-Received order is a no-op and does **not**
   republish; `repost` is the explicit repair path (Admin only).
-- Dark-theme overrides in `styles.css` are unlayered `.dark .<utility>` rules, so they beat
-  Tailwind's layered utilities. Colored badges and tinted banners are now covered app-wide;
-  any new `bg-*-100`/`bg-*-50` color needs a matching `.dark` rule or it will render as a
-  bright light-mode chip on a dark surface.
+- Dark theming now flows through the design tokens in `styles.css`: only the `:root` /
+  `.dark` variable blocks change, and components carry no `.dark:` variants. A short
+  unlayered `.dark` shim block remains for the handful of intentional raw utilities
+  (`bg-red-50`, `bg-slate-100`, the signed movement amount colours). New surfaces,
+  text, borders and badges should use `erp-*` classes instead of adding more shims.
 - `purchasing` joins `finance` in the README schema table and the migrations list; the dev
   database needs all five `dotnet ef database update` calls (the test container self-migrates).

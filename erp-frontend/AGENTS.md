@@ -4,343 +4,190 @@ Project rules and conventions for contributing to ModuloERP.
 
 ## Frontend UI & Design System Rules
 
-This section documents the **actual** UI patterns extracted from the frontend
-(`erp-frontend/src/app`). Ignore the `finance` module — it uses a different dark
-theme and is out of scope. All rules below are derived from real code in
-`dashboard`, `inventory` (warehouses, stock management), `sales` (orders), `catalog`
-(items), and `movements` (operations history) features.
+This section documents the **actual** UI patterns used in `erp-frontend/src/app`
+across every feature module (`dashboard`, `catalog`, `inventory`, `sales`,
+`movements`, `purchasing`, `finance`, `profile`, `auth`).
 
 ### 1. Framework and CSS
 
 - **Framework**: Angular 21 (standalone components, signals, `OnPush` change detection).
-- **CSS engine**: Tailwind CSS v4 (`@import "tailwindcss"` in `src/styles.css`). No custom CSS files are used — all styling is inline Tailwind utility classes in templates.
-- **Dark theme**: `ThemeService` toggles `.dark` on `<html>`. Dark overrides live in `src/styles.css` (class-based dark theme). Components keep their existing light-theme classes; dark overrides swap backgrounds/borders/text.
+- **CSS engine**: Tailwind CSS v4 (`@import "tailwindcss"` in `src/styles.css`).
+- **Styling model**: three layers, in this order:
+  1. **Design tokens** — CSS custom properties on `:root`, overridden under `.dark`.
+     All colours come from these (`--erp-surface`, `--erp-text`, `--erp-border`,
+     `--erp-link`, `--erp-alert-*`, `--erp-badge-*`, …).
+  2. **Semantic `erp-*` component classes** in `@layer components`. Layout/spacing is
+     `@apply`-ed; colours are read from the token variables (`var(--erp-*)`), never
+     `@apply bg-white`, so the `.dark` flip is automatic.
+  3. **Dark-theme shims** at the bottom of `styles.css` for the handful of raw
+     utilities that must keep per-instance meaning (see section 9).
+- **Never** introduce a new raw utility palette (`bg-white`, `text-slate-800`,
+  `border-gray-200`) for a themed surface, text or border. Use the `erp-*` class.
+  Utilities remain fine for **layout** (`flex`, `grid`, `gap-3`, `w-56`, `mt-2`) and
+  for **per-instance overrides** — the utilities layer beats the components layer, so
+  `erp-card w-96`, `erp-td erp-td--right font-medium`, `bg-red-50` etc. still win.
+- **Dark theme**: `ThemeService` toggles `.dark` on `<html>`; only the token block
+  changes. Components never contain `.dark:` variants.
 - **Language**: All UI text/messages are in Ukrainian.
 
-### 2. Colour scheme (light theme)
+### 2. Design tokens (`:root` / `.dark`)
 
-| Purpose | Tailwind class | Example |
+| Group | Tokens | Purpose |
 |---|---|---|
-| Page background | (default, no utility) | `<body>` |
-| Card / surface background | `bg-white` | KPI cards, table wrappers, modals |
-| Table header background | `bg-slate-50` | `<thead>` |
-| Selected / expanded row | `bg-slate-100` | Order detail expansion, warehouse accordion |
-| Primary text | `text-slate-800` | Page titles, KPI values, table cell text |
-| Secondary text | `text-slate-600` | Checkbox labels, muted info |
-| Muted / placeholder text | `text-slate-500` | Table headers, empty states, captions |
-| Table header label text | `text-slate-400` | `<th>` labels in nested/detail tables |
-| Form label text | `text-slate-700` | `<label>` above inputs |
-| Link / action text | `text-blue-600` → hover `text-blue-800` | "Деталі", "Редагувати" links |
-| Error banner bg | `bg-red-50` | Error messages |
-| Error border | `border-red-200` | Error messages |
-| Error text | `text-red-700` | Error messages |
-| Success text | `text-green-700` | Inbound movement quantity |
-| Warning text | `text-amber-800` | "Потребує повернення коштів" |
-| Depleted stock row | `bg-red-50` | Dashboard low-stock row with quantity=0 |
-| Loading skeleton | `bg-slate-200` + `animate-pulse` | `h-9 mt-2 rounded` or `h-4 rounded` |
+| Surfaces | `--erp-surface`, `--erp-surface-muted`, `--erp-surface-subtle`, `--erp-surface-raised`, `--erp-row-hover`, `--erp-backdrop` | Cards, page background, hover rows, modal backdrop |
+| Borders | `--erp-border`, `--erp-border-strong` | Card/table borders, stronger separators |
+| Text | `--erp-text`, `--erp-text-muted`, `--erp-text-subtle`, `--erp-text-faint` | Primary → faint text |
+| Links/actions | `--erp-link`, `--erp-link-hover`, `--erp-danger`, `--erp-danger-hover`, `--erp-success`, `--erp-success-hover` | Links, destructive/success actions |
+| Feedback | `--erp-field-error` | Inline form errors |
+| Alerts | `--erp-alert-{error,warning,success,info}-{bg,border,text}` | Banner backgrounds/borders/text |
+| Badges | `--erp-badge-{success,warning,info,danger,neutral,accent,purple}-{bg,fg}` | Status pill colours |
 
-### 3. Page structure and spacing
+Adding a colour means adding a token in **both** `:root` and `.dark`, then a class
+that reads it. Do not hardcode hex values inside `@layer components` except for the
+brand-blue button/pager fills (`bg-blue-600`), which intentionally stay constant.
 
-- **Page wrapper**: `<div class="space-y-6">` — vertical rhythm between sections.
-- **Page header**: `<div class="flex items-center justify-between">` containing `<h2 class="text-2xl font-bold text-slate-800">` on the left and an action button on the right.
-- **Section card**: `<div class="bg-white rounded-lg border p-6 space-y-4">` — white rounded card with border, inner spacing.
-- **Section heading inside card**: `<h3 class="text-lg font-semibold text-slate-800">`.
-- **KPI grid**: `<div class="grid grid-cols-1 md:grid-cols-3 gap-6">` — responsive 3-column grid on medium+ screens.
-- **KPI card**: `<div class="bg-white rounded-lg border p-6">` with:
-  - Caption: `<p class="text-sm text-slate-500">` (e.g. "Товарів у каталозі")
-  - Value: `<p class="text-3xl font-bold text-slate-800 mt-2">` (e.g. metric number)
-- **Loading skeleton inside KPI card**: `<div class="h-9 mt-2 animate-pulse rounded bg-slate-200" aria-label="Завантаження">`
-- **Loading text**: `<p class="text-sm text-slate-500">Завантаження…</p>`
-- **Error banner**: `<p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">`
-- **Filter row**: `<div class="flex flex-wrap items-end gap-3">` — filters aligned to bottom, gap between them.
-- **Filter label**: `<label class="mb-1 block text-sm font-medium text-slate-700">`
-- **Modal body padding**: `px-6 py-4` inside modal content.
-- **Modal form spacing**: `<form class="space-y-4">`.
-- **Modal action row**: `<div class="flex justify-end gap-3 pt-2">` — Cancel (secondary) left, Save (primary) right.
+### 3. Page structure
+
+| Purpose | Class |
+|---|---|
+| Page wrapper | `erp-page` (`space-y-6`) |
+| Page header row | `erp-page-header` (flex, space-between) |
+| Page title (`h2`) | `erp-page-title` |
+| Section card | `erp-card` (rounded, border, `p-6`, `space-y-4`) |
+| Card without inner spacing | `erp-card-flat` |
+| Section heading (`h3`) | `erp-section-title` |
+| KPI caption | `erp-kpi-label` |
+| KPI value | `erp-kpi-value` |
+| Loading skeleton | `erp-skeleton` + a height utility (`h-4`, `h-9 mt-2`) |
+| Loading text | `erp-muted` |
+| Error banner | `erp-alert erp-alert--error` |
+| Warning banner | `erp-alert erp-alert--warning` |
+| Success banner | `erp-alert erp-alert--success` |
+| Filter/toolbar row | `erp-toolbar` (`flex flex-wrap items-end gap-4`) |
+| Muted/secondary text | `erp-muted` |
+| Body text | `erp-text` |
+| Small caption | `erp-faint` |
+| Value text | `erp-value` |
+| Success / danger / warning text | `erp-text-success`, `erp-text-danger`, `erp-text-warning` |
+| Divided definition list | `erp-divide` on the wrapper |
 
 ### 4. Tables
 
-**Standard table wrapper:**
 ```html
-<div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-  <table class="min-w-full divide-y divide-gray-200">
-    <thead class="bg-slate-50">
+<div class="erp-table-wrap">
+  <table id="table-feature" class="erp-table">
+    <thead class="erp-thead">
       <tr>
-        <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-          ...
-        </th>
+        <th class="erp-th">Назва</th>
+        <th class="erp-th erp-th--right">Сума</th>
+        <th class="erp-th erp-th--center">Статус</th>
       </tr>
     </thead>
-    <tbody class="bg-white divide-y divide-gray-200">
-      <tr class="hover:bg-slate-50 cursor-pointer">
-        <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">...</td>
+    <tbody class="erp-tbody">
+      <tr class="erp-tr cursor-pointer">
+        <td class="erp-td">…</td>
+        <td class="erp-td erp-td--right">…</td>
+        <td class="erp-td erp-td--wrap">…</td>
       </tr>
     </tbody>
   </table>
 </div>
 ```
 
-**Table header (`<th>`):**
-- Padding: `px-6 py-3` (some pages use `px-6 pt-3 pb-4` when there's an action column)
-- Text: `text-left` (or `text-right` for numeric), `text-xs`, `font-medium`, `text-slate-500`, `uppercase tracking-wider`
-- Sortable headers are `<button>` elements inside `<th>`:
-  - `class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"`
-  - Sort arrow: `{{ sortArrow('key') }}` returns `'▲'` / `'▼'` / `''`
+- `erp-tr` sets **only** the hover background (no base background) so `rowClass`
+  utilities such as `bg-red-50` still win.
+- Sortable header: `<th class="erp-th"><button type="button" class="erp-th-sort">…{{ sortArrow('key') }}</button></th>`.
+  Add `erp-th--sortable` to a `<th>` that is itself clickable.
+- Expanded/detail row: `<tr class="erp-row-expanded"><td colspan="N" class="px-6 py-4">…</td></tr>`.
+- Nested table: `<table class="erp-subtable">` with `erp-subth` / `erp-subtd`
+  (`erp-subth--right`, `erp-subth--center`, `erp-subtd--right`, `erp-subtd--center`).
+- Empty state: `<td colspan="N" class="erp-empty">Немає даних для відображення</td>`.
+- Muted cell text: add `erp-td--muted`.
 
-**Table body (`<tbody>`):**
-- `bg-white divide-y divide-gray-200`
+**`UiTable` shared component** renders exactly this structure (`erp-table-wrap`,
+`erp-table`, `erp-thead`, `erp-th`, `erp-tbody`, `erp-tr`, `erp-td`, `erp-empty`)
+and still accepts `rowClass` for per-row utilities.
 
-**Table rows (`<tr>`):**
-- `hover:bg-slate-50` — light gray hover
-- `cursor-pointer` — when the whole row is clickable
-- Expanded/detail row: `class="bg-slate-100"` with `colspan` cells
+### 5. Inputs, selects, buttons
 
-**Table cells (`<td>`):**
-- Padding: `px-6 py-4`
-- Text: `whitespace-nowrap text-sm text-slate-800`
-- Alignment:
-  - Default: `text-left`
-  - Numeric/currency: `text-right`
-  - Centered: `text-center`
-- Empty state: `<td colspan="N" class="px-6 py-8 text-center text-sm text-slate-500">Немає даних для відображення</td>`
+- **`UiInput`** renders `erp-label` + `erp-field w-full` + `erp-field-error`.
+- **Native inputs/selects/textareas**: `class="erp-field"` (+ width utility such as
+  `w-56`, `w-48`, `w-full`).
+- **Labels above fields**: `class="erp-label"`.
+- **Inline field error**: `erp-field-error`.
+- **Checkbox/radio label**: `class="erp-check-label"`, control `class="erp-checkbox"`.
+- **Form row inside a form array**: `erp-form-row`; footer row: `erp-form-footer`.
+- **Autocomplete dropdown**: `erp-dropdown`; each option: `erp-menu-item`.
+- **Info panel inside a form**: `erp-panel-info`.
+- **Read-only value pill**: `erp-pill`.
 
-**Nested / detail table (inside expanded row):**
-- Wrapper: `class="min-w-full divide-y divide-gray-200 rounded-md border border-gray-200 bg-white"`
-- Header cells: `px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200`
-- Body cells: `px-4 py-2 whitespace-nowrap text-sm text-slate-800` (numeric: `text-right text-center`)
+**`UiButton`** applies `erp-btn` plus one variant class:
 
-**`UiTable` shared component** (`shared/components/ui-table/`):
-- `<table class="min-w-full divide-y divide-gray-200">` inside `overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200`
-- `<thead class="bg-slate-50">`, `<th class="px-6 py-3 text-xs font-medium text-slate-500 uppercase tracking-wider">`
-- `<tbody class="bg-white divide-y divide-gray-200">`, `<tr [class]="'hover:bg-slate-50 ' + rowClass(row)">`
-- `<td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">`
-- Empty row: `px-6 py-8 text-center text-sm text-slate-500` with text "Немає даних для відображення"
-- Null/undefined cell values render as `—`
-
-### 5. Inputs, selects, filters, buttons
-
-**`UiInput` shared component** (`shared/components/ui-input/`):
-```html
-<div>
-  <label class="block text-sm font-medium text-slate-700 mb-1">{{ label }}</label>
-  <input class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" ... />
-  <p class="text-red-500 text-sm mt-1">{{ errorMessage }}</p>
-</div>
-```
-- Label: `block text-sm font-medium text-slate-700 mb-1`
-- Input: `w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500`
-- Error: `text-red-500 text-sm mt-1`
-
-**Native `<select>` (filters):**
-- `class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"`
-- Label above: `label class="mb-1 block text-sm font-medium text-slate-700"`
-
-**Native `<input type="search">` (warehouse search):**
-- `class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"`
-
-**Native `<input type="date">` (movement filters):**
-- `class="rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"`
-
-**Filter form layout (filter bar):**
-- Wrapper: `<form class="flex flex-wrap items-end gap-4">` — fields on one horizontal row, wrapping on small screens.
-- Each field: wrapped in `<div>` with label above input.
-- Label: `<label class="mb-1 block text-sm font-medium text-slate-700">` above each input.
-- Text input: `w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none`
-- Date input: `w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none` (fixed compact width, not full-width).
-- Select: `w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none`
-- Submit button: `<button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">`
-
-Example:
-```html
-<form (ngSubmit)="onFilterChange()" class="flex flex-wrap items-end gap-4">
-  <div>
-    <label class="mb-1 block text-sm font-medium text-slate-700">Пошук</label>
-    <input type="text" [(ngModel)]="search" [ngModelOptions]="{standalone: true}"
-      class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-  </div>
-  <div>
-    <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-    <input type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}"
-      class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-  </div>
-  <div>
-    <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-    <input type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}"
-      class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
-  </div>
-  <button type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">
-    Показати
-  </button>
-</form>
-```
-
-**Checkbox:**
-- `class="h-4 w-4 rounded border-slate-300"` inside `label.inline-flex cursor-pointer items-center gap-2 text-sm text-slate-600`
-
-**`UiButton` shared component** (`shared/components/ui-button/`):
-Base classes (always applied):
-```
-inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors
-```
-
-Variants:
-| Variant | Classes |
+| Variant | Class |
 |---|---|
-| `primary` (default) | `bg-blue-600 hover:bg-blue-700 text-white` |
-| `secondary` | `bg-slate-200 hover:bg-slate-300 text-slate-800 border border-slate-300` |
-| `danger` | `bg-red-600 hover:bg-red-700 text-white` |
-| `success` | `bg-green-600 hover:bg-green-700 text-white` |
+| `primary` (default) | `erp-btn--primary` |
+| `secondary` | `erp-btn--secondary` |
+| `danger` | `erp-btn--danger` |
+| `success` | `erp-btn--success` |
 
-Disabled / loading state: `opacity-60 cursor-not-allowed`
+Disabled/loading state is handled inside `erp-btn`.
 
-Usage in modals:
-- Cancel: `<app-ui-button variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>`
-- Save: `<app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving() || form.invalid">Зберегти</app-ui-button>`
+**Inline actions:**
+- Text link / action: `class="erp-link"`; add `erp-link--success` / `erp-link--danger`
+  for semantic actions. `erp-btn-link` for a link styled as a small button.
+- Icon button (✏️ / 🗑️): `class="erp-icon-btn"`; destructive icon `erp-icon-danger`.
+- Disabled modifier where needed: `disabled:opacity-60`.
 
-Usage in tables:
-- "Додати товар" / "Додати склад" / "+ Нове замовлення": primary `UiButton` in page header row.
+### 6. Status badges
 
-**Inline action links** (not buttons):
-- `class="font-medium text-blue-600 hover:text-blue-800 hover:underline"` (e.g. warehouse name link)
-- `class="mt-3 text-sm font-medium text-blue-600 hover:text-blue-800"` (e.g. "Перейти до повного списку")
-
-**Inline icon buttons** (edit/delete):
-- Edit: `class="mr-3 hover:opacity-70"` with `✏️` emoji
-- Delete: `class="hover:opacity-70"` with `🗑️` emoji
-
-### 6. Status badges / pills
-
-All status badges use the same base shape:
-```
-inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium
+```html
+<span class="erp-badge" [class]="statusBadgeClass(status)">{{ statusLabel(status) }}</span>
 ```
 
-**Order status badges** (`sales/order-list`):
-| Status | Ukrainian label | Badge classes | Dot classes |
-|---|---|---|---|
-| `Pending` | "Очікує" | `bg-amber-100 text-amber-800` | `bg-amber-500` |
-| `Paid` | "Оплачено" | `bg-green-100 text-green-800` | `bg-green-500` |
-| `Shipped` | "Відвантажено" | `bg-blue-100 text-blue-800` | `bg-blue-500` |
-| `Cancelled` | "Скасовано" | `bg-red-100 text-red-800` | `bg-red-500` |
+`statusBadgeClass()` returns one of:
+`erp-badge--success`, `erp-badge--warning`, `erp-badge--info`, `erp-badge--danger`,
+`erp-badge--neutral`, `erp-badge--muted`, `erp-badge--accent`, `erp-badge--purple`.
 
-Fallback: `bg-slate-100 text-slate-800`
+Angular merges the static `class` with `[class]`, so `erp-badge` + variant works.
+Do not build the whole string in TypeScript; keep `erp-badge` static and bind only
+the variant.
 
-**Movement type badges** (`movements/movement-list`):
-| Type | Ukrainian label | Badge classes |
-|---|---|---|
-| `Inbound` | "Оприбуткування" | `bg-green-100 text-green-800` |
-| `Outbound` | "Списання" | `bg-red-100 text-red-800` |
-| `Transfer` | "Переміщення" | `bg-blue-100 text-blue-800` |
-
-Fallback: `bg-slate-100 text-slate-800`
-
-**Clickable status badge** (order list status dropdown trigger):
-```
-inline-flex w-36 cursor-pointer items-center justify-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium hover:ring-2 hover:ring-slate-300 <variant classes>
-```
-
-**Status dropdown menu:**
-- Container: `w-44 rounded-md border border-slate-200 bg-white py-1 shadow-lg`
-- Menu items: `flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100`
-- Selected marker: `<span class="ml-auto text-blue-600">✓</span>`
-- Status dot inside menu item: `<span [class]="'inline-block h-2.5 w-2.5 rounded-full ' + option.dot"></span>`
+- **Clickable status dropdown trigger**: `erp-badge erp-badge--select w-36` + variant.
+- **Status dot**: `class="erp-dot <colour utility>"` (dots keep `bg-*-500`).
+- **Dropdown menu**: `erp-menu` (+ width utility); items `erp-menu-item`.
 
 ### 7. Modals
 
-**`UiModal` shared component** (`shared/components/ui-modal/`):
-- Backdrop: `fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50 p-4`
-- Panel: `bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden`
-- Header: `flex items-center justify-between px-6 py-4 border-b`
-  - Title: `h3 class="text-lg font-semibold text-slate-800"`
-  - Close button: `text-slate-400 hover:text-slate-600 text-2xl leading-none` with `&times;`
-- Body: `px-6 py-4` (ng-content)
-- ESC key closes modal (`HostListener` on `document:keydown.escape`)
+**`UiModal`** renders `erp-modal-backdrop`, `erp-modal-panel` (accepts an optional
+`class` for width), `erp-modal-header`, `erp-modal-title`, `erp-modal-close`,
+`erp-modal-body`. ESC and backdrop click close it.
 
-**Modal form pattern** (based on `modal-add-item`, `modal-create-transaction`, `modal-refresh-rates`):
-- `<form>` with `grid grid-cols-1 sm:grid-cols-2 gap-4` (2 columns on sm+)
-- Each field: `<div>` wrapper with `<label class="mb-1 block text-sm font-medium text-slate-700">` above input
-- Action row: `<div class="flex items-end justify-end col-span-full pt-2 gap-3">` — buttons aligned right
-- Cancel button: `<app-ui-button variant="secondary" (click)="closeModal()">Скасувати</app-ui-button>`
-- Primary button: `<app-ui-button ... class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-medium rounded-md transition-colors disabled:opacity-60">Створити</app-ui-button>`
-- Error banner: `<p id="error-{form-name}" class="mt-3 text-sm text-red-600">{{ saveError() }}</p>` below form
+Inside a modal:
+- Two-column form: `class="grid grid-cols-1 sm:grid-cols-2 gap-4"`.
+- Action row: `class="erp-modal-footer"` (add `sm:col-span-2` inside a grid form).
+- Dismiss control for a card-style result panel: `erp-modal-close`.
 
 ### 8. Toasts
 
-**`UiToasts` shared component** (`shared/components/ui-toasts/`): used for global notifications
-(e.g. "Статус рахунку оновлено на «Оплачено»", "Не вдалося видалити склад").
+**`UiToasts`** renders `erp-toast` items in a fixed bottom-right stack. Mount it once
+per page that needs notifications (`<app-ui-toasts></app-ui-toasts>`).
 
-### 9. Common patterns summary (copy-paste reference)
+### 9. Allowed raw utilities (dark shims)
 
-**Page shell:**
-```html
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 class="text-2xl font-bold text-slate-800">Заголовок сторінки</h2>
-    <app-ui-button (click)="action()">+ Дія</app-ui-button>
-  </div>
+A short block at the bottom of `styles.css` themes the remaining raw utilities. They
+are intentional and should not be "cleaned up" without replacing the source usage:
 
-  @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ loadError() }}</p>
-  }
+| Utility | Where | Why it stays |
+|---|---|---|
+| `bg-red-50` | `dashboard.ts` `lowStockRowClass` | Depleted-stock row marker |
+| `bg-slate-100` | `transactions.html` read-only amount field | Disabled-field look |
+| `text-green-700` / `text-red-700` / `text-blue-700` | `movement-list.ts` `quantityClass` | Signed movement amounts |
+| `text-slate-800` / `text-slate-900` / `text-blue-600` | a few inline emphasis spans | Per-instance emphasis |
 
-  @if (isLoading()) {
-    <p class="text-sm text-slate-500">Завантаження…</p>
-  } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
-          <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button ... class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
-                Стовпець{{ sortArrow('key') }}
-              </button>
-            </th>
-          </tr>
-        </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
-          <tr class="hover:bg-slate-50 cursor-pointer">
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">...</td>
-          </tr>
-          <tr @empty>
-            <td colspan="N" class="px-6 py-8 text-center text-sm text-slate-500">Немає даних для відображення</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  }
-</div>
-```
+The **sidebar** is permanently dark chrome (`bg-slate-900`, `border-slate-700`,
+`text-slate-400`); it is intentionally not token-driven and does not flip with the
+theme.
 
-**KPI card:**
-```html
-<div class="bg-white rounded-lg border p-6">
-  <p class="text-sm text-slate-500">Підпис метрики</p>
-  <p class="text-3xl font-bold text-slate-800 mt-2">{{ value }}</p>
-</div>
-```
-
-**Modal form:**
-```html
-<app-ui-modal [(isOpen)]="showModal" title="Заголовок модалки">
-  <form [formGroup]="form" (ngSubmit)="save()" class="space-y-4">
-    <app-ui-input [control]="form.controls.name" label="Назва" placeholder="..." />
-    @if (saveError()) {
-      <p class="text-sm text-red-600">{{ saveError() }}</p>
-    }
-    <div class="flex justify-end gap-3 pt-2">
-      <app-ui-button variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
-      <app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving() || form.invalid">Зберегти</app-ui-button>
-    </div>
-  </form>
-</app-ui-modal>
-```
-
-**Status badge:**
-```html
-<span [class]="'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' + statusBadgeClass(status)">
-  {{ statusLabel(status) }}
-</span>
-```
 
 ## 1a. HTML ID Conventions
 
