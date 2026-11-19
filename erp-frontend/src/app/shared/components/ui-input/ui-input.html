@@ -1,6 +1,6 @@
 <div>
   @if (label) {
-    <label class="block text-sm font-medium text-slate-700 mb-1">{{ label }}</label>
+    <label class="erp-label">{{ label }}</label>
   }
   <input
     [attr.id]="id"
@@ -9,9 +9,9 @@
     [placeholder]="placeholder"
     [attr.min]="min"
     [appPhoneMask]="phoneMask"
-    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+    class="erp-field w-full"
   />
   @if (errorMessage) {
-    <p class="text-red-500 text-sm mt-1">{{ errorMessage }}</p>
+    <p class="erp-field-error">{{ errorMessage }}</p>
   }
 </div>

@@ -1,40 +1,34 @@
-<div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-  <table [attr.id]="id" class="min-w-full divide-y divide-gray-200">
-    <thead class="bg-slate-50">
+<div class="erp-table-wrap">
+  <table [attr.id]="id" class="erp-table">
+    <thead class="erp-thead">
       <tr>
         @for (col of columns; track col.key) {
-          <th
-            class="px-6 py-3 text-xs font-medium text-slate-500 uppercase tracking-wider"
-            [class]="cellAlign(col)"
-          >
+          <th class="erp-th" [class]="cellAlign(col)">
             {{ col.label }}
           </th>
         }
         @if (showActions) {
-          <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дії</th>
+          <th class="erp-th">Дії</th>
         }
       </tr>
     </thead>
-    <tbody class="bg-white divide-y divide-gray-200">
+    <tbody class="erp-tbody">
       @for (row of data; track $index) {
-        <tr [class]="'hover:bg-slate-50 ' + rowClass(row)">
+        <tr class="erp-tr" [class]="rowClass(row)">
           @for (col of columns; track col.key) {
-            <td
-              class="px-6 py-4 whitespace-nowrap text-sm text-slate-800"
-              [class]="cellAlign(col)"
-            >
+            <td class="erp-td" [class]="cellAlign(col)">
               {{ formatCell(row[col.key], col.type) }}
             </td>
           }
           @if (showActions) {
-            <td class="px-6 py-4 whitespace-nowrap text-sm">
+            <td class="erp-td">
               <ng-content></ng-content>
             </td>
           }
         </tr>
       } @empty {
         <tr>
-          <td [attr.colspan]="columnCount" class="px-6 py-8 text-center text-sm text-slate-500">
+          <td [attr.colspan]="columnCount" class="erp-empty">
             Немає даних для відображення
           </td>
         </tr>

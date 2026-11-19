@@ -22,11 +22,11 @@ describe('UiButton', () => {
 
   it('renders the secondary variant with a border', () => {
     component.variant = 'secondary';
-    expect(component.buttonClasses).toContain('border');
+    expect(component.buttonClasses).toContain('erp-btn--secondary');
   });
 
   it('renders the success variant green', () => {
     component.variant = 'success';
-    expect(component.buttonClasses).toContain('bg-green-600');
+    expect(component.buttonClasses).toContain('erp-btn--success');
   });
 });

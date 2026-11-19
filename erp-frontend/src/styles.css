@@ -456,6 +456,27 @@
     @apply flex justify-end gap-3 pt-2;
   }
 
+  .erp-modal-close {
+    @apply text-2xl leading-none;
+    color: var(--erp-text-faint);
+  }
+
+  .erp-modal-close:hover {
+    color: var(--erp-text-subtle);
+  }
+
+  /* --- Auth shell ------------------------------------------------------- */
+  .erp-auth-shell {
+    @apply flex min-h-screen items-center justify-center px-4;
+    background-color: var(--erp-surface-subtle);
+  }
+
+  .erp-auth-card {
+    @apply w-full max-w-md space-y-6 rounded-lg border p-8;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
   /* --- Dropdown menu ---------------------------------------------------- */
   .erp-menu {
     @apply w-44 rounded-md border py-1 shadow-lg;
