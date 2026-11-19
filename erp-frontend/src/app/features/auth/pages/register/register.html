@@ -1,16 +1,16 @@
 <app-auth-card title="Реєстрація" subtitle="ModuloERP">
   @if (success() !== null) {
     <div id="register-success" class="space-y-4">
-      <p class="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+      <p class="erp-alert erp-alert--success">
         {{ success() }}
       </p>
-      <p class="text-sm text-slate-600">
+      <p class="erp-text">
         Адміністратор активує акаунт, після чого ви зможете увійти зі своїм email і паролем.
       </p>
       <a
         id="link-register-to-login"
         routerLink="/login"
-        class="inline-flex w-full items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+        class="erp-btn erp-btn--primary w-full"
       >
         До входу
       </a>
@@ -44,9 +44,9 @@
         placeholder="Мінімум 8 символів"
       />
       <div class="space-y-2">
-        <p class="block text-sm font-medium text-slate-700">Роль</p>
+        <p class="erp-label">Роль</p>
         @for (option of roleOptions; track option.value) {
-          <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+          <label class="erp-check-label">
             <input
               id="input-register-role-{{ option.value }}"
               type="radio"
@@ -60,7 +60,7 @@
         }
       </div>
       @if (error()) {
-        <p id="error-register" class="text-sm text-red-600">{{ error() }}</p>
+        <p id="error-register" class="erp-field-error">{{ error() }}</p>
       }
       <app-ui-button id="btn-register" type="submit" [isLoading]="isLoading()" [disabled]="isLoading()">
         Зареєструватися
@@ -68,8 +68,8 @@
     </form>
   }
 
-  <p class="text-sm text-slate-600">
+  <p class="erp-text">
     Вже є акаунт?
-    <a id="link-login" routerLink="/login" class="text-blue-600 hover:text-blue-800">Увійти</a>
+    <a id="link-login" routerLink="/login" class="erp-link">Увійти</a>
   </p>
 </app-auth-card>

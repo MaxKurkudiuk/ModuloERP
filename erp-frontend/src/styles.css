@@ -436,6 +436,11 @@
     color: var(--erp-badge-neutral-fg);
   }
 
+  .erp-badge--muted {
+    background-color: var(--erp-badge-neutral-bg);
+    color: var(--erp-text-muted);
+  }
+
   .erp-badge--accent {
     background-color: var(--erp-badge-accent-bg);
     color: var(--erp-badge-accent-fg);
@@ -515,6 +520,16 @@
 
   .erp-link--success:hover {
     color: var(--erp-success-hover);
+  }
+
+  .erp-btn-link {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium;
+    color: var(--erp-link);
+  }
+
+  .erp-btn-link:hover {
+    background-color: var(--erp-row-hover);
+    color: var(--erp-link-hover);
   }
 
   /* --- Modal ------------------------------------------------------------ */
