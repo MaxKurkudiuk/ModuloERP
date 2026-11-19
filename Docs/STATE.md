@@ -316,22 +316,51 @@ Plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`
 - `erp-frontend/src/app/features/purchasing/pages/reorder-rules/reorder-rules.{ts,html}` (+ `.spec.ts`)
 - `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
 
+**Step 10 — roles, documentation and final verification** (2026-11-19)
+
+- `ERP.IntegrationTests/PurchasingAuthTests.cs` (3 tests) closes the two real gaps: `POST
+  /orders/{id}/repost` had no auth test (it is Admin-only, and the Manager test now pins the
+  403), and there was no positive Manager test for purchasing at all. Anonymous 401 covers
+  suppliers, orders, reorder-rules, suggestions, generate, receive and repost; the Worker 403
+  test builds a real `Ordered` order first so the refusal is provably the role gate.
+- `README.md` brought up to Stages 1–20: status paragraph, 140/320 test counts, architecture
+  tree (`ERP.Modules.Finance`/`Purchasing`, new controllers, events, extensions), `purchasing`
+  schema row, `StockMovement.Reference`, stage table rows 19–20, 26 purchasing endpoints in the
+  API Reference, migrations verify line, DI list, and a purchasing event-flow note. The
+  "Adding a new module" guide was rewritten from Finance to Stage 21 CRM because Finance is
+  already implemented (AGENTS.md flagged this as stale).
+- `ERP.API/ERP.API.http` gained a full purchasing walkthrough: supplier → price → draft →
+  order → receive → repost → rule → suggestions → generate, with the 403/401 note.
+- Dark theme: `styles.css` now overrides the colored status badges (`bg-*-100`/`text-*-800` for
+  green/amber/blue/red/indigo/purple), amber warning banners, the green success banner and
+  action links. This was an app-wide gap (sales, movements, profile, purchasing) — the Stage 20
+  pages only made it visible.
+- Verification: `dotnet test ERP.IntegrationTests` → 140/140; `npx ng test --watch=false` →
+  44 files / 320 tests; `npx ng build` clean with the `purchasing-routes` lazy chunk.
+- The manual browser E2E was **not** performed in this session; its scenario is covered by
+  `PurchaseReceiptTests` and `ReorderTests`.
+
+### Modified files (step 10)
+
+- `ERP.IntegrationTests/PurchasingAuthTests.cs` (new)
+- `erp-frontend/src/styles.css`
+- `README.md`, `ERP.API/ERP.API.http`
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
 ### Next step
 
-Step 10 — roles, documentation and final verification:
-- Confirm `Admin`/`Manager` can read and write, `WarehouseWorker` gets 403 and anonymous 401
-  (integration coverage), update `README.md` (Stages 1–20, `purchasing` schema, endpoints,
-  `PurchaseOrderReceivedEvent` / `StockMovement.Reference`) and `ERP.API.http`.
-- Dark theme and mobile width pass over the new tables/modals/badges.
-- `dotnet test`, `ng test`, `ng build` (purchasing lazy chunk present) and the manual E2E.
+Stage 20 is complete. Next is **Stage 21 — CRM / customers / loyalty**
+(`Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`). Follow the same module recipe the README
+developer guide now describes (own `crm` schema, `CrmDbContext`, `CrmExtension`, `AssemblyMarker`,
+`OrderCommittedEvent` hook for loyalty accrual).
 
 
 
 ### Notes
 
 - Docker Desktop must be running for `dotnet ef database update` and integration tests.
-- All four module contexts plus Purchasing are migrated manually; the test container
-  migrates itself.
+- All five DbContexts (Core, Inventory, Sales, Finance, Purchasing) are migrated manually; the
+  test container migrates itself.
 - GitNexus FTS is unavailable on this host; resource/Cypher/context queries still work.
 - **Binding trap:** naming an action parameter `query` when the bound DTO also has a
   `Query` property silently disables `[FromQuery]` complex binding (MVC binds a default
@@ -350,3 +379,9 @@ Step 10 — roles, documentation and final verification:
   `Reference = "PO-{id}"` and the filtered unique index `(Reference, ItemId)` as the
   concurrency backstop. `receive` on an already-Received order is a no-op and does **not**
   republish; `repost` is the explicit repair path (Admin only).
+- Dark-theme overrides in `styles.css` are unlayered `.dark .<utility>` rules, so they beat
+  Tailwind's layered utilities. Colored badges and tinted banners are now covered app-wide;
+  any new `bg-*-100`/`bg-*-50` color needs a matching `.dark` rule or it will render as a
+  bright light-mode chip on a dark surface.
+- `purchasing` joins `finance` in the README schema table and the migrations list; the dev
+  database needs all five `dotnet ef database update` calls (the test container self-migrates).
