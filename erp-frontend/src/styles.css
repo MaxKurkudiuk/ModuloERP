@@ -620,6 +620,77 @@
     border-color: var(--erp-border);
   }
 
+  /* --- App shell / header ---------------------------------------------- */
+  .erp-app-shell {
+    @apply flex h-screen;
+    background-color: var(--erp-surface-subtle);
+  }
+
+  .erp-header {
+    @apply flex h-16 shrink-0 items-center justify-between border-b px-6;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-header-title {
+    @apply text-lg font-semibold;
+    color: var(--erp-text);
+  }
+
+  .erp-user-btn {
+    @apply flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-right;
+  }
+
+  .erp-user-btn:hover {
+    background-color: var(--erp-row-hover);
+  }
+
+  .erp-user-name {
+    @apply block text-sm font-medium;
+    color: var(--erp-text);
+  }
+
+  .erp-user-role {
+    @apply block text-xs;
+    color: var(--erp-text-subtle);
+  }
+
+  .erp-user-caret {
+    @apply text-xs;
+    color: var(--erp-text-faint);
+  }
+
+  .erp-menu-label {
+    @apply px-3 py-2 text-xs font-medium uppercase tracking-wider;
+    color: var(--erp-text-faint);
+  }
+
+  .erp-menu-section {
+    @apply border-t px-3 py-2;
+    border-color: var(--erp-border);
+  }
+
+  .erp-menu-divider {
+    border-top-width: 1px;
+    border-color: var(--erp-border);
+  }
+
+  .erp-theme-option {
+    @apply flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs;
+    border-color: var(--erp-border-strong);
+    color: var(--erp-text-muted);
+  }
+
+  .erp-theme-option:hover {
+    background-color: var(--erp-row-hover);
+  }
+
+  .erp-theme-option--active {
+    @apply border-blue-500 font-medium;
+    background-color: var(--erp-row-hover);
+    color: var(--erp-text);
+  }
+
   /* --- Dropdown menu ---------------------------------------------------- */
   .erp-menu {
     @apply w-44 rounded-md border py-1 shadow-lg;
