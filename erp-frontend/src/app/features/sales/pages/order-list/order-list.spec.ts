@@ -156,10 +156,10 @@ describe('OrderList', () => {
   });
 
   it('maps statuses to badge color classes', () => {
-    expect(component.statusBadgeClass(OrderStatus.Pending)).toContain('amber');
-    expect(component.statusBadgeClass(OrderStatus.Paid)).toContain('green');
-    expect(component.statusBadgeClass(OrderStatus.Shipped)).toContain('blue');
-    expect(component.statusBadgeClass(OrderStatus.Cancelled)).toContain('red');
+    expect(component.statusBadgeClass(OrderStatus.Pending)).toBe('erp-badge--warning');
+    expect(component.statusBadgeClass(OrderStatus.Paid)).toBe('erp-badge--success');
+    expect(component.statusBadgeClass(OrderStatus.Shipped)).toBe('erp-badge--info');
+    expect(component.statusBadgeClass(OrderStatus.Cancelled)).toBe('erp-badge--danger');
   });
 
   it('computes item line total', () => {

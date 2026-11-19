@@ -57,6 +57,8 @@
   --erp-alert-success-bg: #f0fdf4;
   --erp-alert-success-border: #bbf7d0;
   --erp-alert-success-text: #166534;
+  --erp-alert-info-bg: #eff6ff;
+  --erp-alert-info-border: #bfdbfe;
 
   /* Badges */
   --erp-badge-success-bg: #dcfce7;
@@ -114,6 +116,8 @@
   --erp-alert-success-bg: rgba(22, 101, 52, 0.3);
   --erp-alert-success-border: #166534;
   --erp-alert-success-text: #86efac;
+  --erp-alert-info-bg: rgba(30, 64, 175, 0.2);
+  --erp-alert-info-border: #1e40af;
 
   --erp-badge-success-bg: rgba(22, 101, 52, 0.35);
   --erp-badge-success-fg: #86efac;
@@ -286,6 +290,20 @@
     color: var(--erp-text);
   }
 
+  .erp-subth--center,
+  .erp-subtd--center {
+    @apply text-center;
+  }
+
+  .erp-subth--right,
+  .erp-subtd--right {
+    @apply text-right;
+  }
+
+  .erp-row-expanded {
+    background-color: var(--erp-surface-subtle);
+  }
+
   /* --- Forms ------------------------------------------------------------ */
   .erp-label {
     @apply mb-1 block text-sm font-medium;
@@ -306,6 +324,52 @@
   .erp-field-error {
     @apply mt-1 text-sm;
     color: var(--erp-field-error);
+  }
+
+  .erp-text {
+    @apply text-sm;
+    color: var(--erp-text-muted);
+  }
+
+  .erp-check-label {
+    @apply flex cursor-pointer items-center gap-2 text-sm;
+    color: var(--erp-text-muted);
+  }
+
+  .erp-form-row {
+    @apply rounded-md border p-3;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+  }
+
+  .erp-form-footer {
+    @apply flex items-center justify-between border-t pt-4;
+    border-color: var(--erp-border);
+  }
+
+  .erp-pill {
+    @apply inline-block rounded-md border px-4 py-2 text-sm;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border);
+    color: var(--erp-text-muted);
+  }
+
+  .erp-icon-btn {
+    @apply hover:opacity-70;
+  }
+
+  .erp-icon-danger {
+    color: var(--erp-danger);
+  }
+
+  .erp-icon-danger:hover {
+    color: var(--erp-danger-hover);
+  }
+
+  .erp-dropdown {
+    @apply absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border shadow-lg;
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border-strong);
   }
 
   .erp-checkbox {
@@ -334,6 +398,12 @@
     background-color: var(--erp-alert-success-bg);
     border-color: var(--erp-alert-success-border);
     color: var(--erp-alert-success-text);
+  }
+
+  .erp-panel-info {
+    @apply space-y-3 rounded-md border p-3;
+    background-color: var(--erp-alert-info-bg);
+    border-color: var(--erp-alert-info-border);
   }
 
   /* --- Badges ----------------------------------------------------------- */
@@ -374,6 +444,14 @@
   .erp-badge--purple {
     background-color: var(--erp-badge-purple-bg);
     color: var(--erp-badge-purple-fg);
+  }
+
+  .erp-badge--select {
+    @apply cursor-pointer justify-center gap-1 hover:ring-2;
+  }
+
+  .erp-badge--select:hover {
+    --tw-ring-color: var(--erp-border-strong);
   }
 
   .erp-dot {

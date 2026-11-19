@@ -28,10 +28,10 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
-  [OrderStatus.Pending]: 'bg-amber-100 text-amber-800',
-  [OrderStatus.Paid]: 'bg-green-100 text-green-800',
-  [OrderStatus.Shipped]: 'bg-blue-100 text-blue-800',
-  [OrderStatus.Cancelled]: 'bg-red-100 text-red-800',
+  [OrderStatus.Pending]: 'erp-badge--warning',
+  [OrderStatus.Paid]: 'erp-badge--success',
+  [OrderStatus.Shipped]: 'erp-badge--info',
+  [OrderStatus.Cancelled]: 'erp-badge--danger',
 };
 
 const STATUS_DOT_CLASSES: Record<OrderStatus, string> = {
@@ -49,9 +49,9 @@ const PAYMENT_LABELS: Record<PaymentStatus, string> = {
 };
 
 const PAYMENT_BADGE_CLASSES: Record<PaymentStatus, string> = {
-  [PaymentStatus.Unpaid]: 'bg-slate-100 text-slate-800',
-  [PaymentStatus.Paid]: 'bg-green-100 text-green-800',
-  [PaymentStatus.Cancelled]: 'bg-red-100 text-red-800',
+  [PaymentStatus.Unpaid]: 'erp-badge--neutral',
+  [PaymentStatus.Paid]: 'erp-badge--success',
+  [PaymentStatus.Cancelled]: 'erp-badge--danger',
 };
 
 // Overlay positions for the status menu, in preference order: below the
@@ -177,7 +177,7 @@ export class OrderList implements OnInit {
   }
 
   statusBadgeClass(status: OrderStatus): string {
-    return STATUS_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+    return STATUS_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
   }
 
   paymentLabel(status: PaymentStatus): string {
@@ -185,7 +185,7 @@ export class OrderList implements OnInit {
   }
 
   paymentBadgeClass(status: PaymentStatus): string {
-    return PAYMENT_BADGE_CLASSES[status] ?? 'bg-slate-100 text-slate-800';
+    return PAYMENT_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
   }
 
   readonly STATUS_OPTIONS: { value: OrderStatus; label: string; dot: string }[] = [
