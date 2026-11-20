@@ -2,15 +2,29 @@
   @if (label) {
     <label class="erp-label">{{ label }}</label>
   }
-  <input
-    [attr.id]="id"
-    [formControl]="control"
-    [type]="type"
-    [placeholder]="placeholder"
-    [attr.min]="min"
-    [appPhoneMask]="phoneMask"
-    class="erp-field w-full"
-  />
+  @if (type === 'number') {
+    <!-- Static type="number" so Angular's NumberValueAccessor matches and the
+         control receives numbers, not strings (a bound [type] would fall back
+         to DefaultValueAccessor and break integer validators). -->
+    <input
+      type="number"
+      [attr.id]="id"
+      [formControl]="control"
+      [placeholder]="placeholder"
+      [attr.min]="min"
+      class="erp-field w-full"
+    />
+  } @else {
+    <input
+      [attr.id]="id"
+      [formControl]="control"
+      [type]="type"
+      [placeholder]="placeholder"
+      [attr.min]="min"
+      [appPhoneMask]="phoneMask"
+      class="erp-field w-full"
+    />
+  }
   @if (errorMessage) {
     <p class="erp-field-error">{{ errorMessage }}</p>
   }

@@ -371,8 +371,14 @@ export class PurchaseOrderCreate implements OnInit {
   }
 
   hasNoPrice(index: number): boolean {
-    const itemId = this.itemsFormArray.at(index).controls.itemId.value;
-    return itemId !== null && this.priceRowOf(itemId) === null;
+    const row = this.itemsFormArray.at(index);
+    const itemId = row.controls.itemId.value;
+    if (itemId === null || this.priceRowOf(itemId) !== null) {
+      return false;
+    }
+    // The hint only asks for a manual price; drop it as soon as one is typed.
+    const cost = row.controls.unitCost.value;
+    return cost === null || cost === undefined;
   }
 
   // Informational only: the backend does not enforce the price list's

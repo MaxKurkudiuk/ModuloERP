@@ -56,6 +56,9 @@ export class UiInput {
     if (control.errors['passwordMismatch']) {
       return 'Паролі не збігаються';
     }
+    if (control.errors['positiveInteger']) {
+      return 'Введіть ціле число більше 0';
+    }
     return 'Некоректне значення';
   }
 }

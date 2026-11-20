@@ -266,6 +266,17 @@ describe('PurchaseOrderCreate', () => {
     expect(component.hasNoPrice(0)).toBe(true);
   });
 
+  it('clears the no-price hint once a manual price is typed', async () => {
+    await init();
+    await pickSupplierAndItem(10);
+
+    expect(component.hasNoPrice(0)).toBe(true);
+
+    component.itemsFormArray.at(0).controls.unitCost.setValue(123);
+
+    expect(component.hasNoPrice(0)).toBe(false);
+  });
+
   it('recalculates the line and the subtotal on a manual override', async () => {
     await init();
     await pickSupplierAndItem(7);
