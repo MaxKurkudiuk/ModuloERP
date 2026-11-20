@@ -1,0 +1,248 @@
+<div id="page-purchase-order-create" class="erp-page">
+  <div class="flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <a
+        id="link-purchase-orders-back"
+        routerLink="/purchasing/orders"
+        class="erp-link text-sm"
+      >
+        ← До списку
+      </a>
+      <h2 id="heading-purchase-order-create" class="erp-page-title">
+        @if (isEditMode) {
+          Редагування замовлення {{ orderNumber() }}
+        } @else {
+          Нове замовлення на закупівлю
+        }
+      </h2>
+    </div>
+  </div>
+
+  @if (loadError()) {
+    <p id="error-purchase-order-load" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-purchase-order" class="erp-muted">Завантаження…</p>
+  } @else {
+    @if (isLocked()) {
+      <p id="warning-order-locked" class="erp-alert erp-alert--warning">
+        Редагувати можна лише чернетку. Це замовлення вже оформлено або закрито — доступний
+        лише перегляд.
+      </p>
+    }
+
+    @if (inactiveSupplier()) {
+      <p id="warning-supplier-inactive" class="erp-alert erp-alert--warning">
+        Постачальника деактивовано — чернетку не можна зберегти, доки його не активують.
+      </p>
+    }
+
+    <form id="form-purchase-order" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
+      <div class="erp-card">
+        <h3 class="erp-section-title">Основне</h3>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="erp-label" for="select-order-form-supplier">
+              Постачальник
+            </label>
+            <select
+              id="select-order-form-supplier"
+              formControlName="supplierId"
+              (change)="onSupplierChange()"
+              class="erp-field w-full"
+            >
+              <option [ngValue]="null">— Оберіть постачальника —</option>
+              @for (supplier of suppliers(); track supplier.id) {
+                <option [ngValue]="supplier.id">{{ supplierLabel(supplier) }}</option>
+              }
+            </select>
+            @if (supplierError()) {
+              <p id="error-order-supplier" class="erp-field-error">{{ supplierError() }}</p>
+            }
+          </div>
+
+          <div>
+            <label class="erp-label" for="select-order-form-warehouse">
+              Склад
+            </label>
+            <select
+              id="select-order-form-warehouse"
+              formControlName="warehouseId"
+              class="erp-field w-full"
+            >
+              <option [ngValue]="null">— Оберіть склад —</option>
+              @for (warehouse of warehouses(); track warehouse.id) {
+                <option [ngValue]="warehouse.id">{{ warehouse.name }} ({{ warehouse.location }})</option>
+              }
+            </select>
+            @if (warehouseError()) {
+              <p id="error-order-warehouse" class="erp-field-error">{{ warehouseError() }}</p>
+            }
+          </div>
+
+          <div>
+            <label class="erp-label" for="input-order-expected-date">
+              Очікувана дата доставки
+            </label>
+            <input
+              id="input-order-expected-date"
+              type="date"
+              formControlName="expectedDeliveryDate"
+              class="erp-field w-full"
+            />
+            @if (dateError()) {
+              <p id="error-order-expected-date" class="erp-field-error">{{ dateError() }}</p>
+            }
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="erp-label" for="input-order-notes">
+              Нотатки
+            </label>
+            <textarea
+              id="input-order-notes"
+              formControlName="notes"
+              rows="3"
+              class="erp-field w-full"
+            ></textarea>
+            @if (notesError()) {
+              <p id="error-order-notes" class="erp-field-error">{{ notesError() }}</p>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="erp-card">
+        <div class="flex items-center justify-between">
+          <h3 class="erp-section-title">Позиції</h3>
+          <span id="label-order-currency" class="erp-muted">
+            Валюта: {{ currency() }}
+          </span>
+        </div>
+
+        <div>
+          <label class="erp-label" for="input-order-item-search">
+            Пошук товару
+          </label>
+          <input
+            id="input-order-item-search"
+            type="search"
+            [value]="itemSearch()"
+            (input)="onItemSearchInput($event)"
+            placeholder="Артикул або назва"
+            class="erp-field w-full"
+          />
+        </div>
+
+        <div formArrayName="items" class="space-y-3">
+          @for (row of itemsFormArray.controls; track $index; let i = $index) {
+            <div class="erp-form-row">
+              <div [formGroup]="row" class="grid grid-cols-1 sm:grid-cols-[1fr_140px_160px_40px] items-end gap-3">
+                <div>
+                  <label class="erp-label" [for]="'item-' + i">
+                    Товар
+                  </label>
+                  <select
+                    [id]="'item-' + i"
+                    formControlName="itemId"
+                    (change)="onItemChange(i)"
+                    class="erp-field w-full"
+                  >
+                    <option [ngValue]="null">— Оберіть товар —</option>
+                    @for (item of availableCatalog(i); track item.id) {
+                      <option [ngValue]="item.id">{{ itemLabel(item) }}</option>
+                    }
+                  </select>
+                </div>
+
+                <app-ui-input
+                  [id]="'input-order-quantity-' + i"
+                  [control]="row.controls.quantity"
+                  label="Кількість"
+                  type="number"
+                  [min]="1"
+                />
+
+                <app-ui-input
+                  [id]="'input-order-cost-' + i"
+                  [control]="row.controls.unitCost"
+                  [label]="'Ціна, ' + currency()"
+                  type="number"
+                  [min]="0"
+                />
+
+                <button
+                  [id]="'btn-remove-order-line-' + i"
+                  type="button"
+                  (click)="removeLine(i)"
+                  title="Видалити ряд"
+                  class="erp-icon-danger pb-2 text-xl leading-none"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div class="erp-text mt-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  @if (hasNoPrice(i)) {
+                    <span [id]="'hint-order-no-price-' + i" class="erp-text-warning">
+                      Немає ціни в прайсі — вкажіть вручну.
+                    </span>
+                  } @else if (minOrderHint(i); as minQuantity) {
+                    <span [id]="'hint-order-min-quantity-' + i" class="erp-text-warning">
+                      Мін. кількість у прайсі: {{ quantity(minQuantity) }}.
+                    </span>
+                  }
+                </span>
+                <span [id]="'total-order-line-' + i" class="erp-muted">
+                  Сума: {{ money(lineTotal(i)) }}
+                </span>
+              </div>
+            </div>
+          }
+        </div>
+
+        <div>
+          <app-ui-button id="btn-add-order-line" variant="secondary" (click)="addLine()">
+            + Додати позицію
+          </app-ui-button>
+        </div>
+
+        <div class="erp-form-footer">
+          <p class="erp-muted">
+            Позицій: {{ itemsFormArray.length }}
+          </p>
+          <p id="total-order-subtotal" class="erp-section-title">
+            Разом: {{ money(subtotal()) }}
+          </p>
+        </div>
+      </div>
+
+      @if (saveError()) {
+        <p id="error-purchase-order" class="erp-alert erp-alert--error">
+          {{ saveError() }}
+        </p>
+      }
+
+      <div class="flex justify-end gap-3">
+        <app-ui-button id="btn-cancel-purchase-order" variant="secondary" (click)="cancel()">
+          Скасувати
+        </app-ui-button>
+        @if (!isLocked()) {
+          <app-ui-button
+            id="btn-save-purchase-order"
+            type="submit"
+            [isLoading]="isSaving()"
+            [disabled]="isSaving() || isBlocked() || form.invalid"
+          >
+            {{ isEditMode ? 'Зберегти зміни' : 'Зберегти чернетку' }}
+          </app-ui-button>
+        }
+      </div>
+    </form>
+  }
+</div>

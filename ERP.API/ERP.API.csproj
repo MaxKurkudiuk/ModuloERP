@@ -25,6 +25,7 @@
     <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
     <ProjectReference Include="..\ERP.Modules.Analytics\ERP.Modules.Analytics.csproj" />
     <ProjectReference Include="..\ERP.Modules.Finance\ERP.Modules.Finance.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Purchasing\ERP.Modules.Purchasing.csproj" />
   </ItemGroup>
 
 </Project>

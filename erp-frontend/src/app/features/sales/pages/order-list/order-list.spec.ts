@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
-import { OrderDetails, OrderStatus } from '../../models/sales.models';
+import { OrderDetails, OrderStatus, PaymentStatus } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 import { OrderList } from './order-list';
 
@@ -10,6 +10,7 @@ const SAMPLE_ORDER: OrderDetails = {
   id: 7,
   userId: 2,
   status: OrderStatus.Pending,
+  paymentStatus: PaymentStatus.Unpaid,
   totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
   customerInfo: '{"name":"E2E","phone":"0843422312"}',
@@ -155,10 +156,10 @@ describe('OrderList', () => {
   });
 
   it('maps statuses to badge color classes', () => {
-    expect(component.statusBadgeClass(OrderStatus.Pending)).toContain('amber');
-    expect(component.statusBadgeClass(OrderStatus.Paid)).toContain('green');
-    expect(component.statusBadgeClass(OrderStatus.Shipped)).toContain('blue');
-    expect(component.statusBadgeClass(OrderStatus.Cancelled)).toContain('red');
+    expect(component.statusBadgeClass(OrderStatus.Pending)).toBe('erp-badge--warning');
+    expect(component.statusBadgeClass(OrderStatus.Paid)).toBe('erp-badge--success');
+    expect(component.statusBadgeClass(OrderStatus.Shipped)).toBe('erp-badge--info');
+    expect(component.statusBadgeClass(OrderStatus.Cancelled)).toBe('erp-badge--danger');
   });
 
   it('computes item line total', () => {

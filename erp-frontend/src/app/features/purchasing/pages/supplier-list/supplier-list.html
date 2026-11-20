@@ -1,0 +1,308 @@
+<div id="page-suppliers" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-suppliers" class="erp-page-title">Постачальники</h2>
+    <app-ui-button id="btn-add-supplier" (click)="openCreate()">+ Додати постачальника</app-ui-button>
+  </div>
+
+  <form id="form-supplier-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
+    <div>
+      <label class="erp-label" for="input-supplier-search">
+        Пошук
+      </label>
+      <input
+        id="input-supplier-search"
+        type="search"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+        placeholder="Код, назва або email"
+        class="erp-field w-64"
+      />
+    </div>
+    <div>
+      <label class="erp-label" for="select-supplier-active">
+        Статус
+      </label>
+      <select
+        id="select-supplier-active"
+        [value]="activeFilter()"
+        (change)="onActiveChange($event)"
+        class="erp-field w-56"
+      >
+        <option value="all">Усі</option>
+        <option value="active">Активні</option>
+        <option value="inactive">Неактивні</option>
+      </select>
+    </div>
+    <button
+      id="btn-show-suppliers"
+      type="submit"
+      class="erp-btn erp-btn--primary"
+    >
+      Показати
+    </button>
+  </form>
+
+  @if (loadError()) {
+    <p id="error-suppliers" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-suppliers" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-suppliers" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Код</th>
+            <th class="erp-th">Назва</th>
+            <th class="erp-th">Контакт</th>
+            <th class="erp-th">Телефон</th>
+            <th class="erp-th">Умови</th>
+            <th class="erp-th">Валюта</th>
+            <th class="erp-th">Статус</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (supplier of rows(); track supplier.id) {
+            <tr class="erp-tr">
+              <td class="erp-td">{{ supplier.code }}</td>
+              <td class="erp-td erp-td--wrap">
+                <a
+                  [id]="'link-supplier-' + supplier.id"
+                  [routerLink]="['/purchasing/suppliers', supplier.id]"
+                  class="erp-link"
+                >
+                  {{ supplier.name }}
+                </a>
+              </td>
+              <td class="erp-td">
+                {{ supplier.contactPerson || '—' }}
+              </td>
+              <td class="erp-td">
+                {{ supplier.phone || '—' }}
+              </td>
+              <td class="erp-td">
+                {{ supplier.paymentTermsDays }} дн.
+              </td>
+              <td class="erp-td">{{ supplier.currency }}</td>
+              <td class="erp-td">
+                <span
+                  [id]="'status-supplier-' + supplier.id"
+                  class="erp-badge"
+                  [class]="supplier.isActive ? 'erp-badge--success' : 'erp-badge--neutral'"
+                >
+                  {{ supplier.isActive ? 'Активний' : 'Неактивний' }}
+                </span>
+              </td>
+              <td class="erp-td">
+                <a
+                  [id]="'btn-supplier-details-' + supplier.id"
+                  [routerLink]="['/purchasing/suppliers', supplier.id]"
+                  class="erp-link"
+                >
+                  Деталі
+                </a>
+                @if (supplier.isActive) {
+                  <button
+                    [id]="'btn-supplier-edit-' + supplier.id"
+                    type="button"
+                    (click)="openEdit(supplier)"
+                    class="erp-icon-btn ml-3"
+                    aria-label="Редагувати постачальника"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    [id]="'btn-supplier-delete-' + supplier.id"
+                    type="button"
+                    (click)="askDelete(supplier)"
+                    class="erp-icon-btn ml-2"
+                    aria-label="Деактивувати постачальника"
+                  >
+                    🗑️
+                  </button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-suppliers" colspan="8" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-suppliers" class="erp-text flex items-center justify-between">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-suppliers-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-suppliers-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
+</div>
+
+<app-ui-modal
+  id="modal-supplier-form"
+  [(isOpen)]="showModal"
+  [title]="editingId() === null ? 'Новий постачальник' : 'Редагування постачальника'"
+>
+  <form id="form-supplier" [formGroup]="form" (ngSubmit)="save()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <app-ui-input
+      id="input-supplier-code"
+      [control]="form.controls.code"
+      label="Код"
+      placeholder="Напр. SUP-001"
+    />
+    <app-ui-input
+      id="input-supplier-name"
+      [control]="form.controls.name"
+      label="Назва"
+      placeholder="Напр. ТОВ Металоцентр"
+    />
+    <app-ui-input
+      id="input-supplier-contact"
+      [control]="form.controls.contactPerson"
+      label="Контактна особа"
+      placeholder="Напр. Іван Петренко"
+    />
+    <app-ui-input
+      id="input-supplier-email"
+      [control]="form.controls.email"
+      type="email"
+      label="Email"
+      placeholder="supplier@example.com"
+    />
+    <app-ui-input
+      id="input-supplier-phone"
+      [control]="form.controls.phone"
+      label="Телефон"
+      placeholder="+38 (044) 123-45-67"
+    />
+    <app-ui-input
+      id="input-supplier-address"
+      [control]="form.controls.address"
+      label="Адреса"
+      placeholder="Напр. м. Київ, вул. Хрещатик 1"
+    />
+    <app-ui-input
+      id="input-supplier-payment-terms"
+      [control]="form.controls.paymentTermsDays"
+      type="number"
+      [min]="0"
+      label="Відстрочка платежу, днів"
+      placeholder="0"
+    />
+    <app-ui-input
+      id="input-supplier-delivery-terms"
+      [control]="form.controls.deliveryTerms"
+      label="Умови доставки"
+      placeholder="Напр. Самовивіз"
+    />
+    <app-ui-input
+      id="input-supplier-min-order"
+      [control]="form.controls.minOrderAmount"
+      type="number"
+      [min]="0"
+      label="Мінімальна сума замовлення"
+      placeholder="0"
+    />
+    <app-ui-input
+      id="input-supplier-lead-time"
+      [control]="form.controls.leadTimeDays"
+      type="number"
+      [min]="0"
+      label="Термін поставки, днів"
+      placeholder="0"
+    />
+    <div>
+      <label class="erp-label" for="input-supplier-currency">
+        Валюта
+      </label>
+      <select
+        id="input-supplier-currency"
+        [formControl]="form.controls.currency"
+        class="erp-field w-full"
+      >
+        @for (currency of currencies; track currency) {
+          <option [value]="currency">{{ currency }}</option>
+        }
+      </select>
+      <p class="erp-faint mt-1">Ціни прайс-листа успадковують цю валюту.</p>
+    </div>
+    <div class="sm:col-span-2">
+      <label class="erp-label" for="input-supplier-notes">
+        Нотатки
+      </label>
+      <textarea
+        id="input-supplier-notes"
+        [formControl]="form.controls.notes"
+        rows="3"
+        class="erp-field w-full"
+      ></textarea>
+    </div>
+
+    @if (saveError()) {
+      <p id="error-supplier-save" class="erp-field-error sm:col-span-2">{{ saveError() }}</p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button id="btn-cancel-supplier" variant="secondary" (click)="showModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-supplier"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal id="modal-confirm-supplier-delete" [(isOpen)]="showDeleteModal" title="Деактивувати постачальника?">
+  <div class="space-y-4">
+    <p class="erp-text">
+      Постачальника «{{ deleteTarget()?.name }}» буде деактивовано, а його прайс-лист — знято з
+      активного використання. Історія замовлень збережеться.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button id="btn-cancel-supplier-delete" variant="secondary" (click)="showDeleteModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-supplier-delete"
+        variant="danger"
+        [isLoading]="isDeleting()"
+        [disabled]="isDeleting()"
+        (click)="confirmDelete()"
+      >
+        Деактивувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

@@ -85,20 +85,20 @@ describe('UserProfile', () => {
   });
 
   it('renders the role as a badge', () => {
-    const badge = (fixture.nativeElement as HTMLElement).querySelector('span.rounded-full');
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('span.erp-badge');
 
     expect(badge?.textContent?.trim()).toBe('Менеджер');
-    expect(badge?.className).toContain('bg-blue-100');
-    expect(badge?.className).toContain('rounded-full');
+    expect(badge?.className).toContain('erp-badge--info');
+    expect(badge?.className).toContain('erp-badge');
   });
 
   it('maps every role to a Ukrainian label and badge', () => {
     expect(component.roleLabel(0)).toBe('Адмін');
-    expect(component.roleBadgeClass(0)).toContain('bg-purple-100');
+    expect(component.roleBadgeClass(0)).toContain('erp-badge--purple');
     expect(component.roleLabel(2)).toBe('Працівник складу');
-    expect(component.roleBadgeClass(2)).toContain('bg-slate-200');
+    expect(component.roleBadgeClass(2)).toContain('erp-badge--neutral');
     expect(component.roleLabel(99)).toBe('—');
-    expect(component.roleBadgeClass(99)).toContain('bg-slate-100');
+    expect(component.roleBadgeClass(99)).toContain('erp-badge--muted');
   });
 
   it('prefills empty names for accounts without a stored name', () => {

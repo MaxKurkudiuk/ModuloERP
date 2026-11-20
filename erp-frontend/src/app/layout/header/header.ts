@@ -72,11 +72,9 @@ export class Header {
   }
 
   themeOptionClass(theme: Theme): string {
-    const base =
-      'flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs';
     return this.theme() === theme
-      ? `${base} border-blue-500 bg-slate-100 font-medium text-slate-900`
-      : `${base} border-slate-300 text-slate-700 hover:bg-slate-100`;
+      ? 'erp-theme-option erp-theme-option--active'
+      : 'erp-theme-option';
   }
 
   logout(): void {

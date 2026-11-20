@@ -1,6 +1,5 @@
 using ERP.API.Extensions;
 using ERP.API.Middleware;
-using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +14,7 @@ builder.ConfigureSales();
 builder.ConfigureCatalog();
 builder.ConfigureAnalytics();
 builder.ConfigureFinance();
+builder.ConfigurePurchasing();
 builder.ConfigureMediatR();
 
 // CORS for the Angular dev server. Without this, browsers block all
@@ -44,12 +44,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-
-// Test-only endpoint to verify role-based access control (Stage 3.7).
-app.MapGet("/user-test", [Authorize] () => "Hello, User!")
-    .WithName("GetTestUser");
-app.MapGet("/admin-only", [Authorize(Roles = "Admin")] () => "Hello, Admin!")
-    .WithName("GetAdminOnly");
 
 app.Run();
 

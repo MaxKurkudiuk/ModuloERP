@@ -1,68 +1,56 @@
-<div id="page-items" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-items" class="text-2xl font-bold text-slate-800">Товари</h2>
+<div id="page-items" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-items" class="erp-page-title">Товари</h2>
     <app-ui-button id="btn-add-item" (click)="openModal()">+ Додати товар</app-ui-button>
   </div>
 
   @if (loadError()) {
-    <p id="error-items" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-items" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-items" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-items" class="erp-muted">Завантаження…</p>
   } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-items" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-items" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button
-                type="button"
-                (click)="toggleSort('code')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
-              >
+            <th class="erp-th">
+              <button type="button" (click)="toggleSort('code')" class="erp-th-sort">
                 Код
                 <span aria-hidden="true">{{ sortArrow('code') }}</span>
               </button>
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button
-                type="button"
-                (click)="toggleSort('name')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
-              >
+            <th class="erp-th">
+              <button type="button" (click)="toggleSort('name')" class="erp-th-sort">
                 Назва
                 <span aria-hidden="true">{{ sortArrow('name') }}</span>
               </button>
             </th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button
-                type="button"
-                (click)="toggleSort('basePrice')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
-              >
+            <th class="erp-th erp-th--right">
+              <button type="button" (click)="toggleSort('basePrice')" class="erp-th-sort">
                 Базова ціна
                 <span aria-hidden="true">{{ sortArrow('basePrice') }}</span>
               </button>
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (item of sortedItems(); track item.id) {
-            <tr class="hover:bg-slate-50">
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+            <tr class="erp-tr">
+              <td class="erp-td">
                 {{ item.code }}
               </td>
-              <td class="px-6 py-4 text-sm text-slate-800">{{ item.name }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800 text-right">
+              <td class="erp-td erp-td--wrap">{{ item.name }}</td>
+              <td class="erp-td erp-td--right">
                 {{ money(item.basePrice) }}
               </td>
             </tr>
           } @empty {
             <tr>
-              <td id="empty-items" colspan="3" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td id="empty-items" colspan="3" class="erp-empty">
                 Немає даних для відображення
               </td>
             </tr>
@@ -96,9 +84,9 @@
       placeholder="Напр. 100"
     />
     @if (saveError()) {
-      <p id="error-add-item" class="text-sm text-red-600">{{ saveError() }}</p>
+      <p id="error-add-item" class="erp-field-error">{{ saveError() }}</p>
     }
-    <div class="flex justify-end gap-3 pt-2">
+    <div class="erp-modal-footer">
       <app-ui-button id="btn-cancel-item" variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
       <app-ui-button
         id="btn-save-item"

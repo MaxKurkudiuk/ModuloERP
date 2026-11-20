@@ -42,12 +42,12 @@ export class InvoiceDetail {
   statusBadgeClass(status: InvoiceStatus | string): string {
     if (typeof status === 'string') {
       const map: Record<string, string> = {
-        Issued: 'bg-amber-100 text-amber-800',
-        Paid: 'bg-green-100 text-green-800',
-        Void: 'bg-red-100 text-red-800',
-        Refunded: 'bg-purple-100 text-purple-800',
+        Issued: 'erp-badge--warning',
+        Paid: 'erp-badge--success',
+        Void: 'erp-badge--danger',
+        Refunded: 'erp-badge--purple',
       };
-      return map[status] ?? 'bg-slate-100 text-slate-800';
+      return map[status] ?? 'erp-badge--neutral';
     }
     return INVOICE_STATUS_BADGE_CLASSES[status];
   }

@@ -26,6 +26,7 @@ const ROW: StockMovement = {
   sourceWarehouseName: 'Main',
   targetWarehouseId: null,
   targetWarehouseName: null,
+  reference: null,
 };
 
 const WAREHOUSES: Warehouse[] = [
@@ -132,9 +133,9 @@ describe('MovementList', () => {
 
   it('maps types to Ukrainian labels and badge colors', () => {
     expect(component.typeLabel(MovementType.Inbound)).toBe('Оприбуткування');
-    expect(component.typeBadgeClass(MovementType.Inbound)).toContain('green');
-    expect(component.typeBadgeClass(MovementType.Outbound)).toContain('red');
-    expect(component.typeBadgeClass(MovementType.Transfer)).toContain('blue');
+    expect(component.typeBadgeClass(MovementType.Inbound)).toBe('erp-badge--success');
+    expect(component.typeBadgeClass(MovementType.Outbound)).toBe('erp-badge--danger');
+    expect(component.typeBadgeClass(MovementType.Transfer)).toBe('erp-badge--info');
   });
 
   it('signs quantities by type', () => {

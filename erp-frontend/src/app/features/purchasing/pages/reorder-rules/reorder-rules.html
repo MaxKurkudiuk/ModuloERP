@@ -1,0 +1,609 @@
+<div id="page-reorder" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-reorder" class="erp-page-title">Поповнення запасів</h2>
+    <app-ui-button id="btn-add-reorder-rule" (click)="openCreate()">
+      + Нове правило
+    </app-ui-button>
+  </div>
+
+  <div id="section-reorder-rules" class="space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="erp-section-title">Правила</h3>
+      <span id="count-reorder-rules" class="erp-muted">
+        Знайдено: {{ visibleRules().length }}
+      </span>
+    </div>
+
+    <form
+      id="form-reorder-rule-filter"
+      (ngSubmit)="applyFilters()"
+      class="erp-toolbar"
+    >
+      <div>
+        <label class="erp-label" for="input-reorder-rule-search">
+          Пошук
+        </label>
+        <input
+          id="input-reorder-rule-search"
+          type="search"
+          [value]="search()"
+          (input)="onSearchInput($event)"
+          placeholder="Артикул, товар, постачальник"
+          class="erp-field w-64"
+        />
+      </div>
+      <div>
+        <label class="erp-label" for="select-reorder-rule-active">
+          Статус
+        </label>
+        <select
+          id="select-reorder-rule-active"
+          [value]="activeFilter()"
+          (change)="onActiveChange($event)"
+          class="erp-field w-44"
+        >
+          <option value="all">Усі</option>
+          <option value="active">Активні</option>
+          <option value="inactive">Неактивні</option>
+        </select>
+      </div>
+      <div>
+        <label class="erp-label" for="select-reorder-rule-warehouse">
+          Склад
+        </label>
+        <select
+          id="select-reorder-rule-warehouse"
+          [value]="warehouseFilter() ?? ''"
+          (change)="onWarehouseChange($event)"
+          class="erp-field w-48"
+        >
+          <option value="">Усі</option>
+          @for (warehouse of warehouses(); track warehouse.id) {
+            <option [value]="warehouse.id">{{ warehouse.name }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="erp-label" for="select-reorder-rule-supplier">
+          Постачальник
+        </label>
+        <select
+          id="select-reorder-rule-supplier"
+          [value]="supplierFilter() ?? ''"
+          (change)="onSupplierChange($event)"
+          class="erp-field w-56"
+        >
+          <option value="">Усі</option>
+          @for (supplier of suppliers(); track supplier.id) {
+            <option [value]="supplier.id">
+              {{ supplier.name }}{{ supplier.isActive ? '' : ' (неактивний)' }}
+            </option>
+          }
+        </select>
+      </div>
+      <button
+        id="btn-show-reorder-rules"
+        type="submit"
+        class="erp-btn erp-btn--primary"
+      >
+        Показати
+      </button>
+    </form>
+
+    @if (loadError()) {
+      <p id="error-reorder-rules" class="erp-alert erp-alert--error">
+        {{ loadError() }}
+      </p>
+    }
+
+    @if (isLoading()) {
+      <p id="loading-reorder-rules" class="erp-muted">Завантаження…</p>
+    } @else {
+      <div class="erp-table-wrap">
+        <table id="table-reorder-rules" class="erp-table">
+          <thead class="erp-thead">
+            <tr>
+              <th class="erp-th">Склад</th>
+              <th class="erp-th">Товар</th>
+              <th class="erp-th">Постачальник</th>
+              <th class="erp-th erp-th--right">Мін.</th>
+              <th class="erp-th erp-th--right">Ціль</th>
+              <th class="erp-th">Статус</th>
+              <th class="erp-th">Дії</th>
+            </tr>
+          </thead>
+          <tbody class="erp-tbody">
+            @for (rule of visibleRules(); track rule.id) {
+              <tr class="erp-tr">
+                <td class="erp-td">
+                  {{ rule.warehouseName }}
+                </td>
+                <td class="erp-td erp-td--wrap">
+                  <span [id]="'code-reorder-rule-' + rule.id" class="font-medium">{{ rule.itemCode }}</span>
+                  · {{ rule.itemName }}
+                </td>
+                <td class="erp-td erp-td--wrap">{{ rule.supplierName }}</td>
+                <td class="erp-td erp-td--right">
+                  {{ quantity(rule.minQuantity) }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ quantity(rule.targetQuantity) }}
+                </td>
+                <td class="erp-td">
+                  <span
+                    [id]="'status-reorder-rule-' + rule.id"
+                    class="erp-badge"
+                    [class]="rule.isActive ? 'erp-badge--success' : 'erp-badge--neutral'"
+                  >
+                    {{ rule.isActive ? 'Активне' : 'Неактивне' }}
+                  </span>
+                </td>
+                <td class="erp-td">
+                  <button
+                    [id]="'btn-reorder-rule-edit-' + rule.id"
+                    type="button"
+                    (click)="openEdit(rule)"
+                    class="erp-link"
+                  >
+                    Редагувати
+                  </button>
+                  @if (rule.isActive) {
+                    <button
+                      [id]="'btn-reorder-rule-deactivate-' + rule.id"
+                      type="button"
+                      (click)="askDeactivate(rule)"
+                      class="erp-link erp-link--danger ml-3"
+                    >
+                      Деактивувати
+                    </button>
+                  } @else {
+                    <button
+                      [id]="'btn-reorder-rule-activate-' + rule.id"
+                      type="button"
+                      [disabled]="activatingId() !== null"
+                      (click)="activate(rule)"
+                      class="erp-link erp-link--success ml-3 disabled:opacity-60"
+                    >
+                      Активувати
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-reorder-rules" colspan="7" class="erp-empty">
+                  Немає даних для відображення
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <div id="section-reorder-suggestions" class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="erp-section-title">Пропозиції</h3>
+      <div class="flex items-center gap-3">
+        <app-ui-button
+          id="btn-refresh-reorder-suggestions"
+          variant="secondary"
+          [disabled]="isLoadingSuggestions()"
+          (click)="loadSuggestions()"
+        >
+          Оновити
+        </app-ui-button>
+        <app-ui-button
+          id="btn-generate-reorder-drafts"
+          [disabled]="generatableCount() === 0"
+          (click)="askGenerate()"
+        >
+          Згенерувати чернетки ({{ generatableCount() }})
+        </app-ui-button>
+      </div>
+    </div>
+
+    <p class="erp-muted">
+      Чернетки створюються для правил, де залишок не перевищує мінімум, є активна ціна і немає
+      відкритого замовлення на цю пару «постачальник + склад».
+    </p>
+
+    @if (suggestionsError()) {
+      <p id="error-reorder-suggestions" class="erp-alert erp-alert--error">
+        {{ suggestionsError() }}
+      </p>
+    }
+
+    @if (isLoadingSuggestions()) {
+      <p id="loading-reorder-suggestions" class="erp-muted">Завантаження…</p>
+    } @else {
+      <div class="erp-table-wrap">
+        <table id="table-reorder-suggestions" class="erp-table">
+          <thead class="erp-thead">
+            <tr>
+              <th class="erp-th">Склад</th>
+              <th class="erp-th">Товар</th>
+              <th class="erp-th">Постачальник</th>
+              <th class="erp-th erp-th--right">Залишок</th>
+              <th class="erp-th erp-th--right">Мін.</th>
+              <th class="erp-th erp-th--right">Ціль</th>
+              <th class="erp-th erp-th--right">До замовлення</th>
+              <th class="erp-th erp-th--right">Ціна</th>
+              <th class="erp-th">Статус</th>
+            </tr>
+          </thead>
+          <tbody class="erp-tbody">
+            @for (suggestion of suggestions(); track suggestion.ruleId) {
+              <tr class="erp-tr">
+                <td class="erp-td">
+                  {{ suggestion.warehouseName }}
+                </td>
+                <td class="erp-td erp-td--wrap">
+                  <span [id]="'code-reorder-suggestion-' + suggestion.ruleId" class="font-medium">
+                    {{ suggestion.itemCode }}
+                  </span>
+                  · {{ suggestion.itemName }}
+                </td>
+                <td class="erp-td erp-td--wrap">{{ suggestion.supplierName }}</td>
+                <td
+                  [id]="'stock-reorder-suggestion-' + suggestion.ruleId"
+                  class="erp-td erp-td--right"
+                >
+                  {{ quantity(suggestion.currentQuantity) }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ quantity(suggestion.minQuantity) }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ quantity(suggestion.targetQuantity) }}
+                </td>
+                <td
+                  [id]="'suggested-reorder-suggestion-' + suggestion.ruleId"
+                  class="erp-td erp-td--right font-medium"
+                >
+                  {{ suggestionQuantity(suggestion) }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ suggestionPrice(suggestion) }}
+                </td>
+                <td class="erp-td erp-td--wrap">
+                  <span
+                    [id]="'status-reorder-suggestion-' + suggestion.ruleId"
+                    class="erp-badge"
+                    [class]="suggestion.canGenerate ? 'erp-badge--success' : 'erp-badge--warning'"
+                  >
+                    {{ suggestion.canGenerate ? 'Готово' : 'Пропущено' }}
+                  </span>
+                  @if (!suggestion.canGenerate && suggestion.skipReason) {
+                    <p
+                      [id]="'reason-reorder-suggestion-' + suggestion.ruleId"
+                      class="erp-faint mt-1"
+                    >
+                      {{ suggestion.skipReason }}
+                    </p>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-reorder-suggestions" colspan="9" class="erp-empty">
+                  Немає активних правил для оцінки
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  @if (generationResult(); as result) {
+    <div id="section-reorder-result" class="erp-card">
+      <div class="flex items-center justify-between">
+        <h3 class="erp-section-title">Результат генерації</h3>
+        <button
+          id="btn-dismiss-reorder-result"
+          type="button"
+          (click)="dismissResult()"
+          class="erp-modal-close"
+          aria-label="Закрити"
+        >
+          &times;
+        </button>
+      </div>
+
+      <p id="generated-at-reorder" class="erp-muted">
+        Згенеровано: {{ dateTime(result.generatedAt) }}
+      </p>
+
+      <div class="space-y-2">
+        <h4 class="erp-value font-semibold">Створені чернетки</h4>
+        @if (result.createdOrders.length > 0) {
+          <div class="overflow-x-auto">
+            <table id="table-reorder-created-orders" class="erp-subtable">
+              <thead>
+                <tr>
+                  <th class="erp-subth">Номер</th>
+                  <th class="erp-subth">Постачальник</th>
+                  <th class="erp-subth">Склад</th>
+                  <th class="erp-subth erp-subth--right">Позицій</th>
+                  <th class="erp-subth erp-subth--right">Сума</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (order of result.createdOrders; track order.id) {
+                  <tr>
+                    <td class="erp-subtd">
+                      <a
+                        [id]="'link-reorder-order-' + order.id"
+                        routerLink="/purchasing/orders"
+                        class="erp-link"
+                      >
+                        {{ order.number }}
+                      </a>
+                    </td>
+                    <td class="erp-subtd erp-td--wrap">{{ order.supplierName }}</td>
+                    <td class="erp-subtd erp-td--wrap">{{ order.warehouseName }}</td>
+                    <td class="erp-subtd erp-subtd--right">
+                      {{ order.itemCount }}
+                    </td>
+                    <td class="erp-subtd erp-subtd--right">
+                      {{ money(order.totalAmount, order.currency) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p id="empty-reorder-created-orders" class="erp-muted">
+            Нових чернеток не створено.
+          </p>
+        }
+      </div>
+
+      <div class="space-y-2">
+        <h4 class="erp-value font-semibold">Пропущені позиції</h4>
+        @if (result.skippedItems.length > 0) {
+          <div class="overflow-x-auto">
+            <table id="table-reorder-skipped-items" class="erp-subtable">
+              <thead>
+                <tr>
+                  <th class="erp-subth">Склад</th>
+                  <th class="erp-subth">Товар</th>
+                  <th class="erp-subth">Причина</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of result.skippedItems; track item.ruleId) {
+                  <tr>
+                    <td class="erp-subtd">
+                      {{ item.warehouseName }}
+                    </td>
+                    <td class="erp-subtd erp-td--wrap">
+                      {{ item.itemCode }} · {{ item.itemName }}
+                    </td>
+                    <td [id]="'reason-reorder-skipped-' + item.ruleId" class="erp-subtd erp-td--wrap erp-td--muted">
+                      {{ item.reason }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p id="empty-reorder-skipped-items" class="erp-muted">
+            Пропущених позицій немає.
+          </p>
+        }
+      </div>
+    </div>
+  }
+</div>
+
+<app-ui-modal
+  id="modal-reorder-rule"
+  [(isOpen)]="showModal"
+  [title]="editingId() === null ? 'Нове правило закупівлі' : 'Редагування правила'"
+>
+  <form
+    id="form-reorder-rule"
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+  >
+    <div>
+      <label class="erp-label" for="select-reorder-rule-form-warehouse">
+        Склад
+      </label>
+      <select
+        id="select-reorder-rule-form-warehouse"
+        formControlName="warehouseId"
+        class="erp-field w-full"
+      >
+        <option [ngValue]="null">— Оберіть склад —</option>
+        @for (warehouse of warehouses(); track warehouse.id) {
+          <option [ngValue]="warehouse.id">{{ warehouse.name }}</option>
+        }
+      </select>
+      @if (warehouseError()) {
+        <p id="error-reorder-rule-warehouse" class="erp-field-error">{{ warehouseError() }}</p>
+      }
+    </div>
+
+    <div>
+      <label class="erp-label" for="select-reorder-rule-form-supplier">
+        Постачальник
+      </label>
+      <select
+        id="select-reorder-rule-form-supplier"
+        formControlName="supplierId"
+        class="erp-field w-full"
+      >
+        <option [ngValue]="null">— Оберіть постачальника —</option>
+        @for (supplier of suppliers(); track supplier.id) {
+          <option
+            [ngValue]="supplier.id"
+            [disabled]="!supplier.isActive && supplier.id !== form.controls.supplierId.value"
+          >
+            {{ supplierLabel(supplier) }}
+          </option>
+        }
+      </select>
+      @if (supplierError()) {
+        <p id="error-reorder-rule-supplier" class="erp-field-error">{{ supplierError() }}</p>
+      }
+    </div>
+
+    <div class="sm:col-span-2">
+      <label class="erp-label" for="input-reorder-rule-item-search">
+        Пошук товару
+      </label>
+      <input
+        id="input-reorder-rule-item-search"
+        type="search"
+        [value]="itemSearch()"
+        (input)="onItemSearchInput($event)"
+        placeholder="Артикул або назва"
+        class="erp-field w-full"
+      />
+
+      <label class="erp-label mt-3" for="select-reorder-rule-form-item">
+        Товар
+      </label>
+      <select
+        id="select-reorder-rule-form-item"
+        formControlName="itemId"
+        class="erp-field w-full"
+      >
+        <option [ngValue]="null">— Оберіть товар —</option>
+        @for (item of formItems(); track item.id) {
+          <option [ngValue]="item.id">{{ item.code }} · {{ item.name }}</option>
+        }
+      </select>
+      @if (itemError()) {
+        <p id="error-reorder-rule-item" class="erp-field-error">{{ itemError() }}</p>
+      }
+    </div>
+
+    <app-ui-input
+      id="input-reorder-rule-min"
+      [control]="form.controls.minQuantity"
+      label="Мінімальний залишок"
+      type="number"
+      [min]="0"
+    />
+
+    <div>
+      <app-ui-input
+        id="input-reorder-rule-target"
+        [control]="form.controls.targetQuantity"
+        label="Цільовий залишок"
+        type="number"
+        [min]="0"
+      />
+      @if (targetError()) {
+        <p id="error-reorder-rule-target" class="erp-field-error">{{ targetError() }}</p>
+      }
+    </div>
+
+    @if (editingId() !== null) {
+      <label class="erp-check-label sm:col-span-2">
+        <input
+          id="input-reorder-rule-active"
+          type="checkbox"
+          formControlName="isActive"
+          class="erp-checkbox"
+        />
+        Правило активне
+      </label>
+    }
+
+    @if (saveError()) {
+      <p id="error-reorder-rule-save" class="sm:col-span-2 erp-field-error">{{ saveError() }}</p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button id="btn-cancel-reorder-rule" variant="secondary" (click)="showModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-reorder-rule"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-deactivate-reorder-rule"
+  [(isOpen)]="showDeactivateModal"
+  title="Деактивувати правило?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      Правило для «{{ deactivateTarget()?.itemCode }} · {{ deactivateTarget()?.itemName }}» на складі
+      «{{ deactivateTarget()?.warehouseName }}» більше не братиме участі в автозакупівлях. Його
+      можна активувати знову.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-reorder-rule-deactivate"
+        variant="secondary"
+        (click)="showDeactivateModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-reorder-rule-deactivate"
+        variant="danger"
+        [isLoading]="isDeactivating()"
+        [disabled]="isDeactivating()"
+        (click)="confirmDeactivate()"
+      >
+        Деактивувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-generate-reorder"
+  [(isOpen)]="showGenerateModal"
+  title="Згенерувати чернетки замовлень?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      Буде створено <span class="font-semibold">{{ generatableCount() }}</span>
+      чернеток — по одній на пару «постачальник + склад». Кожну чернетку можна переглянути й
+      скасувати у списку замовлень.
+    </p>
+
+    @if (generateError()) {
+      <p id="error-generate-reorder" class="erp-field-error">{{ generateError() }}</p>
+    }
+
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-generate-reorder"
+        variant="secondary"
+        (click)="showGenerateModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-generate-reorder"
+        [isLoading]="isGenerating()"
+        [disabled]="isGenerating()"
+        (click)="confirmGenerate()"
+      >
+        Згенерувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

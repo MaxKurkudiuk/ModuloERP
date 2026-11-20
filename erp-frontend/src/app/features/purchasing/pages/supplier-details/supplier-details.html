@@ -1,0 +1,294 @@
+<div id="page-supplier-details" class="erp-page">
+  <div class="flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <a
+        id="link-suppliers-back"
+        routerLink="/purchasing/suppliers"
+        class="erp-link text-sm"
+      >
+        ← До списку
+      </a>
+      <h2 id="heading-supplier-details" class="erp-page-title">
+        {{ supplier()?.name ?? 'Постачальник' }}
+      </h2>
+      @if (supplier(); as details) {
+        <span
+          id="status-supplier-details"
+          class="erp-badge"
+          [class]="details.isActive ? 'erp-badge--success' : 'erp-badge--neutral'"
+        >
+          {{ details.isActive ? 'Активний' : 'Неактивний' }}
+        </span>
+      }
+    </div>
+  </div>
+
+  @if (loadError()) {
+    <p id="error-supplier-details" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-supplier-details" class="erp-muted">Завантаження…</p>
+  } @else if (supplier(); as details) {
+    @if (!details.isActive) {
+      <p id="warning-supplier-inactive" class="erp-alert erp-alert--warning">
+        Постачальник деактивований — прайс-лист доступний лише для перегляду.
+      </p>
+    }
+
+    <div id="section-supplier-terms" class="erp-card">
+      <h3 class="erp-section-title">Умови співпраці</h3>
+      <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div>
+          <dt class="erp-muted">Код</dt>
+          <dd class="erp-value mt-1">{{ details.code }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Валюта</dt>
+          <dd class="erp-value mt-1">{{ details.currency }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Відстрочка платежу</dt>
+          <dd class="erp-value mt-1">{{ details.paymentTermsDays }} дн.</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Термін поставки</dt>
+          <dd class="erp-value mt-1">{{ details.leadTimeDays }} дн.</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Мінімальна сума замовлення</dt>
+          <dd class="erp-value mt-1">{{ money(details.minOrderAmount, details.currency) }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Умови доставки</dt>
+          <dd class="erp-value mt-1">{{ details.deliveryTerms || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Контактна особа</dt>
+          <dd class="erp-value mt-1">{{ details.contactPerson || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Email</dt>
+          <dd class="erp-value mt-1">{{ details.email || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Телефон</dt>
+          <dd class="erp-value mt-1">{{ details.phone || '—' }}</dd>
+        </div>
+        <div>
+          <dt class="erp-muted">Адреса</dt>
+          <dd class="erp-value mt-1">{{ details.address || '—' }}</dd>
+        </div>
+        @if (details.notes) {
+          <div class="sm:col-span-2">
+            <dt class="erp-muted">Нотатки</dt>
+            <dd class="erp-value mt-1 whitespace-pre-line">{{ details.notes }}</dd>
+          </div>
+        }
+      </dl>
+    </div>
+
+    <div class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="erp-section-title">Прайс-лист</h3>
+        <app-ui-button
+          id="btn-add-price-item"
+          [disabled]="!details.isActive"
+          (click)="openAddItem()"
+        >
+          + Додати товар
+        </app-ui-button>
+      </div>
+
+      <div class="erp-table-wrap">
+        <table id="table-supplier-prices" class="erp-table">
+          <thead class="erp-thead">
+            <tr>
+              <th class="erp-th">Артикул</th>
+              <th class="erp-th">Товар</th>
+              <th class="erp-th erp-th--right">Ціна</th>
+              <th class="erp-th erp-th--right">Мін. кількість</th>
+              <th class="erp-th erp-th--right">Термін</th>
+              <th class="erp-th">Статус</th>
+              <th class="erp-th">Дії</th>
+            </tr>
+          </thead>
+          <tbody class="erp-tbody">
+            @for (row of prices(); track row.itemId) {
+              <tr class="erp-tr">
+                <td class="erp-td">{{ row.itemCode }}</td>
+                <td class="erp-td erp-td--wrap">{{ row.itemName }}</td>
+                <td class="erp-td erp-td--right">
+                  {{ money(row.unitCost, row.currency) }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ row.minOrderQuantity }}
+                </td>
+                <td class="erp-td erp-td--right">
+                  {{ row.leadTimeDays ?? '—' }}
+                </td>
+                <td class="erp-td">
+                  <span
+                    [id]="'status-price-' + row.itemId"
+                    class="erp-badge"
+                    [class]="row.isActive ? 'erp-badge--success' : 'erp-badge--neutral'"
+                  >
+                    {{ row.isActive ? 'Активна' : 'Неактивна' }}
+                  </span>
+                </td>
+                <td class="erp-td">
+                  @if (row.isActive && details.isActive) {
+                    <button
+                      [id]="'btn-price-edit-' + row.itemId"
+                      type="button"
+                      (click)="openEditItem(row)"
+                      class="erp-icon-btn mr-3"
+                      aria-label="Редагувати ціну"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      [id]="'btn-price-delete-' + row.itemId"
+                      type="button"
+                      (click)="askDeleteItem(row)"
+                      class="erp-icon-btn"
+                      aria-label="Зняти позицію"
+                    >
+                      🗑️
+                    </button>
+                  } @else {
+                    <span class="erp-faint">—</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td id="empty-supplier-prices" colspan="7" class="erp-empty">
+                  Немає даних для відображення
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+</div>
+
+<app-ui-modal
+  id="modal-price-item"
+  [(isOpen)]="showItemModal"
+  [title]="editingItemId() === null ? 'Нова позиція прайс-листа' : 'Редагування ціни'"
+>
+  <form id="form-price-item" [formGroup]="itemForm" (ngSubmit)="saveItem()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    @if (editingItemId() === null) {
+      <div class="sm:col-span-2">
+        <label class="erp-label" for="input-price-item-search">
+          Пошук товару
+        </label>
+        <input
+          id="input-price-item-search"
+          type="search"
+          [value]="itemSearch()"
+          (input)="onItemSearchInput($event)"
+          placeholder="Артикул або назва"
+          class="erp-field w-full"
+        />
+      </div>
+      <div class="sm:col-span-2">
+        <label class="erp-label" for="select-price-item">
+          Товар
+        </label>
+        <select
+          id="select-price-item"
+          [value]="selectedItemId() ?? ''"
+          (change)="onItemSelect($event)"
+          class="erp-field w-full"
+        >
+          <option value="">Оберіть товар</option>
+          @for (item of availableItems(); track item.id) {
+            <option [value]="item.id">{{ item.code }} — {{ item.name }}</option>
+          }
+        </select>
+      </div>
+    } @else {
+      <p class="sm:col-span-2 erp-text">
+        Товар:
+        <span class="font-medium">
+          {{ editingItem()?.itemCode }} — {{ editingItem()?.itemName }}
+        </span>
+      </p>
+    }
+
+    <app-ui-input
+      id="input-price-item-cost"
+      [control]="itemForm.controls.unitCost"
+      type="number"
+      [min]="0.01"
+      label="Ціна за одиницю"
+      placeholder="Напр. 125.50"
+    />
+    <app-ui-input
+      id="input-price-item-min-qty"
+      [control]="itemForm.controls.minOrderQuantity"
+      type="number"
+      [min]="1"
+      label="Мінімальна кількість"
+      placeholder="1"
+    />
+    <app-ui-input
+      id="input-price-item-lead-time"
+      [control]="itemForm.controls.leadTimeDays"
+      type="number"
+      [min]="0"
+      label="Термін поставки, днів"
+      [placeholder]="'Як у постачальника (' + (supplier()?.leadTimeDays ?? 0) + ')'"
+    />
+    <p class="erp-faint sm:col-span-2">
+      Валюта успадковується від постачальника: {{ supplier()?.currency }}.
+    </p>
+
+    @if (itemError()) {
+      <p id="error-price-item" class="sm:col-span-2 erp-field-error">{{ itemError() }}</p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button id="btn-cancel-price-item" variant="secondary" (click)="showItemModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-price-item"
+        type="submit"
+        [isLoading]="isSavingItem()"
+        [disabled]="isSavingItem() || itemForm.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal id="modal-confirm-price-delete" [(isOpen)]="showDeleteModal" title="Зняти позицію прайс-листа?">
+  <div class="space-y-4">
+    <p class="erp-text">
+      Позицію «{{ deleteTarget()?.itemName }}» буде позначено неактивною. Історія замовлень
+      збережеться, а ціну можна буде повернути, додавши товар повторно.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button id="btn-cancel-price-delete" variant="secondary" (click)="showDeleteModal.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-price-delete"
+        variant="danger"
+        [isLoading]="isDeleting()"
+        [disabled]="isDeleting()"
+        (click)="confirmDeleteItem()"
+      >
+        Зняти
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

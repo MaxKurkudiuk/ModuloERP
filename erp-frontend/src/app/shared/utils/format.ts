@@ -1,5 +1,5 @@
-// Shared presentation formatters — the single design code for money and
-// phone numbers across the app (order list, order builder, …).
+// Shared presentation formatters — the single design code for money,
+// quantities and phone numbers across the app (order list, order builder, …).
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 
 const UAH_FORMAT = new Intl.NumberFormat('uk-UA', {
@@ -16,6 +16,20 @@ export function formatMoney(value: number | string): string {
   return `${UAH_FORMAT.format(amount)} ₴`;
 }
 
+const QUANTITY_FORMAT = new Intl.NumberFormat('uk-UA', {
+  maximumFractionDigits: 3,
+});
+
+// 1200 → "1 200", 12.5 → "12,5", 0.125 → "0,125".
+// Quantities are grouped but never padded, so whole numbers stay clean.
+export function formatQuantity(value: number | string): string {
+  const amount = Number(value);
+  if (!isFinite(amount)) {
+    return String(value);
+  }
+  return QUANTITY_FORMAT.format(amount);
+}
+
 // 12999.5 USD → "12 999,50 USD", 100 EUR → "100,00 EUR".
 export function formatCurrency(value: number | string, currency: string): string {
   const amount = Number(value);
@@ -29,6 +43,23 @@ export function formatCurrency(value: number | string, currency: string): string
     maximumFractionDigits: 2,
   });
   return fmt.format(amount);
+}
+
+// DateOnly values arrive as "yyyy-MM-dd" (no time, no zone). Parsing them with
+// `new Date(value)` treats them as UTC midnight, which renders as the previous
+// day west of Greenwich — so anchor them to local midnight instead.
+// 2026-11-18 → "18.11.2026"; null/empty → "—".
+export function formatDateOnly(value: string | null | undefined): string {
+  if (value == null || value === '') {
+    return '—';
+  }
+  const date = new Date(`${value}T00:00:00`);
+  if (isNaN(date.getTime())) {
+    return value;
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}.${month}.${date.getFullYear()}`;
 }
 
 // Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".

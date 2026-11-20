@@ -1,32 +1,32 @@
-<div id="page-transactions" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-transactions" class="text-2xl font-bold text-slate-800">Фінансові операції</h2>
+<div id="page-transactions" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-transactions" class="erp-page-title">Фінансові операції</h2>
     <app-ui-button id="btn-add-transaction" (click)="openCreateModal()">+ Додати операцію</app-ui-button>
   </div>
 
   <app-ui-toasts></app-ui-toasts>
 
   @if (loadError()) {
-    <p id="error-transactions" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-transactions" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-transactions" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-transactions" class="erp-muted">Завантаження…</p>
   } @else {
-    <form id="form-transaction-filter" (ngSubmit)="loadTransactions()" class="flex flex-wrap items-end gap-4">
+    <form id="form-transaction-filter" (ngSubmit)="loadTransactions()" class="erp-toolbar">
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Тип</label>
-        <select id="input-transaction-type" [(ngModel)]="typeFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+        <label class="erp-label">Тип</label>
+        <select id="input-transaction-type" [(ngModel)]="typeFilter" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
           <option value="">Усі</option>
           <option value="0">Дохід</option>
           <option value="1">Витрата</option>
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Категорія</label>
-        <select id="input-transaction-category" [(ngModel)]="categoryFilter" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+        <label class="erp-label">Категорія</label>
+        <select id="input-transaction-category" [(ngModel)]="categoryFilter" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
           <option value="">Усі</option>
           <option value="0">Продажі</option>
           <option value="1">Оренда</option>
@@ -37,58 +37,55 @@
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-        <input id="input-transaction-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">З дати</label>
+        <input id="input-transaction-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-        <input id="input-transaction-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">По дату</label>
+        <input id="input-transaction-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
       </div>
-      <button id="btn-find-transactions" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Знайти</button>
+      <button id="btn-find-transactions" type="submit" class="erp-btn erp-btn--primary">Знайти</button>
     </form>
 
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-transactions" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-transactions" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Тип</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Категорія</th>
-            <th class="px-8 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума</th>
-            <th class="px-8 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">Валюта</th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Сума (UAH)</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Опис</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Дата</th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Хто</th>
+            <th class="erp-th">Тип</th>
+            <th class="erp-th">Категорія</th>
+            <th class="erp-th erp-th--right px-8">Сума</th>
+            <th class="erp-th erp-th--center px-8">Валюта</th>
+            <th class="erp-th erp-th--right">Сума (UAH)</th>
+            <th class="erp-th">Опис</th>
+            <th class="erp-th">Дата</th>
+            <th class="erp-th erp-th--right">Хто</th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (t of transactions(); track t.id) {
-            <tr class="hover:bg-slate-50">
-              <td class="px-6 py-4 whitespace-nowrap">
-                <span
-                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  [class]="typeBadgeClass(t.type)"
-                >
+            <tr class="erp-tr">
+              <td class="erp-td">
+                <span class="erp-badge" [class]="typeBadgeClass(t.type)">
                   {{ typeLabel(t.type) }}
                 </span>
               </td>
-              <td class="px-6 py-4 text-sm text-slate-700">{{ categoryLabel(t.category) }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-900">
+              <td class="erp-td erp-td--wrap">{{ categoryLabel(t.category) }}</td>
+              <td class="erp-td erp-td--right">
                 {{ money(t.amount) }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-center text-sm text-slate-500">
+              <td class="erp-td erp-td--center erp-td--muted">
                 {{ t.currency }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-slate-900">
+              <td class="erp-td erp-td--right font-medium">
                 {{ money(t.amountBase) }}
               </td>
-              <td class="px-6 py-4 text-sm text-slate-700">{{ t.description }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ t.occurredAt ? (t.occurredAt | date:'short') : '—' }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ t.createdBy }}</td>
+              <td class="erp-td erp-td--wrap">{{ t.description }}</td>
+              <td class="erp-td erp-td--muted">{{ t.occurredAt ? (t.occurredAt | date:'short') : '—' }}</td>
+              <td class="erp-td erp-td--muted">{{ t.createdBy }}</td>
             </tr>
           } @empty {
             <tr>
-              <td id="empty-transactions" colspan="8" class="px-6 py-4 text-center text-sm text-slate-500">Операцій не знайдено.</td>
+              <td id="empty-transactions" colspan="8" class="erp-empty">Операцій не знайдено.</td>
             </tr>
           }
         </tbody>
@@ -99,8 +96,8 @@
   <app-ui-modal id="modal-create-transaction" [(isOpen)]="showModal" title="Створити операцію" class="max-w-xl">
     <form id="form-create-transaction" [formGroup]="form" (ngSubmit)="createTransaction()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Тип</label>
-        <select id="input-create-transaction-type" formControlName="type" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+        <label class="erp-label">Тип</label>
+        <select id="input-create-transaction-type" formControlName="type" class="erp-field w-full">
           <option value="">Оберіть тип</option>
           @for (opt of typeOptions(); track opt.value) {
             <option [value]="opt.value">{{ opt.label }}</option>
@@ -108,8 +105,8 @@
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Категорія</label>
-        <select id="input-create-transaction-category" formControlName="category" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+        <label class="erp-label">Категорія</label>
+        <select id="input-create-transaction-category" formControlName="category" class="erp-field w-full">
           <option value="">Оберіть категорію</option>
           @for (opt of categoryOptions(); track opt.value) {
             <option [value]="opt.value">{{ opt.label }}</option>
@@ -117,12 +114,12 @@
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Сума</label>
-        <input id="input-create-transaction-amount" type="number" step="0.01" min="0" formControlName="amount" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Сума</label>
+        <input id="input-create-transaction-amount" type="number" step="0.01" min="0" formControlName="amount" class="erp-field w-full" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Валюта</label>
-        <select id="input-create-transaction-currency" formControlName="currency" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" (change)="fetchRate()">
+        <label class="erp-label">Валюта</label>
+        <select id="input-create-transaction-currency" formControlName="currency" class="erp-field w-full" (change)="fetchRate()">
           <option value="UAH">UAH</option>
           <option value="USD">USD</option>
           <option value="EUR">EUR</option>
@@ -130,28 +127,27 @@
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Курс</label>
-        <input id="input-create-transaction-rate" type="number" step="0.000001" formControlName="exchangeRate" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Курс</label>
+        <input id="input-create-transaction-rate" type="number" step="0.000001" formControlName="exchangeRate" class="erp-field w-full" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Сума (UAH)</label>
-        <input id="input-create-transaction-amount-uah" type="number" step="0.01" readonly class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-slate-100" [value]="amountBasePreview | number:'1.2-2'" />
+        <label class="erp-label">Сума (UAH)</label>
+        <input id="input-create-transaction-amount-uah" type="number" step="0.01" readonly class="erp-field w-full bg-slate-100" [value]="amountBasePreview | number:'1.2-2'" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Дата</label>
-        <input id="input-create-transaction-date" type="datetime-local" formControlName="occurredAt" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Дата</label>
+        <input id="input-create-transaction-date" type="datetime-local" formControlName="occurredAt" class="erp-field w-full" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Опис</label>
-        <input id="input-create-transaction-description" formControlName="description" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Опис</label>
+        <input id="input-create-transaction-description" formControlName="description" class="erp-field w-full" />
       </div>
-      <div class="flex items-end justify-end col-span-full gap-3">
+      <div class="erp-modal-footer col-span-full items-end">
         <button
           id="btn-cancel-transaction"
           type="button"
-          variant="secondary"
           (click)="closeModal()"
-          class="bg-slate-200 hover:bg-slate-300 text-slate-800 border border-slate-300 px-4 py-2 text-sm font-medium rounded-md transition-colors"
+          class="erp-btn erp-btn--secondary"
         >
           Скасувати
         </button>
@@ -159,14 +155,14 @@
           id="btn-create-transaction"
           type="submit"
           [disabled]="isSaving() || form.invalid"
-          class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-medium rounded-md transition-colors disabled:opacity-60"
+          class="erp-btn erp-btn--primary"
         >
           Створити
         </button>
       </div>
     </form>
     @if (saveError()) {
-      <p id="error-create-transaction" class="mt-3 text-sm text-red-600">{{ saveError() }}</p>
+      <p id="error-create-transaction" class="erp-field-error mt-3">{{ saveError() }}</p>
     }
   </app-ui-modal>
 </div>

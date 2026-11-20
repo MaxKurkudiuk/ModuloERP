@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–19 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates).
+> **Status:** Stages 1–20 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules).
 
 ## Tech Stack
 
@@ -12,12 +12,12 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | ORM / Migrations | EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10 |
 | Database | PostgreSQL 17 (Docker, `postgres:17-alpine`) |
 | Auth | JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer` 10), BCrypt (`BCrypt.Net-Next` 4.2) |
-| Validation | FluentValidation 12 (Inventory + Sales modules) |
+| Validation | FluentValidation 12 (every module, registered per assembly) |
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 207 tests passing at Stage 18 closeout) |
-| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (71 tests passing at Stage 18 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 320 tests passing at Stage 20 closeout) |
+| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (140 tests passing at Stage 20 closeout) |
 
 ## Architecture
 
@@ -26,18 +26,22 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, MediatRExtansion
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder)
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, KeyNotFoundException → 404)
-├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, OrderCreatedEvent, OrderCancelledEvent, domain exceptions
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, PurchaseOrderReceived), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName migrations
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement, validators, service, order event handlers
-│   └── Data/Migrations/     # InitialInventory + AddStockMovements migrations
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
+│   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
 ├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
 │   └── Data/Migrations/     # InitialSales + cancel-compensation migrations
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, validators
+│   └── Data/Migrations/     # InitialFinance migration
+├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
+│   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
 ├── ERP.Modules.Analytics/   # Read-only cross-context module (no DbContext of its own): AnalyticsService (summary KPIs, low-stock), DTOs
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
-├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + catalog + movements + profile, layout/)
+├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + catalog + movements + profile + finance + purchasing, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -50,13 +54,14 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 | Schema | Tables | Owner |
 |---|---|---|
 | `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
-| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
+| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`, nullable `Reference` such as `PO-{id}` for purchase receipts; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
 | `sales` | `"Orders"` (string `Status`: New/Paid/Shipped/Cancelled, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 | `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
+| `purchasing` | `"Suppliers"` (`Code` upper-case unique, contact/terms fields, `Currency`, `IsActive` soft-delete flag), `"SupplierItems"` (price list per supplier/item: `UnitCost` numeric(14,2), `MinOrderQuantity`, inherited `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, supplier/warehouse ids, `ExpectedDeliveryDate` date, totals numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + code/name snapshot, `Quantity`, `UnitCost`, `LineTotal`, cascade from orders), `"ReorderRules"` (unique `WarehouseId`+`ItemId`, `MinQuantity` threshold, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
 
-Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`), not FK constraints — modules stay loosely coupled.
+Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`/`PurchaseOrderService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–18)
+## Implemented so far (Stages 1–20)
 
 | Stage | What was built |
 |---|---|
@@ -78,6 +83,8 @@ Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId
 | 16. Dashboard analytics | `ERP.Modules.Analytics` read-only module + `GET /api/analytics/summary` (items/warehouses/active-orders-this-month KPIs) + `GET /api/analytics/low-stock?threshold=5` (thinnest-first, Core/Inventory read-joins) + dashboard wired to live data (KPI cards with skeleton loaders + inline errors, warnings table with red `bg-red-50` zero-stock rows via additive `UiTable.rowClass`, quantity right-aligned like catalog prices); 43 backend / 160 frontend tests green |
 | 17. User profile & settings | `GET /api/profile/me` (id from JWT; `Email`/`FirstName`/`LastName`/`Role`/`CreatedAt`; names added to `User` via `AddUserNames`) + `POST /api/profile/change-password` (FluentValidation: ≥ 8 chars, digit, special char, matching confirmation; old password verified with BCrypt; `CurrentPassword` validation error on mismatch) + header account dropdown (CDK overlay: «Мій профіль» / «Вийти») + lazy `/profile` page (read-only personal card with Ukrainian role badge, password form with mirrored client validation and success toast, light/dark theme via `ThemeService` persisted in `localStorage`); 53 backend / 192 frontend tests green |
 | 18. Profile enhancements & registration approval | Theme switcher moved into the header account menu; password form collapsed into an accordion; profile page edits first/last name and email via `PUT /api/profile/update-info` (names required, save disabled until a real change, header full name synced); changing email requires the current password, verified with BCrypt **before** the uniqueness check; registration requires first/last name and stores new accounts as `PendingApproval` (`AddUserStatus` migration keeps existing users `Active`), returns `202` without a token and blocks login with `403` until an administrator activates the account; `Username` removed entirely (`RemoveUserName` backfills `FirstName`, JWT name claim/display name now use `FirstName LastName`, legacy sessions migrate on load); 71 backend / 209 frontend tests green |
+| 19. Finance & accounting | `ERP.Modules.Finance` (`finance` schema) + `InitialFinance`: invoices auto-created from committed sales via `OrderCommittedEvent`/`OrderCancelledCommittedEvent` (published **after** commit, so a Finance failure is logged, not returned; `/api/finance/invoices/sync` regenerates missing ones, idempotent per order), manual income/expense transactions with base-currency conversion, period summary (income/expenses/net profit), NBU currency rates with refresh + effective-date lookup; `/finance` lazy frontend (invoice list + detail, transactions, summary, rates); 401/403 auth matrix (`FinanceAuthTests`) |
+| 20. Purchasing & suppliers | `ERP.Modules.Purchasing` (`purchasing` schema): suppliers with terms + soft delete, per-supplier price lists (`SupplierItem`, currency inherited from the supplier), purchase orders (`Draft → Ordered → Received`/`Cancelled`, `PO-{yyyy}-{id:D6}` numbers, price-list or manual costs, duplicate-line grouping), receipts that post Inbound stock through `PurchaseOrderReceivedEvent` with document-level idempotency (`StockMovement.Reference = "PO-{id}"`, Admin-only `/repost` repair path), reorder rules (unique warehouse+item pair) with per-rule suggestions and auto-generated `Draft` orders grouped by supplier+warehouse, plus an opt-in background worker (`Purchasing:AutoReorderEnabled`); `/purchasing` lazy frontend (suppliers, supplier details/price list, order list with receive/repost, create/edit, reorder rules + suggestions); 140 backend / 320 frontend tests green |
 
 ## Getting Started
 
@@ -109,12 +116,14 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 ### 3. Apply migrations
 
 ```bash
-dotnet ef database update --context CoreDbContext --project ERP.Core --startup-project ERP.API
-dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
-dotnet ef database update --context SalesDbContext --project ERP.Modules.Sales --startup-project ERP.API
+dotnet ef database update --context CoreDbContext       --project ERP.Core               --startup-project ERP.API
+dotnet ef database update --context InventoryDbContext  --project ERP.Modules.Inventory  --startup-project ERP.API
+dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
+dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
+dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the three above).
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the other schemas).
 
 ### 4. Run the backend
 
@@ -181,18 +190,41 @@ Base URL: `http://localhost:5001`
 | GET | `/api/finance/rates` | Admin,Manager | Currency rates list (currency, rate, effective date) |
 | GET | `/api/finance/rates/{currencyCode}` | Admin,Manager | Rate for currency on date |
 | POST | `/api/finance/rates/refresh` | Admin,Manager | Refresh rates from NBU |
+| GET | `/api/purchasing/suppliers` | Admin,Manager | Suppliers (filters: `query`, `active`, `page`, `pageSize`); inactive rows are soft-deleted, never removed |
+| GET | `/api/purchasing/suppliers/{id}` | Admin,Manager | Supplier details joined with the catalog (includes inactive price rows, active first) |
+| POST | `/api/purchasing/suppliers` | Admin,Manager | Create supplier (`code` stored upper-case, unique case-insensitively; `currency` from the supported list) |
+| PUT | `/api/purchasing/suppliers/{id}` | Admin,Manager | Update supplier terms; a currency change cascades to its price rows |
+| DELETE | `/api/purchasing/suppliers/{id}` | Admin,Manager | Soft delete: `IsActive=false` (also deactivates price rows), history kept |
+| GET | `/api/purchasing/suppliers/{id}/items` | Admin,Manager | Price list for the supplier (inactive rows included) |
+| PUT | `/api/purchasing/suppliers/{id}/items/{itemId}` | Admin,Manager | Upsert a price row `{ unitCost, minOrderQuantity, leadTimeDays? }` (currency inherited) |
+| DELETE | `/api/purchasing/suppliers/{id}/items/{itemId}` | Admin,Manager | Deactivate a price row |
+| GET | `/api/purchasing/orders` | Admin,Manager | Purchase orders (filters: `status`, `supplierId`, `warehouseId`, `fromDate`, `toDate`, `page`, `pageSize`) |
+| GET | `/api/purchasing/orders/{id}` | Admin,Manager | Order details with snapshotted line items and timestamps |
+| POST | `/api/purchasing/orders` | Admin,Manager | Create a `Draft` order `{ supplierId, warehouseId, expectedDeliveryDate?, notes, items: [{ itemId, quantity, unitCost? }] }`; omitted `unitCost` uses the active price (400 when none) |
+| PUT | `/api/purchasing/orders/{id}` | Admin,Manager | Update a `Draft` order (same payload; non-Draft → 409) |
+| POST | `/api/purchasing/orders/{id}/order` | Admin,Manager | `Draft → Ordered` |
+| POST | `/api/purchasing/orders/{id}/cancel` | Admin,Manager | `Draft`/`Ordered → Cancelled` (Received cannot be cancelled) |
+| POST | `/api/purchasing/orders/{id}/receive` | Admin,Manager | `Ordered → Received`, then publishes `PurchaseOrderReceivedEvent` (Inventory posts Inbound movements; repeated calls are no-ops) |
+| POST | `/api/purchasing/orders/{id}/repost` | Admin | Re-publish the receipt event for a `Received` order; the Inventory handler skips already-posted documents (`PO-{id}`) |
+| GET | `/api/purchasing/reorder-rules` | Admin,Manager | Reorder rules (unpaged; filters: `active`, `warehouseId`, `supplierId`) |
+| POST | `/api/purchasing/reorder-rules` | Admin,Manager | Create a rule `{ warehouseId, itemId, supplierId, minQuantity, targetQuantity, isActive }` (unique warehouse+item; `targetQuantity` must exceed `minQuantity`) |
+| PUT | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Update a rule; `isActive: true` reactivates a soft-deleted rule |
+| DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Deactivate a rule (row kept for the unique pair) |
+| GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Per-rule evaluation: current stock, threshold, suggested quantity, price, and `skipReason` when it cannot be generated |
+| POST | `/api/purchasing/reorder/generate` | Admin,Manager | Create `Draft` orders for every triggered rule, grouped by supplier+warehouse (idempotent while an order is open) |
 | GET | `/api/profile/me` | any authenticated | Current user profile (`email`, `firstName`, `lastName`, numeric `role`, `createdAt`) |
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`.
 
 ## Configuration Notes
 
 - Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `KeyNotFoundException` → 404).
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `KeyNotFoundException` → 404).
+- Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 - DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
 - New migrations must be applied to the dev database manually (`dotnet ef database update ...`); integration tests migrate their own throwaway container, so they will **not** catch a missing dev-DB migration (symptom: HTTP 500 `42703: column ... does not exist`).
@@ -201,37 +233,37 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 
 ## Adding a new module (developer guide)
 
-Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
+Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/Stages`).
 
 ### Backend
 
 1. **Scaffold the project** (same packages as the other modules: EF Core 10.0.12, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, MediatR 14.2.0):
    ```bash
-   dotnet new classlib -o ERP.Modules.Finance
-   dotnet sln add ERP.Modules.Finance/ERP.Modules.Finance.csproj
-   dotnet add ERP.Modules.Finance/ERP.Modules.Finance.csproj reference ERP.Core/ERP.Core.csproj
+   dotnet new classlib -o ERP.Modules.Crm
+   dotnet sln add ERP.Modules.Crm/ERP.Modules.Crm.csproj
+   dotnet add ERP.Modules.Crm/ERP.Modules.Crm.csproj reference ERP.Core/ERP.Core.csproj
    ```
-2. **DbContext + entities.** Create `FinanceDbContext : DbContext` with `HasDefaultSchema("finance")`, entities + Fluent API configurations (length limits, unique indexes, `numeric(10,2)` for money — mirror `OrderConfiguration`). Keep **PascalCase quoted identifiers** (`finance."Invoices"`), like the other schemas. Cross-module references stay **logical** (plain `ItemId`/`OrderId` ints, no FK constraints) — modules communicate via events, not joins.
-3. **Register the context** in `ERP.API/Extensions/DbContextExtension.cs` (same connection-string + `DatabaseSettings:Password` pattern) and add a `FinanceExtension.ConfigureFinance()` for services, called from `Program.cs`.
-4. **Migrate** (per-module migrations, same as Core/Inventory/Sales):
+2. **DbContext + entities.** Create `CrmDbContext : DbContext` with `HasDefaultSchema("crm")`, entities + Fluent API configurations (length limits, unique indexes, `numeric(10,2)` for money — mirror `OrderConfiguration`). Keep **PascalCase quoted identifiers** (`crm."Customers"`), like the other schemas. Cross-module references stay **logical** (plain `ItemId`/`OrderId` ints, no FK constraints) — modules communicate via events, not joins.
+3. **Register the context** in `ERP.API/Extensions/DbContextExtension.cs` (same connection-string + `DatabaseSettings:Password` pattern) and add a `CrmExtension.ConfigureCrm()` for services, called from `Program.cs`.
+4. **Migrate** (per-module migrations, same as Core/Inventory/Sales/Finance/Purchasing):
    ```bash
-   dotnet ef migrations add InitialFinance --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API --output-dir Data/Migrations
-   dotnet ef database update --context FinanceDbContext --project ERP.Modules.Finance --startup-project ERP.API
+   dotnet ef migrations add InitialCrm --context CrmDbContext --project ERP.Modules.Crm --startup-project ERP.API --output-dir Data/Migrations
+   dotnet ef database update --context CrmDbContext --project ERP.Modules.Crm --startup-project ERP.API
    ```
-5. **Subscribe to existing events.** To accrue profit on every sale, add `EventHandlers/OrderProfitHandler.cs` implementing `INotificationHandler<OrderCreatedEvent>` (MediatR). Add an `AssemblyMarker` class in the project root and include its assembly in `ConfigureMediatR()` — the handler is discovered automatically, no Sales/Inventory code changes. To publish your own events, add an immutable record in `ERP.Core/Events` and `Publish` it inside your transaction (handler failure rolls the publisher back, same as Sales). Every event is audit-logged automatically (`[Audit]` lines, Stage 12.1).
-6. **Controller + validation.** Add e.g. `InvoicesController` (`[Authorize(Roles = "Admin,Manager")]`), FluentValidation validators registered via `AddValidatorsFromAssemblyContaining`, domain errors as exceptions mapped in `ExceptionHandlingMiddleware` (add a `switch` arm if you introduce a new exception type — see `InsufficientStockException` → 409).
-7. **Test.** Add HTTP-level tests in `ERP.IntegrationTests` (same collection shares the throwaway PostgreSQL container): seed → act → assert rows. Run `dotnet test ERP.IntegrationTests`.
+5. **Subscribe to existing events.** To accrue loyalty points on every committed sale, add `EventHandlers/CustomerLoyaltyHandler.cs` implementing `INotificationHandler<OrderCommittedEvent>` (MediatR) — post-commit events are the right hook for side effects that must not roll the sale back. Add an `AssemblyMarker` class in the project root and include its assembly in `ConfigureMediatR()` — the handler is discovered automatically, no Sales code changes. To publish your own events, add an immutable record in `ERP.Core/Events` and `Publish` it inside your transaction (handler failure rolls the publisher back, same as Sales) or after commit if the side effect is best-effort (same as Finance/Purchasing). Every event is audit-logged automatically (`[Audit]` lines, Stage 12.1).
+6. **Controller + validation.** Add e.g. `CustomersController` (`[Authorize(Roles = "Admin,Manager")]`), FluentValidation validators registered via `AddValidatorsFromAssemblyContaining`, domain errors as exceptions mapped in `ExceptionHandlingMiddleware` (add a `switch` arm if you introduce a new exception type — see `InsufficientStockException` → 409).
+7. **Test.** Add HTTP-level tests in `ERP.IntegrationTests` (same collection shares the throwaway PostgreSQL container): seed → act → assert rows, with a unique `CUS-{tag}` prefix. Run `dotnet test ERP.IntegrationTests`.
 
 ### Frontend
 
 1. **Scaffold** (flat naming, standalone):
    ```bash
    cd erp-frontend
-   npx ng g c features/finance/pages/invoice-list --standalone
-   npx ng g s features/finance/services/finance
+   npx ng g c features/crm/pages/customer-list --standalone
+   npx ng g s features/crm/services/crm
    ```
-2. **Models + service.** `features/finance/models/finance.models.ts` mirroring the backend DTOs (camelCase, numeric enums — check for `JsonStringEnumConverter` first). Service via `inject(ApiService)`, never raw `HttpClient`.
-3. **Lazy route.** `features/finance/finance.routes.ts` with Ukrainian `title`s, wired in `app.routes.ts` under the `authGuard`ed `AppLayout` via `loadChildren`. Confirm the lazy chunk appears in `npx ng build` output.
+2. **Models + service.** `features/crm/models/crm.models.ts` mirroring the backend DTOs (camelCase, numeric enums — check for `JsonStringEnumConverter` first). Service via `inject(ApiService)`, never raw `HttpClient`.
+3. **Lazy route.** `features/crm/crm.routes.ts` with Ukrainian `title`s, wired in `app.routes.ts` under the `authGuard`ed `AppLayout` via `loadChildren`. Confirm the lazy chunk appears in `npx ng build` output.
 4. **Menu.** Add the link + emoji in `layout/sidebar/sidebar.html` (see `💰 Продажі`).
 5. **Forms.** Typed `FormBuilder` forms, `UiInput`/`UiButton`, `FormArray` rows tracked by `$index` (never by object identity — see the 11.x NG0956 fix). Unhandled errors surface as toasts automatically via `GlobalErrorHandler`; add inline `saveError`/`loadError` signals for expected failures.
 6. **Test.** Colocated `*.spec.ts` stubs (services stubbed with `of(...)`), `npx ng test` stays green.
@@ -244,6 +276,6 @@ Example: adding `ERP.Modules.Finance` for invoices and profit tracking.
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–19 implemented, Stages 20–29 planned features, Stages 30–38 microservices migration)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–20 implemented, Stages 21–29 planned features, Stages 30–38 microservices migration)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

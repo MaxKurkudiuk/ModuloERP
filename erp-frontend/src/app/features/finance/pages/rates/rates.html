@@ -1,99 +1,84 @@
-<div id="page-rates" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-rates" class="text-2xl font-bold text-slate-800">Курси валют (НБУ)</h2>
+<div id="page-rates" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-rates" class="erp-page-title">Курси валют (НБУ)</h2>
     <app-ui-button id="btn-refresh-rates-modal" (click)="openRefreshModal()">Оновити курси з НБУ</app-ui-button>
   </div>
 
   <app-ui-toasts></app-ui-toasts>
 
   @if (loadError()) {
-    <p id="error-rates" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-rates" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-rates" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-rates" class="erp-muted">Завантаження…</p>
   } @else {
-    <form id="form-rates-filter" (ngSubmit)="onFilterChange()" class="flex flex-wrap items-end gap-4">
+    <form id="form-rates-filter" (ngSubmit)="onFilterChange()" class="erp-toolbar">
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Валюта</label>
-        <input id="input-rate-currency" [(ngModel)]="currencyFilter" placeholder="USD / EUR / PLN" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Валюта</label>
+        <input id="input-rate-currency" [(ngModel)]="currencyFilter" placeholder="USD / EUR / PLN" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-        <input id="input-rate-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">З дати</label>
+        <input id="input-rate-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">По дату</label>
-        <input id="input-rate-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">По дату</label>
+        <input id="input-rate-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
       </div>
-      <button id="btn-find-rates" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">Знайти</button>
+      <button id="btn-find-rates" type="submit" class="erp-btn erp-btn--primary">Знайти</button>
     </form>
 
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-rates" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-rates" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider cursor-pointer"
-              (click)="toggleSort('currencyCode')"
-            >
-              <button class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
+            <th class="erp-th erp-th--sortable" (click)="toggleSort('currencyCode')">
+              <button class="erp-th-sort">
                 Валюта
                 <span aria-hidden="true">{{ sortArrow('currencyCode') }}</span>
               </button>
             </th>
-            <th
-              class="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider cursor-pointer"
-              (click)="toggleSort('rate')"
-            >
-              <button class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
+            <th class="erp-th erp-th--right erp-th--sortable" (click)="toggleSort('rate')">
+              <button class="erp-th-sort">
                 Курс (UAH)
                 <span aria-hidden="true">{{ sortArrow('rate') }}</span>
               </button>
             </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider cursor-pointer"
-              (click)="toggleSort('effectiveDate')"
-            >
-              <button class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
+            <th class="erp-th erp-th--sortable" (click)="toggleSort('effectiveDate')">
+              <button class="erp-th-sort">
                 Дата
                 <span aria-hidden="true">{{ sortArrow('effectiveDate') }}</span>
               </button>
             </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider cursor-pointer"
-              (click)="toggleSort('source')"
-            >
-              <button class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
+            <th class="erp-th erp-th--sortable" (click)="toggleSort('source')">
+              <button class="erp-th-sort">
                 Джерело
                 <span aria-hidden="true">{{ sortArrow('source') }}</span>
               </button>
             </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider cursor-pointer"
-              (click)="toggleSort('fetchedAt')"
-            >
-              <button class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800">
+            <th class="erp-th erp-th--sortable" (click)="toggleSort('fetchedAt')">
+              <button class="erp-th-sort">
                 Отримано
                 <span aria-hidden="true">{{ sortArrow('fetchedAt') }}</span>
               </button>
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (r of sortedRates(); track r.id) {
-            <tr class="hover:bg-slate-50">
-              <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-800">{{ r.currencyCode }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-slate-800">{{ money(r.rate) }}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{{ r.effectiveDate | date:'shortDate' }}</td>
-              <td class="px-6 py-4 text-sm text-slate-500">{{ r.source === 'NBU' ? 'НБУ' : r.source }}</td>
-              <td class="px-6 py-4 text-sm text-slate-500">{{ r.fetchedAt | date:'short' }}</td>
+            <tr class="erp-tr">
+              <td class="erp-td font-medium">{{ r.currencyCode }}</td>
+              <td class="erp-td erp-td--right">{{ money(r.rate) }}</td>
+              <td class="erp-td erp-td--muted">{{ r.effectiveDate | date:'shortDate' }}</td>
+              <td class="erp-td erp-td--wrap erp-td--muted">{{ r.source === 'NBU' ? 'НБУ' : r.source }}</td>
+              <td class="erp-td erp-td--wrap erp-td--muted">{{ r.fetchedAt | date:'short' }}</td>
             </tr>
           } @empty {
             <tr>
-              <td id="empty-rates" colspan="5" class="px-6 py-4 text-center text-sm text-slate-500">Курсів не знайдено.</td>
+              <td id="empty-rates" colspan="5" class="erp-empty">Курсів не знайдено.</td>
             </tr>
           }
         </tbody>
@@ -104,8 +89,8 @@
   <app-ui-modal id="modal-refresh-rates" [(isOpen)]="showRefreshModal" title="Оновити курси з НБУ" class="max-w-xl">
     <form id="form-refresh-rates" (ngSubmit)="refresh()" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Валюта</label>
-        <select id="input-refresh-currency" [(ngModel)]="refreshCurrency" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+        <label class="erp-label">Валюта</label>
+        <select id="input-refresh-currency" [(ngModel)]="refreshCurrency" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
           <option value="">Усі (USD, EUR, PLN)</option>
           <option value="USD">USD</option>
           <option value="EUR">EUR</option>
@@ -113,16 +98,16 @@
         </select>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium text-slate-700">Дата</label>
-        <input id="input-refresh-date" type="date" [(ngModel)]="refreshDate" [ngModelOptions]="{standalone: true}" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+        <label class="erp-label">Дата</label>
+        <input id="input-refresh-date" type="date" [(ngModel)]="refreshDate" [ngModelOptions]="{standalone: true}" class="erp-field w-full" />
       </div>
-      <div class="flex items-end justify-end col-span-full pt-2 gap-3">
+      <div class="erp-modal-footer col-span-full items-end pt-2">
         <app-ui-button id="btn-cancel-refresh-rates" variant="secondary" (click)="closeRefreshModal()">Скасувати</app-ui-button>
         <app-ui-button id="btn-refresh-rates-modal" type="submit" [disabled]="isRefreshing()">Оновити</app-ui-button>
       </div>
     </form>
     @if (refreshError()) {
-      <p id="error-refresh-rates" class="mt-3 text-sm text-red-600">{{ refreshError() }}</p>
+      <p id="error-refresh-rates" class="erp-field-error mt-3">{{ refreshError() }}</p>
     }
   </app-ui-modal>
 </div>

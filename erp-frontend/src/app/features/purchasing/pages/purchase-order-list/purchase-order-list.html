@@ -1,0 +1,491 @@
+<div id="page-purchase-orders" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-purchase-orders" class="erp-page-title">
+      Замовлення на закупівлю
+    </h2>
+    <app-ui-button id="btn-add-purchase-order" (click)="createOrder()">
+      + Нове замовлення
+    </app-ui-button>
+  </div>
+
+  <form id="form-order-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
+    <div>
+      <label class="erp-label" for="select-order-status">
+        Статус
+      </label>
+      <select
+        id="select-order-status"
+        [value]="statusFilter() ?? ''"
+        (change)="onStatusChange($event)"
+        class="erp-field w-44"
+      >
+        <option value="">Усі</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusLabel(status) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-order-supplier">
+        Постачальник
+      </label>
+      <select
+        id="select-order-supplier"
+        [value]="supplierFilter() ?? ''"
+        (change)="onSupplierChange($event)"
+        class="erp-field w-56"
+      >
+        <option value="">Усі</option>
+        @for (supplier of suppliers(); track supplier.id) {
+          <option [value]="supplier.id">
+            {{ supplier.name }}{{ supplier.isActive ? '' : ' (неактивний)' }}
+          </option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-order-warehouse">
+        Склад
+      </label>
+      <select
+        id="select-order-warehouse"
+        [value]="warehouseFilter() ?? ''"
+        (change)="onWarehouseChange($event)"
+        class="erp-field w-48"
+      >
+        <option value="">Усі</option>
+        @for (warehouse of warehouses(); track warehouse.id) {
+          <option [value]="warehouse.id">{{ warehouse.name }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="input-order-from">
+        З дати
+      </label>
+      <input
+        id="input-order-from"
+        type="date"
+        [value]="fromDate()"
+        (input)="onFromDateInput($event)"
+        class="erp-field w-48"
+      />
+    </div>
+    <div>
+      <label class="erp-label" for="input-order-to">
+        По дату
+      </label>
+      <input
+        id="input-order-to"
+        type="date"
+        [value]="toDate()"
+        (input)="onToDateInput($event)"
+        class="erp-field w-48"
+      />
+    </div>
+    <button
+      id="btn-show-orders"
+      type="submit"
+      class="erp-btn erp-btn--primary"
+    >
+      Показати
+    </button>
+  </form>
+
+  @if (loadError()) {
+    <p id="error-purchase-orders" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-purchase-orders" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-purchase-orders" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">
+              <button
+                type="button"
+                (click)="toggleSort('number')"
+                class="erp-th-sort"
+              >
+                Номер{{ sortArrow('number') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              <button
+                type="button"
+                (click)="toggleSort('supplierName')"
+                class="erp-th-sort"
+              >
+                Постачальник{{ sortArrow('supplierName') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              Склад
+            </th>
+            <th class="erp-th erp-th--right">
+              <button
+                type="button"
+                (click)="toggleSort('totalAmount')"
+                class="erp-th-sort"
+              >
+                Сума{{ sortArrow('totalAmount') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              <button
+                type="button"
+                (click)="toggleSort('status')"
+                class="erp-th-sort"
+              >
+                Статус{{ sortArrow('status') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              <button
+                type="button"
+                (click)="toggleSort('expectedDeliveryDate')"
+                class="erp-th-sort"
+              >
+                Очікується{{ sortArrow('expectedDeliveryDate') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              <button
+                type="button"
+                (click)="toggleSort('createdAt')"
+                class="erp-th-sort"
+              >
+                Створено{{ sortArrow('createdAt') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              Дії
+            </th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (row of visibleRows(); track row.id) {
+            <tr class="erp-tr cursor-pointer" (click)="toggleDetails(row)">
+              <td class="erp-td">
+                <span class="erp-faint mr-2">{{ isExpanded(row.id) ? '▾' : '▸' }}</span>
+                <span [id]="'number-order-' + row.id" class="font-medium">{{ row.number }}</span>
+                @if (isAutoReorder(row)) {
+                  <span
+                    [id]="'source-order-' + row.id"
+                    class="erp-badge erp-badge--accent ml-2"
+                  >
+                    авто
+                  </span>
+                }
+              </td>
+              <td class="erp-td erp-td--wrap">{{ row.supplierName }}</td>
+              <td class="erp-td">
+                {{ warehouseName(row.warehouseId) }}
+              </td>
+              <td class="erp-td erp-td--right">
+                {{ money(row.totalAmount, row.currency) }}
+              </td>
+              <td class="erp-td">
+                <span
+                  [id]="'status-order-' + row.id"
+                  class="erp-badge"
+                  [class]="statusBadgeClass(row.status)"
+                >
+                  {{ statusLabel(row.status) }}
+                </span>
+              </td>
+              <td class="erp-td">
+                {{ dateOnly(row.expectedDeliveryDate) }}
+              </td>
+              <td class="erp-td">
+                {{ dateTime(row.createdAt) }}
+              </td>
+              <td class="erp-td" (click)="$event.stopPropagation()">
+                @switch (row.status) {
+                  @case (Status.Draft) {
+                    <a
+                      [id]="'btn-order-edit-' + row.id"
+                      [routerLink]="['/purchasing/orders', row.id, 'edit']"
+                      class="erp-link"
+                    >
+                      Редагувати
+                    </a>
+                    <button
+                      [id]="'btn-order-mark-ordered-' + row.id"
+                      type="button"
+                      (click)="markOrdered(row)"
+                      class="erp-link erp-link--success ml-3"
+                    >
+                      Оформити
+                    </button>
+                    <button
+                      [id]="'btn-order-cancel-' + row.id"
+                      type="button"
+                      (click)="askCancel(row)"
+                      class="erp-link erp-link--danger ml-3"
+                    >
+                      Скасувати
+                    </button>
+                  }
+                  @case (Status.Ordered) {
+                    <button
+                      [id]="'btn-order-receive-' + row.id"
+                      type="button"
+                      (click)="openReceive(row)"
+                      class="erp-link erp-link--success"
+                    >
+                      Отримати
+                    </button>
+                    <button
+                      [id]="'btn-order-cancel-' + row.id"
+                      type="button"
+                      (click)="askCancel(row)"
+                      class="erp-link erp-link--danger ml-3"
+                    >
+                      Скасувати
+                    </button>
+                  }
+                  @case (Status.Received) {
+                    @if (isAdmin()) {
+                      <button
+                        [id]="'btn-order-repost-' + row.id"
+                        type="button"
+                        (click)="repost(row)"
+                        class="erp-link"
+                      >
+                        Повторити проведення
+                      </button>
+                    } @else {
+                      <span class="erp-faint">—</span>
+                    }
+                  }
+                  @default {
+                    <span class="erp-faint">—</span>
+                  }
+                }
+              </td>
+            </tr>
+
+            @if (isExpanded(row.id)) {
+              <tr class="erp-row-expanded">
+                <td colspan="8" class="px-6 py-4">
+                  @if (detailsOf(row.id); as details) {
+                    <table class="erp-subtable">
+                      <thead>
+                        <tr>
+                          <th class="erp-subth">
+                            Артикул
+                          </th>
+                          <th class="erp-subth">
+                            Товар
+                          </th>
+                          <th class="erp-subth erp-subth--right">
+                            Кількість
+                          </th>
+                          <th class="erp-subth erp-subth--right">
+                            Ціна
+                          </th>
+                          <th class="erp-subth erp-subth--right">
+                            Сума
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody class="erp-tbody">
+                        @for (line of details.items; track line.id) {
+                          <tr>
+                            <td class="erp-subtd">
+                              {{ line.itemCode }}
+                            </td>
+                            <td class="erp-subtd erp-td--wrap">{{ line.itemName }}</td>
+                            <td class="erp-subtd erp-subtd--right">
+                              {{ quantity(line.quantity) }}
+                            </td>
+                            <td class="erp-subtd erp-subtd--right">
+                              {{ money(line.unitCost, details.currency) }}
+                            </td>
+                            <td class="erp-subtd erp-subtd--right">
+                              {{ money(line.lineTotal, details.currency) }}
+                            </td>
+                          </tr>
+                        } @empty {
+                          <tr>
+                            <td colspan="5" class="erp-empty">
+                              Немає позицій
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+
+                    <div class="erp-text mt-3 flex flex-wrap items-center justify-between gap-3">
+                      <span id="meta-order-created-by">
+                        Створив: {{ details.createdBy || '—' }}
+                      </span>
+                      <span [id]="'total-order-' + row.id" class="font-semibold">
+                        Разом: {{ money(details.totalAmount, details.currency) }}
+                      </span>
+                    </div>
+
+                    @if (details.notes) {
+                      <p [id]="'notes-order-' + row.id" class="erp-text mt-2 whitespace-pre-line">
+                        {{ details.notes }}
+                      </p>
+                    }
+                  } @else {
+                    <p [id]="'loading-order-details-' + row.id" class="erp-muted">
+                      Завантаження позицій…
+                    </p>
+                  }
+                </td>
+              </tr>
+            }
+          } @empty {
+            <tr>
+              <td id="empty-purchase-orders" colspan="8" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-purchase-orders" class="erp-text flex items-center justify-between">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-orders-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-orders-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
+</div>
+
+<app-ui-modal id="modal-receive-order" [(isOpen)]="showReceiveModal" title="Отримати замовлення?">
+  @if (receiveTarget(); as target) {
+    <div class="space-y-4">
+      <p class="erp-text">
+        Замовлення <span class="font-medium">{{ target.number }}</span>
+        · {{ target.supplierName }}
+      </p>
+      <p id="receive-order-warehouse" class="erp-text">
+        Склад: <span class="font-medium">{{ warehouseName(target.warehouseId) }}</span>
+      </p>
+
+      @if (receiveDetails(); as details) {
+        <div class="overflow-x-auto">
+          <table id="table-receive-lines" class="erp-subtable">
+            <thead>
+              <tr>
+                <th class="erp-subth">
+                  Товар
+                </th>
+                <th class="erp-subth erp-subth--right">
+                  Кількість
+                </th>
+                <th class="erp-subth erp-subth--right">
+                  Сума
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (line of details.items; track line.id) {
+                <tr>
+                  <td class="erp-subtd erp-td--wrap">{{ line.itemCode }} · {{ line.itemName }}</td>
+                  <td class="erp-subtd erp-subtd--right">
+                    {{ quantity(line.quantity) }}
+                  </td>
+                  <td class="erp-subtd erp-subtd--right">
+                    {{ money(line.lineTotal, details.currency) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="text-right erp-value font-semibold">
+          Разом: {{ money(details.totalAmount, details.currency) }}
+        </p>
+      } @else if (!receiveError()) {
+        <p id="loading-receive-order" class="erp-muted">Завантаження позицій…</p>
+      }
+
+      <p id="warning-receive-order" class="erp-alert erp-alert--warning">
+        Залишки буде збільшено, рухи типу Inbound створено.
+      </p>
+
+      @if (receiveError()) {
+        <p id="error-receive-order" class="erp-field-error">{{ receiveError() }}</p>
+      }
+
+      <div class="erp-modal-footer">
+        <app-ui-button
+          id="btn-cancel-receive-order"
+          variant="secondary"
+          (click)="showReceiveModal.set(false)"
+        >
+          Скасувати
+        </app-ui-button>
+        <app-ui-button
+          id="btn-confirm-receive-order"
+          [isLoading]="isReceiving()"
+          [disabled]="isReceiving()"
+          (click)="confirmReceive()"
+        >
+          Отримати
+        </app-ui-button>
+      </div>
+    </div>
+  }
+</app-ui-modal>
+
+<app-ui-modal id="modal-cancel-order" [(isOpen)]="showCancelModal" title="Скасувати замовлення?">
+  <div class="space-y-4">
+    <p class="erp-text">
+      Замовлення «{{ cancelTarget()?.number }}» буде скасовано. Отримані замовлення скасувати
+      неможливо — для них доступне лише повторне проведення.
+    </p>
+
+    @if (cancelError()) {
+      <p id="error-cancel-order" class="erp-field-error">{{ cancelError() }}</p>
+    }
+
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-order-dismiss"
+        variant="secondary"
+        (click)="showCancelModal.set(false)"
+      >
+        Ні
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-cancel-order"
+        variant="danger"
+        [isLoading]="isCancelling()"
+        [disabled]="isCancelling()"
+        (click)="confirmCancel()"
+      >
+        Скасувати замовлення
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

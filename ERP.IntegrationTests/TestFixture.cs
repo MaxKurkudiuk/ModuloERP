@@ -4,6 +4,7 @@ using ERP.Core.Data;
 using ERP.Core.Enums;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,8 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("JwtSettings:Secret", "integration-test-secret-min-32-chars-000000");
             builder.UseSetting("JwtSettings:Issuer", "ModuloERP.API");
             builder.UseSetting("JwtSettings:Audience", "ModuloERP.Angular");
+            // Keep the reorder background worker out of the test run.
+            builder.UseSetting("Purchasing:AutoReorderEnabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -55,6 +58,7 @@ public class TestFixture : IAsyncLifetime
         await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
 
         Client = Factory.CreateClient();
     }
@@ -83,6 +87,30 @@ public class TestFixture : IAsyncLifetime
 
         // Self-registration is pending since Stage 18.5; tests approve it
         // directly through the shared DbContext instead of an admin UI.
+        await ActivateUserAsync(email);
+
+        var login = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        login.EnsureSuccessStatusCode();
+
+        var body = await login.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("token").GetString()!;
+    }
+
+    public async Task<string> LoginAsAdminAsync()
+    {
+        var email = $"admin-{Guid.NewGuid():N}@erp.local";
+        const string password = "Erp_Test123!";
+
+        var register = await Client.PostAsJsonAsync("/api/auth/register", new
+        {
+            firstName = "Тест",
+            lastName = "Адмін",
+            email,
+            password,
+            role = 0, // Admin
+        });
+        register.EnsureSuccessStatusCode();
+
         await ActivateUserAsync(email);
 
         var login = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });

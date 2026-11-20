@@ -13,9 +13,9 @@ const TYPE_LABELS: Record<MovementType, string> = {
 };
 
 const TYPE_BADGE_CLASSES: Record<MovementType, string> = {
-  [MovementType.Inbound]: 'bg-green-100 text-green-800',
-  [MovementType.Outbound]: 'bg-red-100 text-red-800',
-  [MovementType.Transfer]: 'bg-blue-100 text-blue-800',
+  [MovementType.Inbound]: 'erp-badge--success',
+  [MovementType.Outbound]: 'erp-badge--danger',
+  [MovementType.Transfer]: 'erp-badge--info',
 };
 
 @Component({
@@ -141,7 +141,7 @@ export class MovementList implements OnInit {
   }
 
   typeBadgeClass(type: MovementType): string {
-    return TYPE_BADGE_CLASSES[type] ?? 'bg-slate-100 text-slate-800';
+    return TYPE_BADGE_CLASSES[type] ?? 'erp-badge--neutral';
   }
 
   // Inbound renders "+10 шт." green, Outbound "−10 шт." red,

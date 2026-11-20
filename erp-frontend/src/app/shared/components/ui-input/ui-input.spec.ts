@@ -1,3 +1,4 @@
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, Validators } from '@angular/forms';
 
@@ -39,6 +40,37 @@ describe('UiInput', () => {
 
     component.control.setErrors({ phoneInvalid: true });
     expect(component.errorMessage).toBe('Невалідний номер телефону');
+  });
+
+  it('binds number inputs through the numeric value accessor', () => {
+    @Component({
+      standalone: true,
+      imports: [UiInput],
+      template: `<app-ui-input [control]="control" type="number" [min]="1" />`,
+    })
+    class NumberHost {
+      control = new FormControl<number | null>(1);
+    }
+
+    const hostFixture = TestBed.createComponent(NumberHost);
+    hostFixture.detectChanges();
+
+    const input = hostFixture.nativeElement.querySelector('input') as HTMLInputElement;
+    expect(input.type).toBe('number');
+
+    input.value = '2';
+    input.dispatchEvent(new Event('input'));
+
+    // A bound [type] would fall back to DefaultValueAccessor and store '2'.
+    expect(hostFixture.componentInstance.control.value).toBe(2);
+  });
+
+  it('explains positive-integer errors', () => {
+    component.control = new FormControl('2');
+    component.control.setErrors({ positiveInteger: true });
+    component.control.markAsTouched();
+
+    expect(component.errorMessage).toBe('Введіть ціле число більше 0');
   });
 
   it('explains password composition and mismatch errors', () => {

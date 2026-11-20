@@ -73,6 +73,10 @@ namespace ERP.Modules.Inventory.Data.Migrations
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<int>("SourceWarehouseId")
                         .HasColumnType("integer");
 
@@ -91,6 +95,10 @@ namespace ERP.Modules.Inventory.Data.Migrations
                     b.HasIndex("TargetWarehouseId");
 
                     b.HasIndex("Type");
+
+                    b.HasIndex("Reference", "ItemId")
+                        .IsUnique()
+                        .HasFilter("\"Reference\" IS NOT NULL");
 
                     b.ToTable("StockMovements", "inventory");
                 });

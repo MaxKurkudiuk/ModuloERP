@@ -44,9 +44,9 @@ if ($plainPassword.Length -lt 8) {
 }
 
 $users = @(
-    @{ FirstName = 'Іван';   LastName = 'Адмінов';   Email = 'admin@erp.local';   Role = 0; RoleName = 'Admin' }
-    @{ FirstName = 'Олена';  LastName = 'Коваль';    Email = 'manager@erp.local'; Role = 1; RoleName = 'Manager' }
-    @{ FirstName = 'Марія';  LastName = 'Петренко';  Email = 'worker@erp.local';  Role = 2; RoleName = 'WarehouseWorker' }
+    @{ FirstName = 'Іван';   LastName = 'Адмінов';   Email = 'admin@erp.local';   Role = 0; RoleName = 'Admin'; Status = 'Active' }
+    @{ FirstName = 'Олена';  LastName = 'Коваль';    Email = 'manager@erp.local'; Role = 1; RoleName = 'Manager'; Status = 'Active' }
+    @{ FirstName = 'Марія';  LastName = 'Петренко';  Email = 'worker@erp.local';  Role = 2; RoleName = 'WarehouseWorker'; Status = 'Active' }
 )
 
 $results = foreach ($u in $users) {

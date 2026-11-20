@@ -1,19 +1,14 @@
-<div id="page-profile" class="space-y-6">
-  <h2 id="heading-profile" class="text-2xl font-bold text-slate-800">Мій профіль</h2>
+<div id="page-profile" class="erp-page">
+  <h2 id="heading-profile" class="erp-page-title">Мій профіль</h2>
 
-  <div id="card-personal" class="bg-white rounded-lg border p-6">
+  <div id="card-personal" class="erp-card-flat">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h3 id="heading-personal-data" class="text-lg font-semibold text-slate-800">Особисті дані</h3>
+      <h3 id="heading-personal-data" class="erp-section-title">Особисті дані</h3>
 
       @if (profile(); as p) {
-        <span class="flex items-center gap-2 text-sm text-slate-500">
+        <span class="flex items-center gap-2 erp-muted">
           Роль:
-          <span
-            [class]="
-              'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-              roleBadgeClass(p.role)
-            "
-          >
+          <span class="erp-badge" [class]="roleBadgeClass(p.role)">
             {{ roleLabel(p.role) }}
           </span>
         </span>
@@ -21,9 +16,9 @@
     </div>
 
     @if (isLoading()) {
-      <p id="loading-profile" class="mt-4 text-sm text-slate-500">Завантаження…</p>
+      <p id="loading-profile" class="erp-muted mt-4">Завантаження…</p>
     } @else if (loadError() !== null) {
-      <p id="error-profile" class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <p id="error-profile" class="erp-alert erp-alert--error mt-4">
         {{ loadError() }}
       </p>
     } @else {
@@ -56,7 +51,7 @@
         />
 
         @if (personalError() !== null) {
-          <p id="error-personal-data" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p id="error-personal-data" class="erp-alert erp-alert--error">
             {{ personalError() }}
           </p>
         }
@@ -81,7 +76,7 @@
     title="Підтвердіть зміну email"
   >
     <div class="space-y-4">
-      <p class="text-sm text-slate-600">
+      <p class="erp-text">
         Email є логіном для входу. Введіть поточний пароль, щоб змінити його на
         <span class="font-medium text-slate-900">{{ pendingEmail() }}</span>.
       </p>
@@ -94,12 +89,12 @@
       />
 
       @if (emailConfirmError() !== null) {
-        <p id="error-email-confirm" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p id="error-email-confirm" class="erp-alert erp-alert--error">
           {{ emailConfirmError() }}
         </p>
       }
 
-      <div class="flex justify-end gap-2 pt-2">
+      <div class="erp-modal-footer gap-2">
         <app-ui-button id="btn-cancel-email-change" variant="secondary" (click)="cancelEmailChange()">
           Скасувати
         </app-ui-button>
@@ -115,9 +110,9 @@
     </div>
   </app-ui-modal>
 
-  <div id="card-security" class="bg-white rounded-lg border p-6">
+  <div id="card-security" class="erp-card-flat">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h3 id="heading-security" class="text-lg font-semibold text-slate-800">Безпека</h3>
+      <h3 id="heading-security" class="erp-section-title">Безпека</h3>
 
       <button
         id="btn-toggle-password-form"
@@ -125,7 +120,7 @@
         (click)="togglePasswordForm()"
         [attr.aria-expanded]="isPasswordFormOpen()"
         aria-controls="password-form"
-        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:text-blue-800"
+        class="erp-btn-link"
       >
         @if (isPasswordFormOpen()) {
           <span aria-hidden="true">🔒</span> Згорнути
@@ -168,12 +163,12 @@
             />
           </div>
 
-          <p class="text-xs text-slate-500">
+          <p class="erp-muted text-xs">
             Мінімум 8 символів, щонайменше одна цифра та один спеціальний символ.
           </p>
 
           @if (passwordError() !== null) {
-            <p id="error-password" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p id="error-password" class="erp-alert erp-alert--error">
               {{ passwordError() }}
             </p>
           }

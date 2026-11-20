@@ -54,3 +54,100 @@ Authorization: Bearer {{token}}
 GET {{ERP.API_HostAddress}}/admin-only/
 Accept: application/json
 Authorization: Bearer {{token}}
+
+### --- Purchasing (Stage 20) ---
+# Purchasing is Admin/Manager only: use the Admin token from "Login Admin"
+# above (@token). The same calls return 403 with a WarehouseWorker token and
+# 401 without one. Numbers in the paths below assume a fresh demo database —
+# replace ids with the values your create calls returned.
+
+### Create supplier (Code is stored upper-case; Currency must be supported)
+POST {{ERP.API_HostAddress}}/api/purchasing/suppliers
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "code": "SUP-DEMO-001",
+  "name": "ТОВ Демо Постачальник",
+  "contactPerson": "Іван Петренко",
+  "email": "buyer@example.com",
+  "phone": "+380441234567",
+  "address": "Київ, вул. Хрещатик 1",
+  "paymentTermsDays": 14,
+  "deliveryTerms": "Нова Пошта",
+  "minOrderAmount": 1000,
+  "currency": "UAH",
+  "leadTimeDays": 5,
+  "notes": "Демо"
+}
+
+### Suppliers list (filters: query, active, page, pageSize)
+GET {{ERP.API_HostAddress}}/api/purchasing/suppliers?active=true&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Upsert a price row (Currency is inherited from the supplier)
+PUT {{ERP.API_HostAddress}}/api/purchasing/suppliers/1/items/1
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "unitCost": 42.50,
+  "minOrderQuantity": 1,
+  "leadTimeDays": 3
+}
+
+### Create a Draft purchase order (omit unitCost to use the active price)
+POST {{ERP.API_HostAddress}}/api/purchasing/orders
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "supplierId": 1,
+  "warehouseId": 1,
+  "expectedDeliveryDate": "2026-11-30",
+  "notes": "Демо-замовлення",
+  "items": [
+    { "itemId": 1, "quantity": 10 }
+  ]
+}
+
+### Draft -> Ordered
+POST {{ERP.API_HostAddress}}/api/purchasing/orders/1/order
+Authorization: Bearer {{token}}
+
+### Receive: Ordered -> Received, posts Inbound movements with Reference "PO-1"
+POST {{ERP.API_HostAddress}}/api/purchasing/orders/1/receive
+Authorization: Bearer {{token}}
+
+### Repost (Admin only): repair path, idempotent per document
+POST {{ERP.API_HostAddress}}/api/purchasing/orders/1/repost
+Authorization: Bearer {{token}}
+
+### Reorder rules (unpaged; targetQuantity must exceed minQuantity)
+GET {{ERP.API_HostAddress}}/api/purchasing/reorder-rules?active=true
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Create a reorder rule (unique warehouse + item pair)
+POST {{ERP.API_HostAddress}}/api/purchasing/reorder-rules
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "warehouseId": 1,
+  "itemId": 1,
+  "supplierId": 1,
+  "minQuantity": 5,
+  "targetQuantity": 20,
+  "isActive": true
+}
+
+### Suggestions: stock, threshold, suggested quantity, skip reason
+GET {{ERP.API_HostAddress}}/api/purchasing/reorder/suggestions
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Generate Draft orders for every triggered rule (grouped by supplier+warehouse)
+POST {{ERP.API_HostAddress}}/api/purchasing/reorder/generate
+Authorization: Bearer {{token}}

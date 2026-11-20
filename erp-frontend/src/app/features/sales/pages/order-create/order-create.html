@@ -1,28 +1,28 @@
-<div id="page-order-create" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-order-create" class="text-2xl font-bold text-slate-800">Нове замовлення</h2>
+<div id="page-order-create" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-order-create" class="erp-page-title">Нове замовлення</h2>
   </div>
 
   @if (loadError()) {
-    <p id="error-order-create" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p id="error-order-create" class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p id="loading-order-create" class="text-sm text-slate-500">Завантаження…</p>
+    <p id="loading-order-create" class="erp-muted">Завантаження…</p>
   } @else {
     <form id="form-order-create" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
       <div class="grid gap-4 md:grid-cols-3">
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700" for="warehouse">
+          <label class="erp-label" for="warehouse">
             Склад відвантаження
           </label>
           <select
             id="warehouse"
             [formControl]="form.controls.warehouseId"
             (change)="onWarehouseChange()"
-            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            class="erp-field w-full"
           >
             <option [ngValue]="null">— Оберіть склад —</option>
             @for (w of warehouses(); track w.id) {
@@ -45,22 +45,22 @@
       </div>
 
       <div formArrayName="items" class="space-y-3">
-        <h3 class="text-lg font-semibold text-slate-700">Товари</h3>
+        <h3 class="erp-section-title">Товари</h3>
 
         @for (row of itemsFormArray.controls; track $index; let i = $index) {
-          <div class="rounded-md border border-slate-200 p-3">
+          <div class="erp-form-row">
             <div
               [formGroup]="row"
               class="grid grid-cols-[1fr_120px_40px] items-end gap-3"
             >
               <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700" [for]="'item-' + i">
+                <label class="erp-label" [for]="'item-' + i">
                   Товар
                 </label>
                 <select
                   [id]="'item-' + i"
                   formControlName="itemId"
-                  class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  class="erp-field w-full"
                 >
                   <option [ngValue]="null">— Оберіть товар —</option>
                   @for (c of availableCatalog(i); track c.id) {
@@ -83,13 +83,13 @@
                 type="button"
                 (click)="removeItemRow(i)"
                 title="Видалити ряд"
-                class="pb-2 text-xl leading-none text-red-500 hover:text-red-700"
+                class="erp-icon-danger pb-2 text-xl leading-none"
               >
                 ✕
               </button>
             </div>
             @if (stockErrorMax(i) !== null) {
-              <p class="mt-2 text-sm text-red-500">Максимум: {{ stockErrorMax(i) }}</p>
+              <p class="erp-field-error mt-2">Максимум: {{ stockErrorMax(i) }}</p>
             }
           </div>
         }
@@ -99,8 +99,8 @@
         </div>
       </div>
 
-      <div class="flex items-center justify-between border-t border-slate-200 pt-4">
-        <p class="text-lg font-semibold text-slate-800">
+      <div class="erp-form-footer">
+        <p class="erp-section-title">
           Разом: {{ money(total()) }}
         </p>
         <div class="flex gap-3">
@@ -117,7 +117,7 @@
       </div>
 
       @if (saveError()) {
-        <p class="text-sm text-red-600">{{ saveError() }}</p>
+        <p class="erp-field-error">{{ saveError() }}</p>
       }
     </form>
   }

@@ -58,8 +58,8 @@ export class FinanceSummary {
 
   readonly expensesClass = (): string => {
     const s = this.summary();
-    if (!s) return 'text-slate-900';
-    return s.expenses > 0 ? 'text-rose-600' : 'text-slate-900';
+    if (!s) return 'erp-text';
+    return s.expenses > 0 ? 'erp-text-danger' : 'erp-text';
   };
 
   ngOnInit(): void {
@@ -108,7 +108,7 @@ export class FinanceSummary {
 
   netProfitClass(): string {
     const s = this.summary();
-    if (!s) return 'text-slate-900';
-    return s.netProfit >= 0 ? 'text-green-600' : 'text-red-600';
+    if (!s) return 'erp-text';
+    return s.netProfit >= 0 ? 'erp-text-success' : 'erp-text-danger';
   }
 }

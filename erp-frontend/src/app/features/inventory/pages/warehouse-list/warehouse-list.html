@@ -1,6 +1,6 @@
-<div id="page-warehouses" class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h2 id="heading-warehouses" class="text-2xl font-bold text-slate-800">Склади</h2>
+<div id="page-warehouses" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-warehouses" class="erp-page-title">Склади</h2>
   </div>
   <div class="flex items-center justify-between gap-3">
     <input
@@ -9,70 +9,62 @@
       placeholder="Пошук за назвою або містом..."
       [value]="search()"
       (input)="onSearch($event)"
-      class="w-64 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+      class="erp-field w-64"
     />
     <app-ui-button id="btn-add-warehouse" (click)="openCreate()">Додати склад</app-ui-button>
   </div>
 
   @if (loadError()) {
-    <p class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <p class="erp-alert erp-alert--error">
       {{ loadError() }}
     </p>
   }
 
   @if (isLoading()) {
-    <p class="text-sm text-slate-500">Завантаження…</p>
+    <p class="erp-muted">Завантаження…</p>
   } @else {
-    <div class="overflow-x-auto shadow sm:rounded-lg bg-white border border-gray-200">
-      <table id="table-warehouses" class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-slate-50">
+    <div class="erp-table-wrap">
+      <table id="table-warehouses" class="erp-table">
+        <thead class="erp-thead">
           <tr>
-            <th class="px-6 pt-3 pb-4 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button
-                type="button"
-                (click)="toggleSort('name')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
-              >
+            <th class="erp-th pb-4">
+              <button type="button" (click)="toggleSort('name')" class="erp-th-sort">
                 Назва
                 <span aria-hidden="true">{{ sortArrow('name') }}</span>
               </button>
             </th>
-            <th class="px-6 pt-3 pb-4 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-              <button
-                type="button"
-                (click)="toggleSort('location')"
-                class="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
-              >
+            <th class="erp-th pb-4">
+              <button type="button" (click)="toggleSort('location')" class="erp-th-sort">
                 Локація
                 <span aria-hidden="true">{{ sortArrow('location') }}</span>
               </button>
             </th>
-            <th class="px-6 pt-3 pb-4 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+            <th class="erp-th pb-4">
               Дії
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="erp-tbody">
           @for (w of filteredWarehouses(); track w.id) {
-            <tr class="hover:bg-slate-50 cursor-pointer" (click)="toggleStocks(w)">
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
+            <tr class="erp-tr cursor-pointer" (click)="toggleStocks(w)">
+              <td class="erp-td">
                 <button
                   type="button"
                   (click)="$event.stopPropagation(); openStocks(w)"
-                  class="font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                  class="erp-link"
                 >
                   {{ w.name }}
                 </button>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-800">
+              <td class="erp-td">
                 {{ w.location }}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
+              <td class="erp-td">
                 <button
                   type="button"
                   (click)="$event.stopPropagation(); openEdit(w)"
                   title="Редагувати"
-                  class="mr-3 hover:opacity-70"
+                  class="erp-icon-btn mr-3"
                 >
                   ✏️
                 </button>
@@ -80,48 +72,48 @@
                   type="button"
                   (click)="$event.stopPropagation(); askDelete(w)"
                   title="Видалити"
-                  class="hover:opacity-70"
+                  class="erp-icon-btn"
                 >
                   🗑️
                 </button>
               </td>
             </tr>
             @if (isExpanded(w.id)) {
-              <tr class="bg-slate-100">
+              <tr class="erp-row-expanded">
                 <td colspan="3" class="px-6 py-4">
                   @if (isLoadingStocks(w.id)) {
                     <div class="space-y-2" aria-label="Завантаження залишків">
-                      <div class="h-4 animate-pulse rounded bg-slate-200"></div>
-                      <div class="h-4 animate-pulse rounded bg-slate-200"></div>
-                      <div class="h-4 animate-pulse rounded bg-slate-200"></div>
+                      <div class="erp-skeleton h-4"></div>
+                      <div class="erp-skeleton h-4"></div>
+                      <div class="erp-skeleton h-4"></div>
                     </div>
                   } @else if (stocksErrorFor(w.id) !== null) {
-                    <p class="text-sm text-red-600">{{ stocksErrorFor(w.id) }}</p>
+                    <p class="erp-field-error">{{ stocksErrorFor(w.id) }}</p>
                   } @else if (stocksFor(w.id).length === 0) {
-                    <p class="text-sm text-slate-500">На складі немає товарів.</p>
+                    <p class="erp-muted">На складі немає товарів.</p>
                   } @else {
-                    <table class="min-w-full divide-y divide-gray-200 rounded-md border border-gray-200 bg-white">
+                    <table class="erp-subtable">
                       <thead>
                         <tr>
-                          <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200">
+                          <th class="erp-subth">
                             Код
                           </th>
-                          <th class="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200">
+                          <th class="erp-subth">
                             Назва
                           </th>
-                          <th class="px-4 py-2 text-center text-xs font-medium text-slate-400 uppercase tracking-wider border-b border-gray-200">
+                          <th class="erp-subth erp-subth--center">
                             Кількість
                           </th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-gray-200">
+                      <tbody class="erp-tbody">
                         @for (s of previewStocksFor(w.id); track s.id) {
                           <tr>
-                            <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800">
+                            <td class="erp-subtd">
                               {{ s.itemCode }}
                             </td>
-                            <td class="px-4 py-2 text-sm text-slate-800">{{ s.itemName }}</td>
-                            <td class="px-4 py-2 whitespace-nowrap text-sm text-slate-800 text-center">
+                            <td class="erp-subtd erp-td--wrap">{{ s.itemName }}</td>
+                            <td class="erp-subtd erp-subtd--center">
                               {{ s.quantity }}
                             </td>
                           </tr>
@@ -131,7 +123,7 @@
                     <button
                       type="button"
                       (click)="openStocks(w)"
-                      class="mt-3 text-sm font-medium text-blue-600 hover:text-blue-800"
+                      class="erp-link mt-3 text-sm"
                     >
                       Всього товарів: {{ stocksFor(w.id).length }}. Перейти до повного списку та операцій →
                     </button>
@@ -141,7 +133,7 @@
             }
           } @empty {
             <tr>
-              <td colspan="3" class="px-6 py-8 text-center text-sm text-slate-500">
+              <td colspan="3" class="erp-empty">
                 @if (search().trim() !== '') {
                   Нічого не знайдено
                 } @else {
@@ -171,9 +163,9 @@
       placeholder="Напр. Київ, вул. Складська, 1"
     />
     @if (saveError()) {
-      <p id="error-warehouse-form" class="text-sm text-red-600">{{ saveError() }}</p>
+      <p id="error-warehouse-form" class="erp-field-error">{{ saveError() }}</p>
     }
-    <div class="flex justify-end gap-3 pt-2">
+    <div class="erp-modal-footer">
       <app-ui-button id="btn-cancel-warehouse" variant="secondary" (click)="showModal.set(false)">Скасувати</app-ui-button>
       <app-ui-button
         id="btn-save-warehouse"
@@ -188,10 +180,10 @@
 </app-ui-modal>
 
 <app-ui-modal id="modal-delete-warehouse" [(isOpen)]="showDeleteModal" title="Видалити склад">
-  <p class="text-sm text-slate-600">
+  <p class="erp-text">
     Видалити склад «{{ deleteTarget()?.name }}»? Цю дію не можна скасувати.
   </p>
-  <div class="flex justify-end gap-3 pt-4">
+  <div class="erp-modal-footer pt-4">
     <app-ui-button id="btn-cancel-delete-warehouse" variant="secondary" (click)="showDeleteModal.set(false)">Скасувати</app-ui-button>
     <app-ui-button
       id="btn-delete-warehouse"

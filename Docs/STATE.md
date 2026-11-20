@@ -1,0 +1,446 @@
+# Session state
+
+## Current work: frontend styling refactor (Stage 20 complete)
+
+Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
+The frontend-wide `erp-*` styling refactor is documented in the section below; the next
+feature stage is Stage 21 — CRM.
+
+### Completed
+
+**Step 1 — backend module skeleton + Inventory prep** (2026-11-17, committed)
+
+- New `ERP.Modules.Purchasing` (net10.0) referenced from `ModuloERP.slnx` and `ERP.API`;
+  packages match Finance (EF Core Design 10.0.12, Npgsql 10.0.3, MediatR 14.2.0,
+  FluentValidation.DependencyInjectionExtensions 12.1.1).
+- `PurchasingDbContext` on schema `purchasing` with `Suppliers`, `SupplierItems`,
+  `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; Fluent configurations with
+  `numeric(14,2)`, enum-as-string, unique/filter indexes.
+- Entities intentionally **minimal**: steps 2/3/5 add the remaining columns and their
+  own migrations.
+- Inventory: `StockMovement.Reference` (`varchar(100)`, nullable) + filtered unique
+  index `(Reference, ItemId)`.
+- Wiring: `DbContextExtension`, new `PurchasingExtension` (validator scan only),
+  `Program.cs`, `ConfigureMediatR`, `appsettings.json` `Purchasing` section,
+  `TestFixture` migrates the new context and sets `Purchasing:AutoReorderEnabled=false`.
+- Migrations generated and applied to the dev database:
+  `20261117094250_InitialPurchasing`, `20261117094256_AddStockMovementReference`
+  (the dev DB was also behind on `AddStockMovements`, which was applied then).
+- Verification: `dotnet build` clean; `dotnet test ERP.IntegrationTests` → 87/87 passed;
+  `detect-changes --scope all` → medium risk, affected flows `AdjustStock`/`TransferStock`
+  (covered by tests).
+
+**Step 2 — suppliers, terms and price lists** (2026-11-17, committed as `0369b0b`)
+
+- `Supplier` extended with the full column set (contact/address, `PaymentTermsDays`,
+  `DeliveryTerms`, `MinOrderAmount`, `Currency` DB default `"UAH"`, `LeadTimeDays`,
+  `Notes`, timestamps); `SupplierItem` gains `MinOrderQuantity` (DB default 1) and
+  `LeadTimeDays?`. Configurations updated; added `IX_Suppliers_Email`.
+- DTOs: `SupplierDto`, `SupplierDetailsDto`, `SupplierItemDto`, `SaveSupplierDto`,
+  `UpsertSupplierItemDto`, `SupplierQuery`, `PagedResult<T>`; `Constants/SupportedCurrencies`
+  (UAH/USD/EUR/PLN).
+- `ISupplierService`/`SupplierService`: ILike search over name/code/email, active filter,
+  paging clamped 1–100, read-join to `core."Items"` for price-list codes/names (`"—"`
+  fallback), unknown `ItemId` → 404. `Code` normalised upper-case (case-insensitive
+  uniqueness via the unique index). Supplier delete = soft deactivate + retires its price
+  rows. Supplier currency change cascades to its price rows.
+- Validators `SaveSupplierValidator`, `UpsertSupplierItemValidator` (Ukrainian messages).
+- `SuppliersController` at `api/purchasing/suppliers` — 8 routes, `[Authorize(Roles =
+  "Admin,Manager")]`.
+- `PurchasingExtension` registers `ISupplierService`.
+- Migration `20261117112726_AddSupplierTerms` generated and applied to the dev DB.
+- `ERP.IntegrationTests/SupplierTests.cs`: 10 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 97/97`;
+  `detect-changes --scope all` → low risk, 0 affected processes.
+
+**Step 3 — purchase orders** (2026-11-17, committed as `d8135c6`)
+
+- `PurchaseOrder` extended: `SupplierName` snapshot, `Source` (`Manual`/`AutoReorder`),
+  `ExpectedDeliveryDate` (`date`/`DateOnly?`), `Notes`, `CreatedBy`, `OrderedAt?`,
+  `ReceivedAt?`, `CancelledAt?`; `Status` narrowed to `varchar(20)`; new index
+  `(WarehouseId, Status)`. `PurchaseOrderItem` gains `ItemCode`/`ItemName` snapshots.
+- New `Enums/PurchaseOrderSource.cs`; `PurchaseOrderStatus` transitions per plan
+  (Draft→Ordered|Cancelled, Ordered→Received|Cancelled, terminal Received/Cancelled,
+  same-status no-op).
+- DTOs: `CreatePurchaseOrderDto` (+ item input with optional `UnitCost`), `PurchaseOrderDto`,
+  `PurchaseOrderDetailsDto`, `PurchaseOrderItemDto`, `PurchaseOrderQuery`
+  (`status`, `supplierId`, `warehouseId`, `fromDate`, `toDate`, paging).
+- `IPurchaseOrderService`/`PurchaseOrderService`: active-supplier check (400), warehouse
+  existence via read-only `InventoryDbContext` (404), item existence in Core (404),
+  duplicate `ItemId` grouping, price from request → active `SupplierItem` → 400,
+  snapshots + totals in supplier currency, Draft-only update (line replacement),
+  two-phase number (`TMP-…` → `PO-{yyyy}-{id:D6}`) inside one transaction,
+  status transitions with timestamps. `receive` was status-only in Step 3.
+- Validators `CreatePurchaseOrderValidator` (+ item validator); `PurchaseOrdersController`
+  at `api/purchasing/orders` (7 routes, Admin/Manager only).
+- `PurchasingExtension` registers `IPurchaseOrderService`.
+- Migration `20261117133422_AddPurchaseOrderDetails` generated and applied to the dev DB.
+- `ERP.IntegrationTests/PurchaseOrderTests.cs`: 15 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 112/112`;
+  `detect-changes --scope all` → medium risk, 3 affected flows — all new
+  (`CreateOrder → PurchaseOrder(Item)`, `UpdateOrder → PurchaseOrderItem`), no
+  pre-existing flow touched.
+
+**Step 4 — receiving + Inventory integration** (2026-11-17, committed as `3496cfd`)
+
+- `ERP.Core/Events/PurchaseOrderReceivedEvent.cs` (immutable, items carry
+  `ItemId`/`Quantity`/`UnitCost`/`Currency`).
+- `PurchaseOrderService`: injects `IMediator` + `ILogger`; `ReceiveOrderAsync(id,
+  receivedBy)` commits `Received`/`ReceivedAt` **first**, then publishes the event in
+  `try/catch` (a failing Inventory handler is logged, not returned; repeat receive is a
+  no-op without republishing). New `RepostAsync(id, actor)` for `Received` orders only
+  (else 400).
+- `PurchaseOrdersController`: `receive` passes the JWT actor; new
+  `POST /{id}/repost` with method-level `[Authorize(Roles = "Admin")]`.
+- Inventory `EventHandlers/PurchaseOrderReceivedEventHandler.cs`: document-level
+  idempotency on `Reference = "PO-{id}"`, `Stock` upsert by `(WarehouseId, ItemId)`,
+  `Inbound` movements (`SourceWarehouseId`, `TargetWarehouseId = null`), one
+  `SaveChanges`. Discovered automatically (Inventory assembly already registered).
+- `StockMovementDto` + `InventoryService.GetMovementsAsync` expose `Reference`, so the
+  journal shows `PO-…`.
+- `TestFixture.LoginAsAdminAsync()` added for the Admin-only repost test.
+- No migration: `Reference` + unique index `(Reference, ItemId)` came from Step 1.
+- `ERP.IntegrationTests/PurchaseReceiptTests.cs`: 9 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 121/121`;
+  `detect-changes --scope all` → high risk, 12 affected flows — all new/changed
+  (`ReceiveOrder`/`RepostOrder`, `GetMovements`); `AdjustStock`/`TransferStock`
+  untouched.
+
+### Modified files (step 3)
+
+- `ERP.Modules.Purchasing/Entities/{PurchaseOrder,PurchaseOrderItem}.cs`
+- `ERP.Modules.Purchasing/Enums/PurchaseOrderSource.cs`, new
+- `ERP.Modules.Purchasing/Data/Configurations/{PurchaseOrder,PurchaseOrderItem}Configuration.cs`
+- `ERP.Modules.Purchasing/Data/Migrations/*AddPurchaseOrderDetails*` (+ snapshot), new
+- `ERP.Modules.Purchasing/DTOs/{CreatePurchaseOrderDto,CreatePurchaseOrderItemDto,PurchaseOrderDto,PurchaseOrderDetailsDto,PurchaseOrderItemDto,PurchaseOrderQuery}.cs`, new
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`, new
+- `ERP.Modules.Purchasing/Validators/CreatePurchaseOrderValidator.cs`, new
+- `ERP.API/Controllers/PurchaseOrdersController.cs`, new
+- `ERP.API/Extensions/PurchasingExtension.cs`
+- `ERP.IntegrationTests/PurchaseOrderTests.cs`, new
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+### Modified files (step 4)
+
+- `ERP.Core/Events/PurchaseOrderReceivedEvent.cs`, new
+- `ERP.Modules.Inventory/EventHandlers/PurchaseOrderReceivedEventHandler.cs`, new
+- `ERP.Modules.Inventory/DTOs/StockMovementDto.cs` (+ `Reference`)
+- `ERP.Modules.Inventory/Services/InventoryService.cs` (map `Reference`)
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`
+  (mediator/logger, receive actor, repost)
+- `ERP.API/Controllers/PurchaseOrdersController.cs` (actor + `/repost`)
+- `ERP.IntegrationTests/TestFixture.cs` (`LoginAsAdminAsync`)
+- `ERP.IntegrationTests/PurchaseReceiptTests.cs`, new
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 5 — reorder points and automatic drafts** (2026-11-17, committed as `8d04aa7`)
+
+- No migration: `ReorderRules` (all columns + unique `(WarehouseId, ItemId)`) came from
+  Step 1's `InitialPurchasing`.
+- DTOs: `ReorderRuleDto`, `ReorderRuleQuery` (active/warehouseId/supplierId, no paging),
+  `SaveReorderRuleDto` (includes `IsActive` so PUT can reactivate), `ReorderSuggestionDto`,
+  `ReorderGenerationResultDto`, `ReorderGeneratedOrderDto`, `ReorderSkippedItemDto`.
+- `IReorderService`/`ReorderService`: rule CRUD with soft deactivate; suggestions evaluate
+  every active rule in four batch queries (stock, catalog, supplier, active price) plus one
+  open-order query. Check order: sufficient stock → no price → open order → suggested.
+  Reasons are strings (`Достатньо на складі`, `Немає прайсу`, `Вже є відкрите замовлення`).
+  `suggested = max(Target − current, MinOrderQuantity)`, only when `current <= MinQuantity`.
+- `GenerateDraftsAsync(actor)`: groups candidates by `(SupplierId, WarehouseId)`, builds
+  `CreatePurchaseOrderDto` with explicit `UnitCost`, one Purchasing transaction; reports
+  only triggered-but-skipped rules (healthy rules are not noise).
+- `PurchaseOrderService.CreateOrderAsync(dto, actor, PurchaseOrderSource source)`: source
+  is now a parameter (controller passes `Manual`); the method joins an ambient transaction
+  instead of starting a nested one, so a reorder run is all-or-nothing.
+- Controllers: `ReorderRulesController` (`api/purchasing/reorder-rules`, GET/POST/PUT/DELETE)
+  and `ReorderController` (`api/purchasing/reorder`: `suggestions`, `generate`).
+- `SaveReorderRuleValidator`: ids > 0, `MinQuantity >= 0`, `TargetQuantity > MinQuantity`.
+- `ERP.API/BackgroundServices/ReorderBackgroundService.cs`: registered unconditionally in
+  `PurchasingExtension`, exits immediately unless `Purchasing:AutoReorderEnabled=true`;
+  first run after 30 s, then `Purchasing:ReorderIntervalHours` (default 24, min 1 min);
+  scope + `IReorderService`, actor `auto-reorder`, `try/catch` + log.
+- `ERP.IntegrationTests/ReorderTests.cs`: 16 tests.
+- Verification: `dotnet build` clean; full suite `Passed! 137/137`;
+  `detect-changes --scope all` → high risk, 9 affected flows — `Generate` (new) and
+  `CreateOrder` (source/transaction); all `CreateOrder` tests still pass.
+
+### Modified files (step 5)
+
+- `ERP.Modules.Purchasing/DTOs/{ReorderRuleDto,ReorderRuleQuery,SaveReorderRuleDto,ReorderSuggestionDto,ReorderGenerationResultDto,ReorderGeneratedOrderDto,ReorderSkippedItemDto}.cs`, new
+- `ERP.Modules.Purchasing/Services/{IReorderService,ReorderService}.cs`, new
+- `ERP.Modules.Purchasing/Validators/SaveReorderRuleValidator.cs`, new
+- `ERP.Modules.Purchasing/Services/{IPurchaseOrderService,PurchaseOrderService}.cs`
+  (source parameter, ambient transaction)
+- `ERP.API/Controllers/{ReorderRulesController,ReorderController}.cs`, new
+- `ERP.API/Controllers/PurchaseOrdersController.cs` (passes `PurchaseOrderSource.Manual`)
+- `ERP.API/BackgroundServices/ReorderBackgroundService.cs`, new
+- `ERP.API/Extensions/PurchasingExtension.cs` (register service + hosted service)
+- `ERP.IntegrationTests/ReorderTests.cs`, new
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 6 — frontend models, service, routing and navigation** (2026-11-18, uncommitted)
+
+- `features/purchasing/models/purchasing.models.ts`: `PurchaseOrderStatus` (0 Draft … 3
+  Cancelled) and `PurchaseOrderSource` (0 Manual, 1 AutoReorder) as numeric enums, a
+  generic `PagedResult<T>`, supplier/price-list models, order models, reorder models —
+  each with a `// Mirrors <Dto>` comment, camelCase, `DateOnly` as `yyyy-MM-dd` strings.
+- `features/purchasing/services/purchasing.ts` (`PurchasingService`, `inject(ApiService)`):
+  suppliers (list/detail/create/update/deactivate), price list (read/upsert/delete),
+  orders (list/detail/create/update/`order`/`cancel`/`receive`/`repost`), reorder rules
+  (list/create/update/deactivate), `getReorderSuggestions`, `generateReorderDrafts`.
+  Status transitions POST a `null` body.
+- `features/purchasing/purchasing.routes.ts` (`PURCHASING_ROUTES`): `''` → `orders`
+  redirect, `orders/create`, `orders`, `suppliers`, `suppliers/:id`, `reorder` with
+  Ukrainian titles; `app.routes.ts` lazy-loads it as `purchasing`.
+- Sidebar: `nav-purchasing` (`🚚 Закупівлі`) right after «Продажі», wrapped in
+  `@if (isAdminOrManager())` — same precedent as Finance, the API is the real guard.
+- Five page shells (`PurchaseOrderList`, `PurchaseOrderCreate`, `SupplierList`,
+  `SupplierDetails`, `ReorderRules`) at their final paths — `OnPush`, page/heading ids,
+  «Розділ у розробці»; Steps 7–9 replace the bodies. They exist now so the lazy route
+  compiles.
+- `shared/utils/format.ts`: `formatQuantity` (`Intl.NumberFormat('uk-UA')`, max 3
+  decimals, no padding); `formatCurrency` already existed from Stage 19.
+- Specs: `services/purchasing.spec.ts` (18 cases — URLs, verbs, bodies, query params,
+  `false`/`0` kept, empty filters dropped), `purchasing.routes.spec.ts` (3 cases).
+- Also fixed a stale Stage 19 spec: `sales/pages/order-list/order-list.spec.ts` lacked
+  `paymentStatus`, which broke the whole `ng test` build (unrelated to this step).
+- Verification: `npm ci` (node_modules was missing `@angular/cdk`), `npx ng build` clean
+  with the `purchasing-routes` lazy chunk, `npx ng test --watch=false` → 39 files /
+  230 tests passed.
+
+### Modified files (step 6)
+
+- `erp-frontend/src/app/features/purchasing/models/purchasing.models.ts`, new
+- `erp-frontend/src/app/features/purchasing/services/purchasing.ts` (+ `.spec.ts`), new
+- `erp-frontend/src/app/features/purchasing/purchasing.routes.ts` (+ `.spec.ts`), new
+- `erp-frontend/src/app/features/purchasing/pages/{purchase-order-list,purchase-order-create,supplier-list,supplier-details,reorder-rules}/`, new shells
+- `erp-frontend/src/app/app.routes.ts` (lazy `purchasing`)
+- `erp-frontend/src/app/layout/sidebar/sidebar.html` (`nav-purchasing`)
+- `erp-frontend/src/app/shared/utils/format.ts` + `format.spec.ts` (`formatQuantity`)
+- `erp-frontend/src/app/features/sales/pages/order-list/order-list.spec.ts` (`paymentStatus`)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 7 — frontend suppliers and price lists** (2026-11-18, uncommitted)
+
+- `SupplierList` (replaces the shell): search (`query`), 3-state status filter
+  (`all`/`active`/`inactive` → `active: null|true|false`), paging (20/page, «N–M з total»),
+  create/edit modal, deactivate confirmation. The table is hand-rolled: `UiTable` projects
+  the actions `ng-content` once, so per-row links/badges/icon buttons would repeat.
+- Edit fetches `getSupplier(id)` first — address/notes/terms are not in the list row.
+  Text fields are trimmed **before** validation, so a pasted `" new@example.com "` passes
+  the email pattern instead of failing on the padding.
+- Validators mirror `SaveSupplierValidator` exactly (Code ≤32, Name ≤200, contact ≤200,
+  email regex, phone `^[0-9+\-()\s]{5,50}$`, address ≤300, terms ≥0, delivery ≤200,
+  min order ≥0, currency ∈ UAH/USD/EUR/PLN, lead time ≥0, notes ≤1000). Phone uses the
+  backend pattern, not the Ukrainian mobile mask (suppliers publish landlines).
+- `SupplierDetails` (replaces the shell): read-only terms card, status badge, back link,
+  price-list table showing active **and** retired rows (the API returns both) with a
+  badge; add/edit modal with a catalog search + picker that excludes already-priced
+  items; delete confirmation. Inactive supplier → amber banner, add/edit/delete disabled.
+- Upsert sends only `{unitCost, minOrderQuantity, leadTimeDays}`; currency is inherited
+  and shown as a hint. Rows are keyed by `itemId`.
+- `readErrorMessage(err, fallback)` moved into `core/utils/http-error.ts` (was copied
+  into four pages) and used by both new pages; the old copies are untouched.
+- Specs: `supplier-list.spec.ts` (14), `supplier-details.spec.ts` (13),
+  `http-error.spec.ts` (+4). Verification: `npx ng build` clean;
+  `npx ng test --watch=false` → 41 files / 261 tests passed.
+
+### Modified files (step 7)
+
+- `erp-frontend/src/app/features/purchasing/pages/supplier-list/supplier-list.{ts,html,css}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/pages/supplier-details/supplier-details.{ts,html,css}` (+ `.spec.ts`)
+- `erp-frontend/src/app/core/utils/http-error.ts` (+ `readErrorMessage`, `.spec.ts` extended)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 8 — frontend purchase orders and receiving** (2026-11-18, uncommitted)
+
+- `PurchaseOrderList` (replaces the shell): filters (status incl. `Draft = 0`, supplier,
+  warehouse, period), 20/page paging, expandable rows that fetch `getOrder(id)` once and
+  cache the lines, status badges (Draft slate, Ordered blue, Received green, Cancelled red),
+  an «авто» badge for `AutoReorder` drafts, and the action matrix from the backend's
+  `AllowedTransitions`: Draft → edit/order/cancel, Ordered → receive/cancel,
+  Received → repost (Admin only), Cancelled → none.
+- «Склад» maps `warehouseId` → name via `InventoryService.getWarehouses()` (the DTO has no
+  `WarehouseName`); unknown ids render `#id`. Sorting is client-side over the loaded page
+  (`sortRows`), since `PurchaseOrderQuery` has no sort parameters.
+- Receiving goes through a confirmation modal (lines, warehouse, Inbound warning). It stays
+  open on failure with the backend message and a working retry button. Repost is a direct
+  action + toast — the handler is idempotent (`Reference = "PO-{id}"`).
+- `PurchaseOrderCreate` (new + `orders/:id/edit`): supplier/warehouse/expected date/notes
+  plus a `FormArray` of lines. One search box narrows every row's item options; each row
+  excludes items already picked elsewhere. Picking an item autofills `unitCost` from the
+  supplier's **active** price row (empty → the form blocks until a manual price is entered,
+  so the backend never has to guess). Manual override and live line/subtotal recalculation.
+- Supplier change resets the lines (prices belong to the supplier). `MinOrderQuantity` is
+  an amber hint, not a validator (the backend doesn't enforce it). A non-Draft order is
+  locked behind an amber banner with the form disabled; a deactivated supplier blocks saving
+  with its own banner (the backend's `GetActiveSupplierAsync` would reject it).
+- Added `formatDateOnly` to `shared/utils/format.ts` (anchors `DateOnly` to local midnight,
+  no UTC day shift) with 3 specs.
+- Specs: `purchase-order-list.spec.ts` (19), `purchase-order-create.spec.ts` (17),
+  `purchasing.routes.spec.ts` (+1 route, +1 ordering assertion), `format.spec.ts` (+3).
+  Verification: `npx ng build` clean; `npx ng test --watch=false` → 43 files / 301 tests.
+
+### Modified files (step 8)
+
+- `erp-frontend/src/app/features/purchasing/pages/purchase-order-list/purchase-order-list.{ts,html}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/pages/purchase-order-create/purchase-order-create.{ts,html}` (+ `.spec.ts`)
+- `erp-frontend/src/app/features/purchasing/purchasing.routes.ts` (+ `.spec.ts`)
+- `erp-frontend/src/app/shared/utils/format.ts` (+ `formatDateOnly`, `.spec.ts` extended)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 9 — frontend reorder rules and auto-reorder** (2026-11-18, uncommitted)
+
+- `ReorderRules` (replaces the shell at `/purchasing/reorder`) has three sections: «Правила»,
+  «Пропозиції» and a «Результат генерації» panel that appears after a run.
+- The rules endpoint returns a plain array (unpaged), so status/warehouse/supplier filters go
+  to the backend and the text search (`itemCode`, `itemName`, `supplierName`, `warehouseName`)
+  narrows the already-loaded array without another request.
+- Deactivate goes through a confirmation modal (`DELETE`); reactivate is a direct `PUT` with
+  the row's own values and `isActive: true` — there is nothing to edit.
+- `Target > Min` is a **group** validator (`targetAboveMin`), not a control validator: a
+  control error would fall through to `UiInput`'s generic «Некоректне значення» text. The
+  message renders as soon as the rule breaks, because the same error disables Save (a
+  touched-only message would be unreachable).
+- The supplier select lists inactive suppliers disabled and flagged «(неактивний)», except
+  the currently selected one (the backend rejects inactive suppliers with 400 and its message
+  is shown inline). The item search never hides the current selection.
+- Generate is behind a confirmation modal (it creates real drafts) and is disabled when no
+  suggestion has `canGenerate`. On success the result panel lists created drafts (linking to
+  the orders list) and skipped items with reasons, and the suggestions reload — pairs with a
+  new open order immediately flip to «Вже є відкрите замовлення».
+- The optional Analytics `low-stock` cross-reference was deliberately skipped: the
+  suggestions panel already gives the per-rule view and generation uses per-rule thresholds.
+- Specs: `reorder-rules.spec.ts` (19). Verification: `npx ng build` clean;
+  `npx ng test --watch=false` → 44 files / 320 tests.
+
+### Modified files (step 9)
+
+- `erp-frontend/src/app/features/purchasing/pages/reorder-rules/reorder-rules.{ts,html}` (+ `.spec.ts`)
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+**Step 10 — roles, documentation and final verification** (2026-11-19)
+
+- `ERP.IntegrationTests/PurchasingAuthTests.cs` (3 tests) closes the two real gaps: `POST
+  /orders/{id}/repost` had no auth test (it is Admin-only, and the Manager test now pins the
+  403), and there was no positive Manager test for purchasing at all. Anonymous 401 covers
+  suppliers, orders, reorder-rules, suggestions, generate, receive and repost; the Worker 403
+  test builds a real `Ordered` order first so the refusal is provably the role gate.
+- `README.md` brought up to Stages 1–20: status paragraph, 140/320 test counts, architecture
+  tree (`ERP.Modules.Finance`/`Purchasing`, new controllers, events, extensions), `purchasing`
+  schema row, `StockMovement.Reference`, stage table rows 19–20, 26 purchasing endpoints in the
+  API Reference, migrations verify line, DI list, and a purchasing event-flow note. The
+  "Adding a new module" guide was rewritten from Finance to Stage 21 CRM because Finance is
+  already implemented (AGENTS.md flagged this as stale).
+- `ERP.API/ERP.API.http` gained a full purchasing walkthrough: supplier → price → draft →
+  order → receive → repost → rule → suggestions → generate, with the 403/401 note.
+- Dark theme: `styles.css` now overrides the colored status badges (`bg-*-100`/`text-*-800` for
+  green/amber/blue/red/indigo/purple), amber warning banners, the green success banner and
+  action links. This was an app-wide gap (sales, movements, profile, purchasing) — the Stage 20
+  pages only made it visible.
+- Verification: `dotnet test ERP.IntegrationTests` → 140/140; `npx ng test --watch=false` →
+  44 files / 320 tests; `npx ng build` clean with the `purchasing-routes` lazy chunk.
+- The manual browser E2E was **not** performed in this session; its scenario is covered by
+  `PurchaseReceiptTests` and `ReorderTests`.
+
+### Modified files (step 10)
+
+- `ERP.IntegrationTests/PurchasingAuthTests.cs` (new)
+- `erp-frontend/src/styles.css`
+- `README.md`, `ERP.API/ERP.API.http`
+- `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md`, `Docs/STATE.md`
+
+## Frontend styling refactor (2026-11-19)
+
+App-wide move of the shared visual language out of templates and into
+`erp-frontend/src/styles.css`. Every module now uses semantic `erp-*` classes; inline
+Tailwind is limited to layout (`flex`, `gap-3`, `w-56`), per-instance overrides and the
+deliberate dark-chrome sidebar. Documented in `erp-frontend/AGENTS.md`.
+
+### `styles.css` layer model
+
+1. **Design tokens** — CSS custom properties on `:root`, re-declared under `.dark`
+   (surfaces, borders, text, links/actions, field errors, alert and badge palettes).
+   Every colour is a `var(--erp-*)`; components never `@apply bg-white`, so the theme
+   flip is automatic.
+2. **`@layer components`** — the `erp-*` semantic layer: page/card/section shells,
+   tables (`erp-table`/`erp-th`/`erp-td`/`erp-subtable`/`erp-subth`/`erp-subtd`),
+   form controls (`erp-field`, `erp-label`, `erp-field-error`, `erp-checkbox`),
+   buttons (`erp-btn--{primary,secondary,danger,success}`), badges
+   (`erp-badge--{success,warning,info,danger,neutral,accent,purple}`), links, modals,
+   menus, pagination, toasts, app shell and header.
+3. **Dark shims** — a 7-rule unlayered `.dark` block for the few raw utilities that
+   must keep per-instance meaning: `bg-red-50` (depleted-stock row), `bg-slate-100`
+   (read-only field), `text-slate-800/900` (inline emphasis) and the signed movement
+   amount colours `text-green-700`/`text-red-700`/`text-blue-600|700`.
+   The previous ~190-line legacy `.dark` override block was deleted.
+
+Utilities beat components, so `erp-card w-96`, `erp-td--right`, `bg-red-50`,
+`text-2xl` and `w-36` still override the class defaults. `erp-tr` sets only the hover
+background, which is what keeps `UiTable.rowClass` utilities working.
+
+### Commits
+
+| # | Hash | Scope |
+|---|---|---|
+| 1 | `89f4d4d` | tokens + full `erp-*` component layer in `styles.css` (no template changes) |
+| 2 | `868e973` | shared components: `ui-button`, `ui-table`, `ui-modal`, `ui-input`, `ui-toasts`, `auth-card` |
+| 3 | `558d72c` | catalog, dashboard, movements |
+| 4 | `85c6627` | inventory (stock management, warehouses) + sales (orders) |
+| 5 | `1046acf` | profile + auth (login, register) |
+| 6 | `d07c322` | finance (invoices, rates, summary, transactions) + badge maps |
+| 7 | `0eaa7fc` | purchasing (suppliers, purchase orders, reorder rules) |
+| 8 | `c80c43c` | app shell + header, `themeOptionClass()` rewritten |
+| 9 | — | legacy `.dark` prune, `erp-frontend/AGENTS.md` rewrite, this entry |
+
+### Notes (styling refactor)
+
+- Spec class assertions were updated alongside the templates: `ui-button.spec.ts`,
+  `movement-list.spec.ts`, `order-list.spec.ts`, `user-profile.spec.ts`.
+  Deliberately preserved assertions: `w-36`, `bg-red-50`, `max-w-[400px]`,
+  `space-y-4`, `[&_button]:w-full`.
+- The sidebar stays permanent dark chrome (`bg-slate-900`/`border-slate-700`/
+  `text-slate-400`) and does not flip with the theme.
+- The `StockMovement.reference` field and the «Постачальник» column landed in the same
+  working tree and were bundled into commit 3.
+- Verification after every commit: `npx ng build` clean, `npx ng test --watch=false`
+  → 44 files / 320 tests. CSS bundle 42 927 → 42 138 bytes after the prune.
+- No manual light/dark/mobile browser pass was done.
+
+### Next step
+
+Stage 20 and the styling refactor are complete. Next is **Stage 21 — CRM / customers /
+loyalty** (`Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`). Follow the same module
+recipe the README developer guide now describes (own `crm` schema, `CrmDbContext`,
+`CrmExtension`, `AssemblyMarker`, `OrderCommittedEvent` hook for loyalty accrual) and
+build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.md`.
+
+### Notes
+
+- Docker Desktop must be running for `dotnet ef database update` and integration tests.
+- All five DbContexts (Core, Inventory, Sales, Finance, Purchasing) are migrated manually; the
+  test container migrates itself.
+- GitNexus FTS is unavailable on this host; resource/Cypher/context queries still work.
+- **Binding trap:** naming an action parameter `query` when the bound DTO also has a
+  `Query` property silently disables `[FromQuery]` complex binding (MVC binds a default
+  instance, ignoring search/paging). `PurchaseOrderQuery` has no `Query` property, so
+  `[FromQuery] PurchaseOrderQuery query` is safe; the suppliers endpoint uses `filter`.
+- Supplier codes are stored upper-case — tests/comparisons must use `ToUpperInvariant()`.
+- Test tags must stay short: `SUP-` + 32-char GUID exceeds the 32-char `Code` limit;
+  supplier/order tests use a 12-char tag.
+- Status/Source enums serialize as **numbers** (no global string-enum converter);
+  `status=Ordered` still binds by name on input.
+- `dotnet ef database update --no-build` fails with `PendingModelChangesWarning` right
+  after adding a migration — run it without `--no-build`.
+- `detect-changes` reads `git diff`, so brand-new untracked files are not listed in
+  `changed_symbols`; their flows still appear via modified entities.
+- Receipt idempotency lives in two places: the handler's document-level check on
+  `Reference = "PO-{id}"` and the filtered unique index `(Reference, ItemId)` as the
+  concurrency backstop. `receive` on an already-Received order is a no-op and does **not**
+  republish; `repost` is the explicit repair path (Admin only).
+- Dark theming now flows through the design tokens in `styles.css`: only the `:root` /
+  `.dark` variable blocks change, and components carry no `.dark:` variants. A short
+  unlayered `.dark` shim block remains for the handful of intentional raw utilities
+  (`bg-red-50`, `bg-slate-100`, the signed movement amount colours). New surfaces,
+  text, borders and badges should use `erp-*` classes instead of adding more shims.
+- `purchasing` joins `finance` in the README schema table and the migrations list; the dev
+  database needs all five `dotnet ef database update` calls (the test container self-migrates).

@@ -23,9 +23,9 @@ const ROLE_LABELS: Record<number, string> = {
 
 // Role badge palette, mirroring the order-status badges (blue for Manager).
 const ROLE_BADGE_CLASSES: Record<number, string> = {
-  0: 'bg-purple-100 text-purple-800',
-  1: 'bg-blue-100 text-blue-800',
-  2: 'bg-slate-200 text-slate-700',
+  0: 'erp-badge--purple',
+  1: 'erp-badge--info',
+  2: 'erp-badge--neutral',
 };
 
 type PersonalFormValue = {
@@ -270,7 +270,7 @@ export class UserProfile implements OnInit {
   }
 
   roleBadgeClass(role: number): string {
-    return ROLE_BADGE_CLASSES[role] ?? 'bg-slate-100 text-slate-600';
+    return ROLE_BADGE_CLASSES[role] ?? 'erp-badge--muted';
   }
 
   private fillPersonalForm(profile: Profile): void {

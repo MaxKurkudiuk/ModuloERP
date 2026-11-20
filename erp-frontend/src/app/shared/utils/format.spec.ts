@@ -1,8 +1,10 @@
 import { FormControl } from '@angular/forms';
 import {
   formatCurrency,
+  formatDateOnly,
   formatMoney,
   formatPhone,
+  formatQuantity,
   maskPhoneInput,
   normalizePhoneDigits,
   validateUkrainianPhone,
@@ -33,6 +35,34 @@ describe('format utils', () => {
 
   it('passes non-numeric currency through', () => {
     expect(formatCurrency('—', 'USD')).toBe('—');
+  });
+
+  it('formats quantities grouped with up to three decimals', () => {
+    expect(normalizeSpaces(formatQuantity(1200))).toBe('1 200');
+    expect(normalizeSpaces(formatQuantity(12.5))).toBe('12,5');
+    expect(normalizeSpaces(formatQuantity(0.125))).toBe('0,125');
+    expect(normalizeSpaces(formatQuantity(0))).toBe('0');
+  });
+
+  it('passes non-numeric quantities through', () => {
+    expect(formatQuantity('—')).toBe('—');
+  });
+
+  it('formats DateOnly strings as dd.MM.yyyy', () => {
+    expect(formatDateOnly('2026-11-18')).toBe('18.11.2026');
+    expect(formatDateOnly('2026-01-05')).toBe('05.01.2026');
+  });
+
+  it('anchors DateOnly to local midnight (no UTC day shift)', () => {
+    // `new Date("2026-03-01")` is UTC midnight, i.e. 28.02 in negative offsets.
+    expect(formatDateOnly('2026-03-01')).toBe('01.03.2026');
+  });
+
+  it('renders a placeholder for an empty DateOnly and passes junk through', () => {
+    expect(formatDateOnly(null)).toBe('—');
+    expect(formatDateOnly(undefined)).toBe('—');
+    expect(formatDateOnly('')).toBe('—');
+    expect(formatDateOnly('not-a-date')).toBe('not-a-date');
   });
 
   it('normalizes every Ukrainian mobile notation to one mask', () => {
