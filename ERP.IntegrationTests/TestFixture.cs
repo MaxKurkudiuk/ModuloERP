@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
+using ERP.Modules.CRM.Data;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
@@ -49,6 +50,8 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("JwtSettings:Audience", "ModuloERP.Angular");
             // Keep the reorder background worker out of the test run.
             builder.UseSetting("Purchasing:AutoReorderEnabled", "false");
+            // RFM refresh must only happen through events or explicit calls.
+            builder.UseSetting("Crm:SegmentRefreshEnabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -56,6 +59,8 @@ public class TestFixture : IAsyncLifetime
         var services = scope.ServiceProvider;
         await services.GetRequiredService<CoreDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
+        // CRM goes before Sales: the Sales migration backfills crm tables.
+        await services.GetRequiredService<CrmDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();

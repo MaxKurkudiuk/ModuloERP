@@ -27,7 +27,7 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
 │   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder)
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, MediatR extension
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, KeyNotFoundException → 404)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, PurchaseOrderReceived), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName migrations
@@ -40,6 +40,8 @@ ModuloERP/
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
 ├── ERP.Modules.Analytics/   # Read-only cross-context module (no DbContext of its own): AnalyticsService (summary KPIs, low-stock), DTOs
+├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, validators (Stage 21)
+│   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + catalog + movements + profile + finance + purchasing, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
@@ -58,6 +60,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 | `sales` | `"Orders"` (string `Status`: New/Paid/Shipped/Cancelled, `jsonb` `CustomerInfo`, `TotalAmount`, `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 | `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
 | `purchasing` | `"Suppliers"` (`Code` upper-case unique, contact/terms fields, `Currency`, `IsActive` soft-delete flag), `"SupplierItems"` (price list per supplier/item: `UnitCost` numeric(14,2), `MinOrderQuantity`, inherited `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, supplier/warehouse ids, `ExpectedDeliveryDate` date, totals numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + code/name snapshot, `Quantity`, `UnitCost`, `LineTotal`, cascade from orders), `"ReorderRules"` (unique `WarehouseId`+`ItemId`, `MinQuantity` threshold, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
+| `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` from `crm."CustomerCodeSeq"`, name/phone/email/address, `Status` Active/Inactive/Blocked, LTV/RFM metrics), `"CustomerInteractions"` (append-only timeline), `"CustomerOrders"` (per-order projection: amount, `Status` mirroring Sales, revenue date — unique `OrderId`), `"LoyaltyAccounts"` (1:1 customer, points balance, tier, `xmin` concurrency), `"LoyaltyTransactions"` (append-only ledger, unique `(OrderId, Type)`), `"DiscountRules"` (tier/segment targeting, percent or fixed value) | `CrmDbContext` |
 
 Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`/`PurchaseOrderService`), not FK constraints — modules stay loosely coupled.
 
@@ -121,9 +124,10 @@ dotnet ef database update --context InventoryDbContext  --project ERP.Modules.In
 dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
 dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
 dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+dotnet ef database update --context CrmDbContext        --project ERP.Modules.CRM        --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the other schemas).
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`) plus `__EFMigrationsHistory`. `ERP.Modules.Analytics` has no context of its own (read-only queries over the other schemas).
 
 ### 4. Run the backend
 

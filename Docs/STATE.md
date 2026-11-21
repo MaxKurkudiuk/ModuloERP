@@ -1,10 +1,47 @@
 # Session state
 
-## Current work: frontend styling refactor (Stage 20 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 1 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-The frontend-wide `erp-*` styling refactor is documented in the section below; the next
-feature stage is Stage 21 — CRM.
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 1 of 10 done).
+The frontend-wide `erp-*` styling refactor is documented further down.
+
+### Completed (Stage 21)
+
+**Step 1 — backend module skeleton** (2026-11-20, committed)
+
+- New `ERP.Modules.CRM` (net10.0) referenced from `ModuloERP.slnx` and `ERP.API`;
+  packages mirror Purchasing (EF Core Design 10.0.12, Npgsql 10.0.3, MediatR 14.2.0,
+  FluentValidation 12.1.1). Project references Core and Sales (read-only).
+- `CrmDbContext` on schema `crm` + `crm."CustomerCodeSeq"` sequence; `Customers.Code`
+  defaults to `'CUS-' || lpad(nextval('crm."CustomerCodeSeq"')::text, 6, '0')`.
+- Entities written at their **full final shape** in one `InitialCrm` migration (unlike
+  the Stage 20 "minimal, then extend" style): `Customer`, `CustomerInteraction`,
+  `CustomerOrder`, `LoyaltyAccount`, `LoyaltyTransaction`, `DiscountRule`; enums
+  `CustomerStatus`, `InteractionType`, `LoyaltyTier`, `LoyaltyTransactionType`,
+  `DiscountType`, `RfmSegment`.
+- `CustomerOrder.Status` reuses `ERP.Modules.Sales.Entities.OrderStatus` (stored as a
+  string) so the values can never drift from Sales.
+- `LoyaltyAccount` concurrency: `entity.Property<uint>("xmin").IsRowVersion()`.
+  Npgsql 9+ **removed** `UseXminAsConcurrencyToken`; the row-version mapping is skipped
+  by the migration SQL generator, so no real column is created and the entity needs no
+  CLR version property.
+- Core contracts/events: `ICustomerDirectory` + `OrderCustomerQuote` (contract only —
+  the implementation is registered in Step 4), new `OrderStatusChangedCommittedEvent`,
+  and `OrderCommittedEvent` extended with `CustomerId`/name/phone/subtotal/discount/points.
+- Wiring: `CrmExtension` (options + validator scan), `DbContextExtension`, `Program.cs`,
+  `ConfigureMediatR`, `appsettings.json` `Crm` section, and `TestFixture` (CRM migrates
+  **before** Sales; `Crm:SegmentRefreshEnabled=false`).
+- Migration `20261120142153_InitialCrm` generated and applied to the dev database.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → 140/140; `detect-changes --scope all` → low risk, 0 affected processes.
+
+### Next step (Stage 21)
+
+Step 2 — customer base + interaction history (DTOs, validators, `ICustomerService`,
+`CustomersController`, HTTP tests).
+
+## Stage 20 — purchasing / suppliers
 
 ### Completed
 
@@ -417,7 +454,7 @@ build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.
 ### Notes
 
 - Docker Desktop must be running for `dotnet ef database update` and integration tests.
-- All five DbContexts (Core, Inventory, Sales, Finance, Purchasing) are migrated manually; the
+- All six DbContexts (Core, Inventory, Sales, Finance, Purchasing, CRM) are migrated manually; the
   test container migrates itself.
 - GitNexus FTS is unavailable on this host; resource/Cypher/context queries still work.
 - **Binding trap:** naming an action parameter `query` when the bound DTO also has a
