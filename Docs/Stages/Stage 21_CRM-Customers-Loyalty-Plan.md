@@ -28,16 +28,18 @@
 
 ## 🏗 Крок 1. Бекенд: каркас модуля `ERP.Modules.CRM`
 
-* [ ] Створити class library `ERP.Modules.CRM` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` та read-only `ERP.Modules.Sales`, `AssemblyMarker`.
-* [ ] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
-* [ ] Створити `Data/CrmDbContext.cs`: `DbSet<Customer>`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; `HasDefaultSchema("crm")`; `ApplyConfigurationsFromAssembly`.
-* [ ] Fluent-конфігурації:
+> ✅ **Крок 1 виконано** (2026-11-20, коміт `fcafd1f`): `dotnet build ModuloERP.slnx` чисто, міграцію `InitialCrm` застосовано до dev-БД, `dotnet test ERP.IntegrationTests` — 140/140, `detect-changes` — low risk.
+
+* [x] Створити class library `ERP.Modules.CRM` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3 + `MediatR` 14.2.0 + `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` та read-only `ERP.Modules.Sales`, `AssemblyMarker`.
+* [x] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
+* [x] Створити `Data/CrmDbContext.cs`: `DbSet<Customer>`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; `HasDefaultSchema("crm")`; `ApplyConfigurationsFromAssembly`.
+* [x] Fluent-конфігурації (відхилення: `DiscountRule.Value` — `numeric(14,2)` для обох типів, бо фіксована сума не влазить у `numeric(5,2)`; для `Percent` валідатор обмежує значення ≤ 100):
   * `numeric(14,2)` для грошей, `numeric(5,2)` для відсотків;
   * `HasConversion<string>()` для `CustomerStatus`, `InteractionType`, `LoyaltyTier`, `LoyaltyTransactionType`, `DiscountType`, `RfmSegment`, `OrderStatus` у `CustomerOrder`;
   * унікальні індекси: `Customers.Code`, фільтрований `Customers.Phone` (`IS NOT NULL`), фільтрований `Customers.Email` (`IS NOT NULL`), `LoyaltyAccounts.CustomerId`, `CustomerOrders.OrderId`, `LoyaltyTransactions (OrderId, Type)` з фільтром `OrderId IS NOT NULL`;
   * індекси для пошуку/фільтрів: `Customers.Name`, `Customers.Status`, `Customers.RfmSegment`, `Customers.TotalSpent`, `CustomerInteractions (CustomerId, OccurredAt)`, `CustomerOrders (CustomerId, RevenueAt)`, `DiscountRules (IsActive, Priority)`.
-* [ ] `Customer.Code` генерується послідовністю `crm."CustomerCodeSeq"` у форматі `CUS-000001` (default SQL у міграції), щоб код був стабільним і для backfill.
-* [ ] Додати `ERP.Core/Contracts/ICustomerDirectory.cs` та `OrderCustomerQuote`:
+* [x] `Customer.Code` генерується послідовністю `crm."CustomerCodeSeq"` у форматі `CUS-000001` (default SQL у міграції), щоб код був стабільним і для backfill.
+* [x] Додати `ERP.Core/Contracts/ICustomerDirectory.cs` та `OrderCustomerQuote`:
   ```csharp
   public interface ICustomerDirectory
   {
@@ -54,23 +56,23 @@
       int PointsRedeemed, decimal PointsDiscountAmount,
       decimal TotalAmount);
   ```
-* [ ] У `ERP.Core/Events` розширити `OrderCommittedEvent` (Stage 19) полями `CustomerId`, `CustomerName`, `CustomerPhone`, `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`; додати `OrderStatusChangedCommittedEvent` (`OrderId`, `CustomerId?`, `OldStatus`, `NewStatus` як рядки, `TotalAmount`, `PointsRedeemed`, `ChangedAt`). `CustomerInfo` у `OrderCommittedEvent` лишити для Finance як серіалізований знімок. Якщо Stage 19 ще не реалізовано на момент старту — створити `OrderCommittedEvent`/`OrderCancelledCommittedEvent` у Core і публікувати їх після commit у Sales за тим самим принципом.
-* [ ] Додати `CrmOptions` (`Crm` у `appsettings.json`): `PointsPerHundred=1`, `MaxRedeemPercent=20`, `SegmentRefreshEnabled=true`, `SegmentRefreshHours=24`; у тестах `SegmentRefreshEnabled=false`.
-* [ ] Зареєструвати `CrmDbContext` у `DbContextExtension`; створити `CrmExtension.ConfigureCrm()` (сервіси, валідатори, `ICustomerDirectory` → `CustomerDirectory`, hosted refresh) і викликати з `Program.cs`.
-* [ ] Додати `ERP.Modules.CRM.AssemblyMarker` у `ConfigureMediatR()`.
-* [ ] Згенерувати й застосувати міграцію **до** міграції Sales:
+* [x] У `ERP.Core/Events` розширити `OrderCommittedEvent` (Stage 19) полями `CustomerId`, `CustomerName`, `CustomerPhone`, `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`; додати `OrderStatusChangedCommittedEvent` (`OrderId`, `CustomerId?`, `OldStatus`, `NewStatus` як рядки, `TotalAmount`, `PointsRedeemed`, `ChangedAt`). `CustomerInfo` у `OrderCommittedEvent` лишити для Finance як серіалізований знімок. Якщо Stage 19 ще не реалізовано на момент старту — створити `OrderCommittedEvent`/`OrderCancelledCommittedEvent` у Core і публікувати їх після commit у Sales за тим самим принципом.
+* [x] Додати `CrmOptions` (`Crm` у `appsettings.json`): `PointsPerHundred=1`, `MaxRedeemPercent=20`, `SegmentRefreshEnabled=true`, `SegmentRefreshHours=24`; у тестах `SegmentRefreshEnabled=false`.
+* [x] Зареєструвати `CrmDbContext` у `DbContextExtension`; створити `CrmExtension.ConfigureCrm()` (у Кроці 1 — `CrmOptions` + сканування валідаторів; сервіси, `ICustomerDirectory` → `CustomerDirectory` і hosted refresh — у кроках 2–5) і викликати з `Program.cs`.
+* [x] Додати `ERP.Modules.CRM.AssemblyMarker` у `ConfigureMediatR()`.
+* [x] Згенерувати й застосувати міграцію **до** міграції Sales:
   ```bash
   dotnet ef migrations add InitialCrm --context CrmDbContext --project ERP.Modules.CRM --startup-project ERP.API --output-dir Data/Migrations
   dotnet ef database update --context CrmDbContext --project ERP.Modules.CRM --startup-project ERP.API
   ```
-* [ ] `TestFixture`: міграції `CoreDbContext`, `InventoryDbContext`, **`CrmDbContext`**, `SalesDbContext` (CRM — перед Sales, бо Sales-міграція звертається до `crm`-таблиць); вимкнути фоновий refresh у тестах.
+* [x] `TestFixture`: міграції `CoreDbContext`, `InventoryDbContext`, **`CrmDbContext`**, `SalesDbContext` (CRM — перед Sales, бо Sales-міграція звертається до `crm`-таблиць); вимкнути фоновий refresh у тестах.
 
 ---
 
 ## 👤 Крок 2. Бекенд: клієнтська база та історія взаємодій
 
-* [ ] Сутність `Customer`: `Id`, `Code` (`CUS-{sequence:D6}`), `Name` (≤200, обов'язкове), `Phone` (≤32, нормалізований), `Email` (≤200), `Address` (≤500), `Notes` (≤1000), `Status`, `OrdersCount`, `TotalSpent`, `PipelineAmount`, `FirstOrderAt?`, `LastOrderAt?`, `RfmScore` (3 символи, напр. `555`), `RfmSegment`, `CreatedAt`, `UpdatedAt`.
-* [ ] Сутність `CustomerInteraction`: `Id`, `CustomerId`, `Type` (`Call`/`Email`/`Meeting`/`Note`/`Complaint`), `Subject` (≤200), `Notes` (≤2000), `OccurredAt` (UTC), `CreatedBy` (≤256), `CreatedAt`. Append-only: редагування/видалення не передбачені.
+* [x] Сутність `Customer` (створено в Кроці 1): `Id`, `Code` (`CUS-{sequence:D6}`), `Name` (≤200, обов'язкове), `Phone` (≤32, нормалізований), `Email` (≤200), `Address` (≤500), `Notes` (≤1000), `Status`, `OrdersCount`, `TotalSpent`, `PipelineAmount`, `FirstOrderAt?`, `LastOrderAt?`, `RfmScore` (3 символи, напр. `555`), `RfmSegment`, `CreatedAt`, `UpdatedAt`.
+* [x] Сутність `CustomerInteraction` (створено в Кроці 1): `Id`, `CustomerId`, `Type` (`Call`/`Email`/`Meeting`/`Note`/`Complaint`), `Subject` (≤200), `Notes` (≤2000), `OccurredAt` (UTC), `CreatedBy` (≤256), `CreatedAt`. Append-only: редагування/видалення не передбачені.
 * [ ] `PhoneNormalizer`: приймає `0XX…`, `+380…`, `380…`, розділювачі; приводить український номер до `+380XXXXXXXXX`; порожній/некоректний телефон для нових клієнтів — помилка валідації. Унікальність — за нормалізованим значенням; для легасі без телефону `Phone = null`.
 * [ ] DTO: `CreateCustomerDto`, `UpdateCustomerDto`, `CustomerListDto`, `CustomerDetailsDto`, `CustomerQuery`, `CreateInteractionDto`, `InteractionDto`, `PagedResult<T>` (локальний, за зразком Inventory).
 * [ ] `CustomerService`:
@@ -125,10 +127,10 @@
 
 ## 💳 Крок 4. Бекенд: LTV, RFM, рівні лояльності, бали та знижки
 
-* [ ] Сутність `CustomerOrder` (проєкція, `crm`): `Id`, `OrderId` (унікальний), `CustomerId`, `TotalAmount`, `Status` (`OrderStatus`), `OrderedAt`, `RevenueAt?`, `CancelledAt?`, `PointsEarned`, `PointsRedeemed`, `CreatedAt`, `UpdatedAt`. Позиції замовлення не дублюються — лише сума/статус для CRM-метрик.
-* [ ] Сутність `LoyaltyAccount`: `Id`, `CustomerId` (унікальний), `PointsBalance`, `Tier`, `TotalEarned`, `TotalRedeemed`, `UpdatedAt`, `RowVersion` (`uint`, `UseXminAsConcurrencyToken`).
-* [ ] Сутність `LoyaltyTransaction`: `Id`, `CustomerId`, `OrderId?`, `Type`, `Points` (додатне число), `Reason` (≤500), `CreatedAt`; унікальність `(OrderId, Type)` для непорожнього `OrderId`.
-* [ ] Сутність `DiscountRule`: `Id`, `Name` (≤200), `Type` (`Percent`/`Fixed`), `Value`, `AppliesToTier?`, `AppliesToSegment?`, `MinOrderAmount?`, `ValidFrom?`, `ValidTo?`, `Priority`, `IsActive`, `CreatedAt`, `UpdatedAt`.
+* [x] Сутність `CustomerOrder` (створено в Кроці 1): `Id`, `OrderId` (унікальний), `CustomerId`, `TotalAmount`, `Status` (`OrderStatus`), `OrderedAt`, `RevenueAt?`, `CancelledAt?`, `PointsEarned`, `PointsRedeemed`, `CreatedAt`, `UpdatedAt`. Позиції замовлення не дублюються — лише сума/статус для CRM-метрик.
+* [x] Сутність `LoyaltyAccount` (створено в Кроці 1; замість видаленого в Npgsql 9+ `UseXminAsConcurrencyToken` — shadow-властивість `Property<uint>("xmin").IsRowVersion()`, колонка в DDL не створюється): `Id`, `CustomerId` (унікальний), `PointsBalance`, `Tier`, `TotalEarned`, `TotalRedeemed`, `UpdatedAt`; concurrency — через системну колонку `xmin` (див. вище), без CLR-властивості `RowVersion`.
+* [x] Сутність `LoyaltyTransaction` (створено в Кроці 1): `Id`, `CustomerId`, `OrderId?`, `Type`, `Points` (додатне число), `Reason` (≤500), `CreatedAt`; унікальність `(OrderId, Type)` для непорожнього `OrderId`.
+* [x] Сутність `DiscountRule` (створено в Кроці 1): `Id`, `Name` (≤200), `Type` (`Percent`/`Fixed`), `Value`, `AppliesToTier?`, `AppliesToSegment?`, `MinOrderAmount?`, `ValidFrom?`, `ValidTo?`, `Priority`, `IsActive`, `CreatedAt`, `UpdatedAt`.
 * [ ] `LoyaltyTierCatalog` (константи або `CrmOptions`):
   | Tier | LTV (UAH) | Базовий дисконт |
   |---|---:|---:|
