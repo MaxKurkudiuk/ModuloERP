@@ -71,17 +71,19 @@
 
 ## 👤 Крок 2. Бекенд: клієнтська база та історія взаємодій
 
+> ✅ **Крок 2 виконано** (2026-11-21): `dotnet build` чисто, `dotnet test ERP.IntegrationTests` — 154/154 (14 нових), `has-pending-model-changes` — змін моделі немає (міграція не потрібна), `detect-changes` — low risk. Дубль телефону/email віддає **409** через новий `DuplicateResourceException` (middleware), а Postgres `23505` перетворюється на той самий 409. `quote`, `points/adjust`, `recalculate-metrics`, `reconcile` відкладено до кроків 4–5 (потрібні сервіси лояльності/знижок/метрик).
+
 * [x] Сутність `Customer` (створено в Кроці 1): `Id`, `Code` (`CUS-{sequence:D6}`), `Name` (≤200, обов'язкове), `Phone` (≤32, нормалізований), `Email` (≤200), `Address` (≤500), `Notes` (≤1000), `Status`, `OrdersCount`, `TotalSpent`, `PipelineAmount`, `FirstOrderAt?`, `LastOrderAt?`, `RfmScore` (3 символи, напр. `555`), `RfmSegment`, `CreatedAt`, `UpdatedAt`.
 * [x] Сутність `CustomerInteraction` (створено в Кроці 1): `Id`, `CustomerId`, `Type` (`Call`/`Email`/`Meeting`/`Note`/`Complaint`), `Subject` (≤200), `Notes` (≤2000), `OccurredAt` (UTC), `CreatedBy` (≤256), `CreatedAt`. Append-only: редагування/видалення не передбачені.
-* [ ] `PhoneNormalizer`: приймає `0XX…`, `+380…`, `380…`, розділювачі; приводить український номер до `+380XXXXXXXXX`; порожній/некоректний телефон для нових клієнтів — помилка валідації. Унікальність — за нормалізованим значенням; для легасі без телефону `Phone = null`.
-* [ ] DTO: `CreateCustomerDto`, `UpdateCustomerDto`, `CustomerListDto`, `CustomerDetailsDto`, `CustomerQuery`, `CreateInteractionDto`, `InteractionDto`, `PagedResult<T>` (локальний, за зразком Inventory).
-* [ ] `CustomerService`:
+* [x] `PhoneNormalizer`: приймає `0XX…`, `+380…`, `380…`, розділювачі; приводить український номер до `+380XXXXXXXXX`; порожній/некоректний телефон для нових клієнтів — помилка валідації. Унікальність — за нормалізованим значенням; для легасі без телефону `Phone = null`.
+* [x] DTO: `CreateCustomerDto`, `UpdateCustomerDto`, `CustomerListDto`, `CustomerDetailsDto`, `CustomerQuery`, `CreateInteractionDto`, `InteractionDto`, `PagedResult<T>` (локальний, за зразком Inventory). Відхилення: один `SaveCustomerDto` на POST і PUT (як `SaveSupplierDto`), плюс `UpdateCustomerStatusDto` і `LoyaltyLedgerDto`.
+* [x] `CustomerService`:
   * створення клієнта + одразу `LoyaltyAccount` (`Bronze`, 0 балів) в одній транзакції;
   * оновлення профілю, перевірка унікальності нормалізованого телефону/email (email — lower-case);
   * зміна статусу `Active`/`Inactive`/`Blocked` (blocked клієнт не може оформити замовлення);
   * пошук за `Name`/`Code`/`Phone`/`Email`, фільтри `status`, `tier`, `rfmSegment`, сортування за ім'ям/LTV/останнім замовленням;
-  * картка клієнта з метриками, лояльністю та поточним відсотком знижки.
-* [ ] `CustomersController`:
+  * картка клієнта з метриками, лояльністю та поточним відсотком знижки (метрики й лояльність — у Кроці 2; поточний відсоток знижки — у Кроці 4).
+* [x] `CustomersController` (у Кроці 2 — список/картка, створення/редагування, статус, взаємодії та читання ledger; `quote`, `points/adjust`, `recalculate-metrics`, `reconcile` — у кроках 4–5):
   * `GET /api/crm/customers` — paged search/filter (читання — усі автентифіковані, щоб Sales picker працював і для `WarehouseWorker`);
   * `GET /api/crm/customers/{id}` — картка;
   * `POST /api/crm/customers`, `PUT /api/crm/customers/{id}` — `Admin`/`Manager`;
@@ -93,8 +95,8 @@
   * `POST /api/crm/customers/{id}/quote` — preview знижки/балів для Sales;
   * `POST /api/crm/customers/recalculate-metrics` — `Admin`, перерахунок RFM для всіх клієнтів;
   * `POST /api/crm/customers/reconcile` — `Admin`, звірка `CustomerOrders` із `sales.Orders` (read-only), перерахунок метрик; розбіжності балів лише логуються, ручне коригування — через `points/adjust`.
-* [ ] Валідатори: ім'я обов'язкове, телефон обов'язковий і коректний, email формат, довжини полів, `OccurredAt` не з майбутнього (допуск на часові зони), причина коригування балів обов'язкова. Українські повідомлення.
-* [ ] `DELETE` клієнта не додавати; деактивація — через `PATCH /status`. Історія замовлень/взаємодій не зникає.
+* [x] Валідатори: ім'я обов'язкове, телефон обов'язковий і коректний, email формат, довжини полів, `OccurredAt` не з майбутнього (допуск на часові зони), причина коригування балів обов'язкова. Українські повідомлення.
+* [x] `DELETE` клієнта не додавати; деактивація — через `PATCH /status`. Історія замовлень/взаємодій не зникає.
 
 ---
 

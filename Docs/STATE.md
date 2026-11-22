@@ -36,10 +36,36 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
   → 140/140; `detect-changes --scope all` → low risk, 0 affected processes.
 
+**Step 2 — customer base + interaction history** (2026-11-21, committed)
+
+- `CustomerService`/`ICustomerService`: create (customer + `LoyaltyAccount(Bronze, 0)`
+  in one `SaveChanges`), update, status change, paged search (ILike on name/code/email
+  plus equality on the normalized phone), filters `status`/`tier`/`rfmSegment`, sort
+  `name|ltv|lastOrder|created`, customer card with metrics + loyalty, append-only
+  interaction timeline (newest first, author from `User.Identity.Name`), loyalty ledger read.
+- `PhoneNormalizer` (`0XX…` / `+380…` / `380…` / 9-digit → `+380XXXXXXXXX`);
+  `SaveCustomerValidator`, `UpdateCustomerStatusValidator`, `CreateInteractionValidator`
+  (future `OccurredAt` rejected with a 5-minute clock-skew allowance).
+- `CustomersController` at `api/crm/customers` — reads open to every authenticated user
+  (the Sales picker needs them), writes `Admin,Manager`; 8 routes. `quote`,
+  `points/adjust`, `recalculate-metrics` and `reconcile` stay deferred to Steps 4–5.
+- `DuplicateResourceException` in Core + a middleware arm → **409**; a Postgres `23505`
+  from the unique phone/email indexes is translated to the same 409 (race backstop).
+- Fixed `Customer.Code`: now `= null!` so EF omits the column and the
+  `crm."CustomerCodeSeq"` default applies (a `string.Empty` initializer made EF write
+  `''`, which broke the unique index on the second customer).
+- DTOs: one `SaveCustomerDto` for POST/PUT (like `SaveSupplierDto`), plus
+  `CustomerListDto`, `CustomerDetailsDto`, `CustomerQuery`, `UpdateCustomerStatusDto`,
+  `CreateInteractionDto`, `InteractionDto`, `LoyaltyLedgerDto`, `PagedResult<T>`.
+  `RfmSegment` serializes as a stable string key; the other enums stay numeric.
+- Tests: `CrmCustomerTests` (10) + `CrmInteractionTests` (4); suite 154/154;
+  `has-pending-model-changes` clean (no migration needed).
+
 ### Next step (Stage 21)
 
-Step 2 — customer base + interaction history (DTOs, validators, `ICustomerService`,
-`CustomersController`, HTTP tests).
+Step 3 — replace `sales."Orders"."CustomerInfo"` with `CustomerId` + snapshot columns,
+add the `ReplaceCustomerInfoWithCrm` migration (backfill from jsonb; CRM must be migrated
+before Sales).
 
 ## Stage 20 — purchasing / suppliers
 
