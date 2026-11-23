@@ -8,9 +8,28 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> entity)
     {
-        entity.Property(e => e.CustomerInfo)
+        // Stage 21: the jsonb CustomerInfo blob is gone. CustomerId is a plain
+        // cross-schema reference to crm."Customers" (no FK); the name/phone
+        // snapshots keep historical orders readable if the profile changes.
+        entity.Property(e => e.CustomerName)
             .IsRequired()
-            .HasColumnType("jsonb");
+            .HasMaxLength(200);
+
+        entity.Property(e => e.CustomerPhone)
+            .IsRequired()
+            .HasMaxLength(32);
+
+        entity.Property(e => e.Subtotal)
+            .HasPrecision(10, 2);
+
+        entity.Property(e => e.DiscountPercent)
+            .HasPrecision(10, 2);
+
+        entity.Property(e => e.DiscountAmount)
+            .HasPrecision(10, 2);
+
+        entity.Property(e => e.PointsDiscountAmount)
+            .HasPrecision(10, 2);
 
         entity.Property(e => e.Status)
             .HasConversion<string>()
@@ -23,6 +42,10 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
 
         entity.Property(e => e.TotalAmount)
             .HasPrecision(10, 2);
+
+        // Order history per customer (customer card) and the global list sort.
+        entity.HasIndex(e => e.CustomerId);
+        entity.HasIndex(e => e.CreatedAt);
 
         entity.HasMany(e => e.Items)
             .WithOne(i => i.Order)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ERP.Core.Contracts;
 using ERP.Core.Data;
 using ERP.Core.Events;
 using ERP.Core.Exceptions;
@@ -11,10 +12,16 @@ using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Sales.Services;
 
-public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediator mediator, ILogger<SalesService> logger) : ISalesService
+public class SalesService(
+    SalesDbContext salesDb,
+    CoreDbContext coreDb,
+    ICustomerDirectory customerDirectory,
+    IMediator mediator,
+    ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
+    private readonly ICustomerDirectory _customerDirectory = customerDirectory;
     private readonly IMediator _mediator = mediator;
     private readonly ILogger<SalesService> _logger = logger;
 
@@ -41,24 +48,38 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                     $"Товари з Id={string.Join(",", missing)} не знайдено в каталозі.");
             }
 
+            var subtotal = lines.Sum(l => l.Quantity * prices[l.ItemId]);
+
+            // CRM is the pricing authority: the client sends only the customer id
+            // and the points it wants to spend, never amounts. Step 4 extends the
+            // quote with discounts and real redemption.
+            var quote = await _customerDirectory.GetForOrderAsync(
+                dto.CustomerId, subtotal, dto.RedeemPoints);
+
             var order = new Order
             {
                 UserId = userId,
-                CustomerInfo = JsonSerializer.Serialize(dto.CustomerInfo),
+                CustomerId = quote.CustomerId,
+                CustomerName = quote.CustomerName,
+                CustomerPhone = quote.CustomerPhone,
+                Subtotal = quote.Subtotal,
+                DiscountPercent = quote.DiscountPercent,
+                DiscountAmount = quote.DiscountAmount,
+                PointsRedeemed = quote.PointsRedeemed,
+                PointsDiscountAmount = quote.PointsDiscountAmount,
+                TotalAmount = quote.TotalAmount,
                 Status = OrderStatus.Pending,
                 WarehouseId = dto.WarehouseId,
             };
 
             foreach (var line in lines)
             {
-                var price = prices[line.ItemId];
                 order.Items.Add(new OrderItem
                 {
                     ItemId = line.ItemId,
                     Quantity = line.Quantity,
-                    PriceAtSale = price,
+                    PriceAtSale = prices[line.ItemId],
                 });
-                order.TotalAmount += line.Quantity * price;
             }
 
             _salesDb.Orders.Add(order);
@@ -96,7 +117,21 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                     OrderId = order.Id,
                     UserId = order.UserId,
                     WarehouseId = dto.WarehouseId,
-                    CustomerInfo = order.CustomerInfo,
+                    // Finance still stores a jsonb snapshot; build it from the
+                    // order snapshot so Finance keeps working unchanged.
+                    CustomerInfo = JsonSerializer.Serialize(new
+                    {
+                        name = order.CustomerName,
+                        phone = order.CustomerPhone,
+                    }),
+                    CustomerId = order.CustomerId,
+                    CustomerName = order.CustomerName,
+                    CustomerPhone = order.CustomerPhone,
+                    Subtotal = order.Subtotal,
+                    DiscountPercent = order.DiscountPercent,
+                    DiscountAmount = order.DiscountAmount,
+                    PointsRedeemed = order.PointsRedeemed,
+                    PointsDiscountAmount = order.PointsDiscountAmount,
                     TotalAmount = order.TotalAmount,
                     CreatedAt = order.CreatedAt,
                     Items = order.Items.Select(i =>
@@ -131,11 +166,19 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
         }
     }
 
-    public async Task<IReadOnlyList<OrderDetailsDto>> GetOrdersAsync()
+    public async Task<IReadOnlyList<OrderDetailsDto>> GetOrdersAsync(int? customerId = null)
     {
-        var orders = await _salesDb.Orders
+        var query = _salesDb.Orders
             .AsNoTracking()
             .Include(o => o.Items)
+            .AsQueryable();
+
+        if (customerId.HasValue)
+        {
+            query = query.Where(o => o.CustomerId == customerId.Value);
+        }
+
+        var orders = await query
             .OrderByDescending(o => o.Id)
             .ToListAsync();
 
@@ -201,6 +244,7 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
         try
         {
             var wasPaid = order.Status == OrderStatus.Paid;
+            var previousStatus = order.Status;
             order.Status = status;
 
             if (status == OrderStatus.Cancelled)
@@ -257,6 +301,30 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
                         "Failed to publish OrderCancelledCommittedEvent for order {OrderId}.",
                         order.Id);
                 }
+            }
+
+            // Stage 21: CRM projects every transition (revenue, points, RFM).
+            // Published for all statuses, not just cancellation; a failure here
+            // must not turn a committed change into an HTTP 500.
+            try
+            {
+                await _mediator.Publish(new OrderStatusChangedCommittedEvent
+                {
+                    OrderId = order.Id,
+                    CustomerId = order.CustomerId,
+                    OldStatus = previousStatus.ToString(),
+                    NewStatus = status.ToString(),
+                    TotalAmount = order.TotalAmount,
+                    PointsRedeemed = order.PointsRedeemed,
+                    ChangedAt = DateTime.UtcNow,
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to publish OrderStatusChangedCommittedEvent for order {OrderId}.",
+                    order.Id);
             }
 
             return await GetOrderAsync(id);
@@ -316,7 +384,14 @@ public class SalesService(SalesDbContext salesDb, CoreDbContext coreDb, IMediato
             PaymentStatus = o.PaymentStatus,
             TotalAmount = o.TotalAmount,
             CreatedAt = o.CreatedAt,
-            CustomerInfo = o.CustomerInfo,
+            CustomerId = o.CustomerId,
+            CustomerName = o.CustomerName,
+            CustomerPhone = o.CustomerPhone,
+            Subtotal = o.Subtotal,
+            DiscountPercent = o.DiscountPercent,
+            DiscountAmount = o.DiscountAmount,
+            PointsRedeemed = o.PointsRedeemed,
+            PointsDiscountAmount = o.PointsDiscountAmount,
             RefundRequired = o.RefundRequired,
             Items = o.Items.Select(line =>
             {

@@ -5,12 +5,16 @@ namespace ERP.Modules.Sales.DTOs;
 public class CreateOrderDto
 {
     /// <summary>
-    /// Customer data (name, phone, address) as a free-form object.
-    /// Serialized to the JSONB CustomerInfo column by SalesService,
-    /// so the database schema never changes when new fields appear.
+    /// CRM customer (crm."Customers"). Sales resolves the name/phone snapshot,
+    /// the discount and the points redemption through ICustomerDirectory, so the
+    /// request only carries the id - the client cannot dictate prices.
     /// </summary>
-    [Required]
-    public Dictionary<string, string> CustomerInfo { get; set; } = [];
+    [Range(1, int.MaxValue, ErrorMessage = "Оберіть клієнта для замовлення.")]
+    public int CustomerId { get; set; }
+
+    /// <summary>Loyalty points the customer wants to spend on this order.</summary>
+    [Range(0, int.MaxValue, ErrorMessage = "Кількість балів не може бути від'ємною.")]
+    public int RedeemPoints { get; set; }
 
     [Required]
     [MinLength(1, ErrorMessage = "Order must contain at least one item.")]
