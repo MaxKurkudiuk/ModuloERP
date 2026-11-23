@@ -39,11 +39,13 @@ public class OrderCommittedEventHandler(FinanceDbContext financeDb, ILogger<Orde
             {
                 Number = $"INV-{issuedAt:yyyy}-{notification.OrderId:D6}",
                 OrderId = notification.OrderId,
-                CustomerName = ExtractCustomerName(notification.CustomerInfo),
+                CustomerName = string.IsNullOrWhiteSpace(notification.CustomerName)
+                    ? ExtractCustomerName(notification.CustomerInfo)
+                    : notification.CustomerName,
                 CustomerInfo = notification.CustomerInfo,
                 Currency = "UAH",
                 ExchangeRate = 1m,
-                Subtotal = notification.TotalAmount,
+                Subtotal = notification.Subtotal,
                 TotalAmount = notification.TotalAmount,
                 Status = InvoiceStatus.Issued,
                 IssuedAt = issuedAt,
