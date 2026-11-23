@@ -38,13 +38,16 @@ dotnet user-secrets set "JwtSettings:Secret" "<32+ random chars>" --project ERP.
 from `DatabaseSettings:Password` and throws at startup if that key is missing. The README
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
 
-Apply all four contexts (migrations are per context; the dev DB is never auto-migrated):
+Apply all six contexts (migrations are per context; the dev DB is never auto-migrated).
+CRM must run before Sales: `ReplaceCustomerInfoWithCrm` backfills `crm` tables.
 
 ```bash
-dotnet ef database update --context CoreDbContext      --project ERP.Core              --startup-project ERP.API
-dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
-dotnet ef database update --context SalesDbContext     --project ERP.Modules.Sales     --startup-project ERP.API
-dotnet ef database update --context FinanceDbContext   --project ERP.Modules.Finance   --startup-project ERP.API
+dotnet ef database update --context CoreDbContext       --project ERP.Core               --startup-project ERP.API
+dotnet ef database update --context InventoryDbContext  --project ERP.Modules.Inventory  --startup-project ERP.API
+dotnet ef database update --context CrmDbContext        --project ERP.Modules.CRM        --startup-project ERP.API
+dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
+dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
+dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
 ```
 
 Add migrations with the same project mapping:

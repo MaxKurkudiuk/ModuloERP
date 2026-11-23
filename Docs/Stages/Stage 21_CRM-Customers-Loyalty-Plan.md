@@ -100,21 +100,21 @@
 
 ---
 
-## 🔄 Крок 3. Бекенд: заміна `CustomerInfo` у Sales та data-міграція
+## ✅ Крок 3. Бекенд: заміна `CustomerInfo` у Sales та data-міграція
 
-* [ ] У `Order` видалити `CustomerInfo`; додати `CustomerId` (`int?` — лише для легасі), `CustomerName` (≤200), `CustomerPhone` (≤32), `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`, `TotalAmount`; усі грошові поля — `numeric(10,2)`.
-* [ ] `OrderConfiguration`: прибрати jsonb-конфігурацію; додати індекси `CustomerId`, `CreatedAt`; снапшоти не nullable (для нових замовлень), `CustomerId` nullable лише для легасі.
-* [ ] `CreateOrderDto`: замінити `CustomerInfo` на `CustomerId` (`[Range(1, int.MaxValue)]`) + `RedeemPoints` (`[Range(0, int.MaxValue)]`, default 0). `CreateOrderValidator`: клієнт обов'язковий, бали ≥ 0, позиції/склад — як раніше.
-* [ ] `OrderDetailsDto`: `CustomerId?`, `CustomerName`, `CustomerPhone`, `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`, `TotalAmount`; `CustomerInfo` видалити.
-* [ ] `ISalesService.GetOrdersAsync(int? customerId = null)`; `OrdersController.GET /api/orders?customerId=` передає фільтр; `GetOrderAsync` повертає нову картку.
-* [ ] `SalesService`:
+* [x] У `Order` видалити `CustomerInfo`; додати `CustomerId` (`int?` — лише для легасі), `CustomerName` (≤200), `CustomerPhone` (≤32), `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`, `TotalAmount`; усі грошові поля — `numeric(10,2)`.
+* [x] `OrderConfiguration`: прибрати jsonb-конфігурацію; додати індекси `CustomerId`, `CreatedAt`; снапшоти не nullable (для нових замовлень), `CustomerId` nullable лише для легасі.
+* [x] `CreateOrderDto`: замінити `CustomerInfo` на `CustomerId` (`[Range(1, int.MaxValue)]`) + `RedeemPoints` (`[Range(0, int.MaxValue)]`, default 0). `CreateOrderValidator`: клієнт обов'язковий, бали ≥ 0, позиції/склад — як раніше.
+* [x] `OrderDetailsDto`: `CustomerId?`, `CustomerName`, `CustomerPhone`, `Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`, `PointsDiscountAmount`, `TotalAmount`; `CustomerInfo` видалити.
+* [x] `ISalesService.GetOrdersAsync(int? customerId = null)`; `OrdersController.GET /api/orders?customerId=` передає фільтр; `GetOrderAsync` повертає нову картку.
+* [x] `SalesService`:
   * після групування позицій і цін рахує `Subtotal`;
   * викликає `ICustomerDirectory.GetForOrderAsync(dto.CustomerId, subtotal, dto.RedeemPoints)`; використовує `CustomerName`/`CustomerPhone`, знижку, бали й `TotalAmount` із quote;
   * зберігає снапшоти та розклад сум;
   * `OrderCreatedEvent` для Inventory — без змін;
   * після `CommitAsync` публікує `OrderCommittedEvent` з `CustomerId`, сумами, балами та `CustomerInfo = JsonSerializer.Serialize(new { name, phone })` для Finance (у `try/catch` + `ILogger`);
   * `UpdateOrderStatusAsync` після коміту публікує `OrderStatusChangedCommittedEvent` (для CRM) та, як у Stage 19, `OrderCancelledCommittedEvent` (для Finance/Inventory); невдала публікація не робить 500.
-* [ ] Створити міграцію `ReplaceCustomerInfoWithCrm` у `SalesDbContext`:
+* [x] Створити міграцію `ReplaceCustomerInfoWithCrm` у `SalesDbContext`:
   * додати нові колонки;
   * best-effort backfill із `CustomerInfo`: ключі `name`/`Name`, `phone`/`Phone`, `address`/`Address`; нормалізувати телефон; злити дублікати за нормалізованим телефоном, за його відсутності — за ім'ям; для повністю порожніх даних створити `Клієнт #<orderId>`;
   * вставити `crm."Customers"`, `crm."CustomerOrders"` (статус, сума, `RevenueAt` лише для `Paid`/`Shipped` = `CreatedAt`, `PointsEarned = floor(TotalAmount/100)` лише для `Paid`/`Shipped`, для `Pending`/`Cancelled` — 0), `crm."LoyaltyAccounts"` (баланс/`TotalEarned` = сума `PointsEarned` доходних замовлень) і один `Backfill`-запис у `crm."LoyaltyTransactions"` для клієнтів із нарахованими балами;
@@ -122,8 +122,8 @@
   * перерахувати `OrdersCount`/`TotalSpent`/`PipelineAmount`/`FirstOrderAt`/`LastOrderAt`; RFM-сегмент виставити `New` і після міграції викликати recalculate-ендпоінт;
   * **після backfill видалити `CustomerInfo`**;
   * `Down`: повернути `CustomerInfo` і заповнити `{"name":..., "phone":...}` зі снапшотів (best-effort), не видаляючи CRM-дані.
-* [ ] Порядок міграцій у README/dev: `CrmDbContext` → `SalesDbContext`; у `TestFixture` — CRM перед Sales. Інакше Sales-міграція не знайде `crm`-таблиці.
-* [ ] Оновити `ERP.API.http` і всі бекенд-тести, які ще передають `customerInfo`; новий контракт — `customerId` + `redeemPoints`.
+* [x] Порядок міграцій у README/dev: `CrmDbContext` → `SalesDbContext`; у `TestFixture` — CRM перед Sales. Інакше Sales-міграція не знайде `crm`-таблиці.
+* [x] Оновити `ERP.API.http` і всі бекенд-тести, які ще передають `customerInfo`; новий контракт — `customerId` + `redeemPoints`.
 
 ---
 

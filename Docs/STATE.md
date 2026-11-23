@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 1 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 3 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 1 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 3 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -61,11 +61,67 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Tests: `CrmCustomerTests` (10) + `CrmInteractionTests` (4); suite 154/154;
   `has-pending-model-changes` clean (no migration needed).
 
+**Step 3 — Sales `CustomerInfo` → `CustomerId` + data migration** (2026-11-22)
+
+- `sales."Orders"` now stores a customer **reference + snapshot**: `CustomerId?`
+  (nullable only for legacy rows), `CustomerName` (≤200), `CustomerPhone` (≤32),
+  `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/
+  `TotalAmount` (all `numeric(10,2)`). The `jsonb` `CustomerInfo` column is gone.
+  `OrderConfiguration` adds indexes on `CustomerId` and `CreatedAt`.
+- `CreateOrderDto` is now `{ warehouseId, customerId, redeemPoints, items[] }`;
+  `RedeemPoints` defaults to 0 and is validated `>= 0`, `CustomerId` is required.
+  `OrderDetailsDto` exposes the snapshot + amount breakdown instead of `CustomerInfo`.
+- `ISalesService.GetOrdersAsync(int? customerId = null)` and
+  `GET /api/orders?customerId=` filter for the customer card (additive; paging/status
+  filters unchanged).
+- `SalesService.CreateOrderAsync` computes `Subtotal` from the grouped lines, then calls
+  `ICustomerDirectory.GetForOrderAsync(customerId, subtotal, redeemPoints)` and persists
+  the returned quote verbatim — Sales never prices a customer itself.
+  `OrderStatusChangedCommittedEvent` is published after commit for CRM (failures logged,
+  never surfaced as 500).
+- **Minimal `CustomerDirectory`** (`ERP.Modules.CRM/Services/CustomerDirectory.cs`,
+  registered in `CrmExtension`): resolves the customer (404 → `KeyNotFoundException`),
+  rejects `Blocked`/`Inactive` (400 → `InvalidOperationException`) and returns the plain
+  subtotal with tier only. Discounts and real redemption are Step 4 work — the class body
+  is the replacement target, the Sales contract does not change again.
+- Migration `20261122083632_ReplaceCustomerInfoWithCrm` (hand-written backfill): adds the
+  columns, reads `CustomerInfo` keys `name`/`Name`, `phone`/`Phone` case-insensitively,
+  normalizes phones, reuses an existing CRM customer by normalized phone then lower(name)
+  (so **Down → Up is idempotent**), creates `Клієнт #<orderId>` for empty payloads, inserts
+  `crm."Customers"`/`"CustomerOrders"`/`"LoyaltyAccounts"` + one `Backfill`
+  `LoyaltyTransaction` per earning customer, sets `Subtotal = TotalAmount` with zero
+  discounts/points, then **drops `CustomerInfo`**. `Down` re-adds the column and restores
+  `{"name":…,"phone":…}` from the snapshots without touching CRM data.
+- `InvoiceService`/`OrderCommittedEventHandler` (Finance) now read `CustomerName` and
+  `Subtotal` from the event/snapshot; `CustomerInfo` jsonb is still written on the invoice
+  for backward compatibility with the invoice DTO.
+- Migration order is a hard dependency: **CRM before Sales**. `TestFixture` migrates CRM
+  first; README/AGENTS.md lists were reordered to match.
+- Tests: new `CrmSalesOrderTests` (6 — snapshot persistence, inactive/blocked rejection,
+  unknown customer 404, `customerId` filter, no `customerInfo` in the response) and
+  `TestFixture.CreateCustomerAsync` helper; the 5 existing order/stock test classes moved
+  to `customerId`. New `SalesAuthTests` (3) closes the missing Sales auth coverage and
+  pins the documented policy: anonymous 401 on list/detail/create/status, a
+  `WarehouseWorker` may read **any** order (the list is company-wide by design, Stage 10)
+  but gets 403 on `PATCH /status` without the order moving, and a Manager may transition
+  Pending → Paid. Suite **163/163**; `has-pending-model-changes --context SalesDbContext`
+  clean; dev DB migrated and the legacy order backfilled (`CUS-000001`, phone normalized).
+- The Angular sales UI is intentionally out of sync until Step 9 (`order-create` still
+  posts `customerInfo`, `order-list` still parses it); no compatibility shim was added.
+- **Read policy (decided, documented, tested):** order reads stay company-wide — the
+  controller is `[Authorize]` only, so any authenticated user can list and read any order
+  by id. That is not an IDOR regression because `GET /api/orders` already returns every
+  order; the single-item route adds no reach. `SalesAuthTests` now pins it, so changing the
+  policy later is a deliberate edit. `GET /api/orders` is still **unpaged** and README's
+  "paged + status filter" wording is stale — tracked as a follow-up, not Step 3 work.
+
 ### Next step (Stage 21)
 
-Step 3 — replace `sales."Orders"."CustomerInfo"` with `CustomerId` + snapshot columns,
-add the `ReplaceCustomerInfoWithCrm` migration (backfill from jsonb; CRM must be migrated
-before Sales).
+Step 4 — LTV, RFM, loyalty tiers, points and discounts: replace the `CustomerDirectory`
+body with real tier/discount/redemption pricing, add `DiscountService`/`LoyaltyService`,
+`OrderCommitted` accrual and `OrderStatusChanged` reversal handlers. Known risk to design
+for: the directory writes CRM inside the Sales transaction (two contexts, no shared
+transaction), so redemption compensation needs an explicit plan.
 
 ## Stage 20 — purchasing / suppliers
 
