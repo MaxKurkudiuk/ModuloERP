@@ -176,10 +176,12 @@ public class FinanceTransactionTests(TestFixture fixture)
 
         await client.PostAsJsonAsync("/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
 
+        var customerId = await _fixture.CreateCustomerAsync($"Петро {Guid.NewGuid():N}");
         var order = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["name"] = "Петро", ["phone"] = "+380000000005" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 1 } },
         });
         order.EnsureSuccessStatusCode();

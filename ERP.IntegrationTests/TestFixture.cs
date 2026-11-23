@@ -3,6 +3,8 @@ using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
 using ERP.Modules.CRM.Data;
+using ERP.Modules.CRM.Entities;
+using ERP.Modules.CRM.Enums;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
@@ -147,6 +149,36 @@ public class TestFixture : IAsyncLifetime
 
         var body = await login.Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("token").GetString()!;
+    }
+
+    private static int _customerPhoneCounter = Random.Shared.Next(600_000_000, 900_000_000);
+
+    /// <summary>
+    /// Seeds an Active CRM customer for order tests (Stage 21). Inserted through
+    /// the DbContext rather than HTTP so read-only tests do not need a manager
+    /// token; the phone is unique per call, keeping the shared container clean.
+    /// No loyalty account is created - CustomerDirectory must handle that.
+    /// </summary>
+    public async Task<int> CreateCustomerAsync(
+        string? name = null,
+        CustomerStatus status = CustomerStatus.Active)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var phone = "+380" + (Interlocked.Increment(ref _customerPhoneCounter)
+            % 1_000_000_000).ToString("D9");
+
+        var customer = new Customer
+        {
+            Name = name ?? $"Тестовий клієнт {Guid.NewGuid():N}",
+            Phone = phone,
+            Status = status,
+        };
+
+        db.Customers.Add(customer);
+        await db.SaveChangesAsync();
+        return customer.Id;
     }
 
     /// <summary>

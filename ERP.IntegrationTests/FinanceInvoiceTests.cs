@@ -52,10 +52,12 @@ public class FinanceInvoiceTests(TestFixture fixture)
             "/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
         stock.EnsureSuccessStatusCode();
 
+        var customerId = await _fixture.CreateCustomerAsync($"Іван {Guid.NewGuid():N}");
         var order = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["name"] = "Іван", ["phone"] = "+380000000001" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 2 } },
         });
         order.EnsureSuccessStatusCode();
@@ -102,10 +104,12 @@ public class FinanceInvoiceTests(TestFixture fixture)
 
         await client.PostAsJsonAsync("/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
 
+        var customerId = await _fixture.CreateCustomerAsync($"Іван {Guid.NewGuid():N}");
         var order = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["name"] = "Іван", ["phone"] = "+380000000002" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 1 } },
         });
         order.EnsureSuccessStatusCode();
@@ -149,10 +153,12 @@ public class FinanceInvoiceTests(TestFixture fixture)
 
         await client.PostAsJsonAsync("/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
 
+        var customerId = await _fixture.CreateCustomerAsync($"Марія {Guid.NewGuid():N}");
         var order = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["name"] = "Марія", ["phone"] = "+380000000003" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 1 } },
         });
         order.EnsureSuccessStatusCode();
@@ -201,10 +207,12 @@ public class FinanceInvoiceTests(TestFixture fixture)
 
         await client.PostAsJsonAsync("/api/stocks/adjust", new { warehouseId, itemId, quantity = 10 });
 
+        var customerId = await _fixture.CreateCustomerAsync($"Олена {Guid.NewGuid():N}");
         var order = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["name"] = "Олена", ["phone"] = "+380000000004" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 1 } },
         });
         order.EnsureSuccessStatusCode();

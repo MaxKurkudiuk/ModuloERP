@@ -30,7 +30,7 @@ public class OrderStatusTests(TestFixture fixture)
         using (var scope = _fixture.Factory.Services.CreateScope())
         {
             var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-            var order = new Order { UserId = 1, CustomerInfo = "{}", TotalAmount = 100m };
+            var order = new Order { UserId = 1, Subtotal = 100m, TotalAmount = 100m };
             sales.Orders.Add(order);
             await sales.SaveChangesAsync();
             orderId = order.Id;
@@ -236,10 +236,12 @@ public class OrderStatusTests(TestFixture fixture)
             "/api/stocks/adjust", new { warehouseId, itemId, quantity = stockQty });
         stockResponse.EnsureSuccessStatusCode();
 
+        var customerId = await _fixture.CreateCustomerAsync($"Покупець {Guid.NewGuid():N}");
         var orderResponse = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["phone"] = "+380000000003" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = orderQty } },
         });
         orderResponse.EnsureSuccessStatusCode();

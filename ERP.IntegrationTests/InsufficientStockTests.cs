@@ -60,10 +60,12 @@ public class InsufficientStockTests(TestFixture fixture)
         }
 
         // Act: order 100 units of 10 available.
+        var customerId = await _fixture.CreateCustomerAsync($"Покупець {Guid.NewGuid():N}");
         var orderResponse = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["phone"] = "+380000000002" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 100 } },
         });
 
