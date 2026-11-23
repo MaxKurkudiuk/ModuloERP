@@ -34,9 +34,26 @@ namespace ERP.Modules.Sales.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("CustomerInfo")
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CustomerName")
                         .IsRequired()
-                        .HasColumnType("jsonb");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CustomerPhone")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
 
                     b.Property<string>("PaymentStatus")
                         .IsRequired()
@@ -45,6 +62,13 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasDefaultValue("Unpaid");
 
+                    b.Property<decimal>("PointsDiscountAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int>("PointsRedeemed")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("RefundRequired")
                         .HasColumnType("boolean");
 
@@ -52,6 +76,10 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(10, 2)
@@ -64,6 +92,10 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("CustomerId");
 
                     b.ToTable("Orders", "sales");
                 });
