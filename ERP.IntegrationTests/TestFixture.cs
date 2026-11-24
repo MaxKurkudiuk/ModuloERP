@@ -182,6 +182,49 @@ public class TestFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Gives an existing customer a loyalty account (tier + balance) and,
+    /// optionally, an RFM segment (Stage 21, Step 4 tests). The metrics service
+    /// that normally assigns these arrives in Step 5, so tests seed them directly.
+    /// </summary>
+    public async Task SeedLoyaltyAsync(
+        int customerId,
+        LoyaltyTier tier = LoyaltyTier.Bronze,
+        int pointsBalance = 0,
+        RfmSegment? segment = null)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var customer = await db.Customers
+            .Include(c => c.LoyaltyAccount)
+            .SingleAsync(c => c.Id == customerId);
+
+        if (segment.HasValue)
+        {
+            customer.RfmSegment = segment.Value;
+        }
+
+        if (customer.LoyaltyAccount is null)
+        {
+            db.LoyaltyAccounts.Add(new LoyaltyAccount
+            {
+                CustomerId = customerId,
+                Tier = tier,
+                PointsBalance = pointsBalance,
+                UpdatedAt = DateTime.UtcNow,
+            });
+        }
+        else
+        {
+            customer.LoyaltyAccount.Tier = tier;
+            customer.LoyaltyAccount.PointsBalance = pointsBalance;
+            customer.LoyaltyAccount.UpdatedAt = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// Marks a self-registered account as approved, replacing the not-yet-built
     /// administrator approval screen in integration tests.
     /// </summary>
