@@ -17,6 +17,8 @@ namespace ERP.API.Controllers;
 [Authorize]
 public class CustomersController(
     ICustomerService customers,
+    ICustomerMetricsService metrics,
+    ICustomerReconciliationService reconciliation,
     IValidator<SaveCustomerDto> saveValidator,
     IValidator<UpdateCustomerStatusDto> statusValidator,
     IValidator<CreateInteractionDto> interactionValidator,
@@ -24,6 +26,8 @@ public class CustomersController(
     IValidator<AdjustPointsDto> adjustValidator) : ControllerBase
 {
     private readonly ICustomerService _customers = customers;
+    private readonly ICustomerMetricsService _metrics = metrics;
+    private readonly ICustomerReconciliationService _reconciliation = reconciliation;
     private readonly IValidator<SaveCustomerDto> _saveValidator = saveValidator;
     private readonly IValidator<UpdateCustomerStatusDto> _statusValidator = statusValidator;
     private readonly IValidator<CreateInteractionDto> _interactionValidator = interactionValidator;
@@ -139,6 +143,31 @@ public class CustomersController(
         return Ok(await _customers.AdjustPointsAsync(
             id, request, User.Identity?.Name ?? "system"));
     }
+
+    // Recompute LTV/RFM/tier for every customer (Admin). The background worker
+    // does this on a schedule; this is the manual trigger after a migration or
+    // a bulk import.
+    [HttpPost("recalculate-metrics")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<RecalculateMetricsResultDto>> RecalculateAllMetrics()
+    {
+        var updated = await _metrics.RecalculateAllAsync(HttpContext.RequestAborted);
+        return Ok(new RecalculateMetricsResultDto { CustomersUpdated = updated });
+    }
+
+    [HttpPost("{id:int}/recalculate-metrics")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> RecalculateMetrics(int id)
+        => await _metrics.RecalculateAsync(id, HttpContext.RequestAborted)
+            ? NoContent()
+            : NotFound();
+
+    // Repair the CustomerOrders projection from sales."Orders" (Admin). CRM
+    // reads Sales but never writes it; the loyalty ledger is only inspected.
+    [HttpPost("reconcile")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<ReconcileResultDto>> Reconcile()
+        => Ok(await _reconciliation.ReconcileAsync(HttpContext.RequestAborted));
 
     // FluentValidation results are copied into ModelState so every validation
     // failure keeps the standard ASP.NET problem-details shape.

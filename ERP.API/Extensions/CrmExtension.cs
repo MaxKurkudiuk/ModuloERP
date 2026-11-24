@@ -1,3 +1,4 @@
+using ERP.API.BackgroundServices;
 using ERP.Core.Contracts;
 using ERP.Modules.CRM;
 using ERP.Modules.CRM.Options;
@@ -28,6 +29,9 @@ public static class CrmExtension
         builder.Services.AddScoped<ICustomerOrderProjection, CustomerOrderProjection>();
         builder.Services.AddScoped<ICustomerMetricsService, CustomerMetricsService>();
         builder.Services.AddScoped<ICustomerReconciliationService, CustomerReconciliationService>();
+
+        // Registered unconditionally; no-ops unless Crm:SegmentRefreshEnabled is true.
+        builder.Services.AddHostedService<CrmMetricsBackgroundService>();
 
         builder.Services.AddValidatorsFromAssemblyContaining<AssemblyMarker>();
     }
