@@ -9,6 +9,7 @@ using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Sales.Data;
+using ERP.Modules.Sales.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -222,6 +223,80 @@ public class TestFixture : IAsyncLifetime
         }
 
         await db.SaveChangesAsync();
+    }
+
+    private static int _syntheticOrderIdCounter = 900_000_000;
+
+    /// <summary>
+    /// Seeds a CRM <c>CustomerOrder</c> projection directly (Stage 21, Step 5
+    /// metrics tests). Bypasses the event handlers so LTV/RFM thresholds can be
+    /// pinned without creating real orders; <c>OrderId</c> uses a high synthetic
+    /// range so it never collides with a real sales order.
+    /// </summary>
+    public async Task<int> SeedCustomerOrderAsync(
+        int customerId,
+        decimal totalAmount,
+        OrderStatus status = OrderStatus.Paid,
+        DateTime? revenueAt = null,
+        DateTime? orderedAt = null,
+        int pointsRedeemed = 0)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var now = DateTime.UtcNow;
+        var order = new CustomerOrder
+        {
+            OrderId = Interlocked.Increment(ref _syntheticOrderIdCounter),
+            CustomerId = customerId,
+            TotalAmount = totalAmount,
+            Status = status,
+            OrderedAt = orderedAt ?? now,
+            RevenueAt = status is OrderStatus.Paid or OrderStatus.Shipped
+                ? revenueAt ?? now
+                : null,
+            CancelledAt = status == OrderStatus.Cancelled ? now : null,
+            PointsRedeemed = pointsRedeemed,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        db.CustomerOrders.Add(order);
+        await db.SaveChangesAsync();
+        return order.OrderId;
+    }
+
+    /// <summary>
+    /// Seeds a <c>sales."Orders"</c> row directly, without touching stock or
+    /// publishing events (Stage 21, Step 5 reconcile tests). Use it to simulate
+    /// an order CRM never saw.
+    /// </summary>
+    public async Task<int> SeedSalesOrderAsync(
+        int customerId,
+        decimal totalAmount,
+        OrderStatus status = OrderStatus.Paid,
+        DateTime? createdAt = null,
+        int pointsRedeemed = 0)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+
+        var order = new Order
+        {
+            UserId = 1,
+            CustomerId = customerId,
+            CustomerName = $"Тестовий клієнт {Guid.NewGuid():N}",
+            CustomerPhone = "+380000000000",
+            Subtotal = totalAmount,
+            TotalAmount = totalAmount,
+            Status = status,
+            CreatedAt = createdAt ?? DateTime.UtcNow,
+            PointsRedeemed = pointsRedeemed,
+        };
+
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+        return order.Id;
     }
 
     /// <summary>
