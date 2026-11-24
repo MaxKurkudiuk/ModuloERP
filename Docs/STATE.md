@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 3 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 4 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 3 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 4 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -115,13 +115,60 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   policy later is a deliberate edit. `GET /api/orders` is still **unpaged** and README's
   "paged + status filter" wording is stale — tracked as a follow-up, not Step 3 work.
 
+**Step 4 — LTV tiers, discount resolution, points ledger and quote** (2026-11-24)
+
+- **No migration.** All six CRM entities/indexes came from `InitialCrm`;
+  `has-pending-model-changes --context CrmDbContext` is clean.
+- `Options/LoyaltyTierCatalog`: Bronze 0/0 %, Silver 10 000/3 %, Gold 50 000/5 %,
+  Platinum 150 000/7 % with `Resolve(ltv)` and `BaseDiscountPercent`/`UkrainianName`.
+  Kept in code (product rule, not deployment config); the UI reads it through the API.
+- `DiscountService.ResolveAsync(customer, subtotal)`: base tier percentage vs the single
+  best active rule. Filters run in SQL (`IsActive`, `ValidFrom`/`ValidTo` window,
+  `AppliesToTier`, `AppliesToSegment` against the **stored** `RfmSegment`, `MinOrderAmount`);
+  `Percent` → `round(subtotal × Value/100, 2)`, `Fixed` → `Value`. Winner by largest
+  amount, then higher `Priority`, then newer `Id`; capped at `subtotal`. A rule that
+  **ties** the tier base wins (explicit campaign, name is snapshotted). Fixed amounts are
+  converted back to a share for `DiscountPercent`.
+- `LoyaltyMath`: `EarnedPoints(total, PointsPerHundred) = floor(total/100) × PointsPerHundred`
+  (used by Step 5, defined once) and `MaxRedeemable(balance, subtotal, discount, maxPercent)`
+  = `min(balance, floor(subtotal × maxPercent/100), floor(subtotal − discount))`. 1 point = 1 UAH.
+- `LoyaltyService.AdjustAsync(customerId, points, reason, actor)`: signed `Points` (negative =
+  debit, reason mandatory), one ledger row + balance in one `SaveChanges`, retried up to 3×
+  on the `xmin` concurrency token by reloading and re-applying the delta. A debit below zero
+  throws `InvalidOperationException` → 400. Creates a Bronze/0 account only if one is missing.
+- **`CustomerDirectory` is now the real quote and stays strictly read-only**: missing
+  `LoyaltyAccount` falls back to Bronze/0 with **no write**; rejects `Blocked`/`Inactive`
+  (400) and unknown ids (404); clamps `redeemPoints` to `MaxRedeemable` and returns the
+  applied count + `MaxRedeemablePoints`. Because the quote writes nothing, the Sales
+  transaction never touches the CRM context; point *reservation* moves to the Step 5
+  post-commit `OrderCommitted` handler (idempotent via `(OrderId, Type)`), which redeems the
+  available balance and logs any shortfall under concurrency.
+- `OrderCustomerQuote` gained `MaxRedeemablePoints` (trailing optional param) so the Sales
+  quote and the CRM preview share one shape.
+- Endpoints: `POST /api/crm/customers/{id}/quote` (authenticated, read-only),
+  `POST /api/crm/customers/{id}/points/adjust` (Admin),
+  `GET/POST/PUT/DELETE /api/crm/discount-rules` (Admin,Manager read / Admin write;
+  delete is a soft `IsActive=false`), `GET /api/crm/loyalty/tiers` (authenticated).
+  `DiscountRuleDto.AppliesToSegment` keeps the per-property string-enum converter;
+  `LoyaltyTier`/`DiscountType` stay numeric.
+- Tests: `CrmDiscountTests` (15), `CrmLoyaltyTests` (7), `CrmDiscountRuleTests` (8);
+  suite **193/193**. Rules are scoped to non-Bronze tiers and the rule table is cleared
+  per test so the shared container cannot leak state between classes.
+- `TestFixture.SeedLoyaltyAsync(customerId, tier, pointsBalance, segment)` seeds the
+  account/RFM that Step 5 metrics would normally assign.
+- Step 4 deliberately leaves event handlers, `CustomerOrder` projection, LTV/RFM
+  recalculation, tier *assignment*, background refresh and reconcile to Step 5.
+
 ### Next step (Stage 21)
 
-Step 4 — LTV, RFM, loyalty tiers, points and discounts: replace the `CustomerDirectory`
-body with real tier/discount/redemption pricing, add `DiscountService`/`LoyaltyService`,
-`OrderCommitted` accrual and `OrderStatusChanged` reversal handlers. Known risk to design
-for: the directory writes CRM inside the Sales transaction (two contexts, no shared
-transaction), so redemption compensation needs an explicit plan.
+Step 5 — order-driven loyalty + metrics: `OrderCommittedEventHandler` (create the
+`CustomerOrder` projection, earn points, **reserve/redeem** the requested points,
+recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEventHandler` (reverse earn /
+restore redeem on cancel/refund), plus `CustomerMetricsService`, the background refresh
+(`CrmMetricsBackgroundService`) and `POST /api/crm/customers/{id}/recalculate-metrics` /
+`reconcile`. The quote is read-only by design, so Step 5 is where CRM first writes in
+response to Sales; make every handler idempotent on the `(OrderId, Type)` unique index
+and never let a post-commit failure surface as a 500.
 
 ## Stage 20 — purchasing / suppliers
 

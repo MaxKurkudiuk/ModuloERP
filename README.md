@@ -217,6 +217,21 @@ Base URL: `http://localhost:5001`
 | DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Deactivate a rule (row kept for the unique pair) |
 | GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Per-rule evaluation: current stock, threshold, suggested quantity, price, and `skipReason` when it cannot be generated |
 | POST | `/api/purchasing/reorder/generate` | Admin,Manager | Create `Draft` orders for every triggered rule, grouped by supplier+warehouse (idempotent while an order is open) |
+| GET | `/api/crm/customers` | any authenticated | Customer search (`query`, `status`, `tier`, `rfmSegment`, `sortBy`=`name\|ltv\|lastOrder\|created`, `desc`, paging) — open to every authenticated user for the Sales picker |
+| GET | `/api/crm/customers/{id}` | any authenticated | Customer card: metrics, RFM, loyalty balance/tier |
+| POST | `/api/crm/customers` | Admin,Manager | Create a customer (phone normalized to `+380XXXXXXXXX`, email lower-cased; duplicate phone/email → 409); creates the Bronze loyalty account |
+| PUT | `/api/crm/customers/{id}` | Admin,Manager | Update contact data (same duplicate guard) |
+| PATCH | `/api/crm/customers/{id}/status` | Admin,Manager | `Active`/`Inactive`/`Blocked`; blocked/inactive customers cannot order, history is kept |
+| GET | `/api/crm/customers/{id}/interactions` | any authenticated | Interaction timeline, newest first |
+| POST | `/api/crm/customers/{id}/interactions` | Admin,Manager | Append an interaction (author taken from the JWT; future dates rejected) |
+| GET | `/api/crm/customers/{id}/loyalty` | any authenticated | Loyalty account + append-only ledger (newest first) |
+| POST | `/api/crm/customers/{id}/quote` | any authenticated | `{ subtotal, redeemPoints }` → discount + points breakdown; **read-only** live preview for the order form |
+| POST | `/api/crm/customers/{id}/points/adjust` | Admin | `{ points, reason }` (signed) → new balance + ledger row; a debit below zero is 400 |
+| GET | `/api/crm/discount-rules` | Admin,Manager | All discount rules, highest priority first |
+| POST | `/api/crm/discount-rules` | Admin | Create a rule (`Percent`/`Fixed`, optional tier/segment/min amount/validity window, priority) |
+| PUT | `/api/crm/discount-rules/{id}` | Admin | Update a rule (including reactivation) |
+| DELETE | `/api/crm/discount-rules/{id}` | Admin | Soft delete (`IsActive=false`); orders keep their snapshotted rule |
+| GET | `/api/crm/loyalty/tiers` | any authenticated | Tier catalog: key, Ukrainian name, LTV threshold, base discount |
 | GET | `/api/profile/me` | any authenticated | Current user profile (`email`, `firstName`, `lastName`, numeric `role`, `createdAt`) |
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |

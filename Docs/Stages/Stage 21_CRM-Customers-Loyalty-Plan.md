@@ -127,42 +127,42 @@
 
 ---
 
-## 💳 Крок 4. Бекенд: LTV, RFM, рівні лояльності, бали та знижки
+## ✅ Крок 4. Бекенд: LTV, RFM, рівні лояльності, бали та знижки
 
 * [x] Сутність `CustomerOrder` (створено в Кроці 1): `Id`, `OrderId` (унікальний), `CustomerId`, `TotalAmount`, `Status` (`OrderStatus`), `OrderedAt`, `RevenueAt?`, `CancelledAt?`, `PointsEarned`, `PointsRedeemed`, `CreatedAt`, `UpdatedAt`. Позиції замовлення не дублюються — лише сума/статус для CRM-метрик.
 * [x] Сутність `LoyaltyAccount` (створено в Кроці 1; замість видаленого в Npgsql 9+ `UseXminAsConcurrencyToken` — shadow-властивість `Property<uint>("xmin").IsRowVersion()`, колонка в DDL не створюється): `Id`, `CustomerId` (унікальний), `PointsBalance`, `Tier`, `TotalEarned`, `TotalRedeemed`, `UpdatedAt`; concurrency — через системну колонку `xmin` (див. вище), без CLR-властивості `RowVersion`.
 * [x] Сутність `LoyaltyTransaction` (створено в Кроці 1): `Id`, `CustomerId`, `OrderId?`, `Type`, `Points` (додатне число), `Reason` (≤500), `CreatedAt`; унікальність `(OrderId, Type)` для непорожнього `OrderId`.
 * [x] Сутність `DiscountRule` (створено в Кроці 1): `Id`, `Name` (≤200), `Type` (`Percent`/`Fixed`), `Value`, `AppliesToTier?`, `AppliesToSegment?`, `MinOrderAmount?`, `ValidFrom?`, `ValidTo?`, `Priority`, `IsActive`, `CreatedAt`, `UpdatedAt`.
-* [ ] `LoyaltyTierCatalog` (константи або `CrmOptions`):
+* [x] `LoyaltyTierCatalog` (константи або `CrmOptions`):
   | Tier | LTV (UAH) | Базовий дисконт |
   |---|---:|---:|
   | Bronze | 0 | 0% |
   | Silver | 10 000 | 3% |
   | Gold | 50 000 | 5% |
   | Platinum | 150 000 | 7% |
-* [ ] `DiscountService.ResolveAsync(customer, subtotal)`:
+* [x] `DiscountService.ResolveAsync(customer, subtotal)`:
   * базовий відсоток — за `LoyaltyTier`;
   * активні правила, що збігаються за tier/segment/мінімальною сумою та датами;
   * обрати найбільшу суму знижки; при рівності — вищий `Priority`, потім новіший `Id`;
   * обмежити знижку сумою `subtotal`; повернути `DiscountRuleId`/`Name`, відсоток і суму.
-* [ ] `LoyaltyService`:
+* [x] `LoyaltyService` (Крок 4: `Adjust` + `LoyaltyMath`; `Earn`/`Redeem`/`RestoreRedeem`/`ReverseEarn` підключаються обробниками в Кроці 5):
   * нарахування: `floor(TotalAmount / 100) * PointsPerHundred` при першому переході в `Paid`/`Shipped`;
   * використання: `1 бал = 1 UAH`, максимум `20%` від `Subtotal`, не більше балансу й залишку після знижки;
   * `Redeem`-бали резервуються при створенні замовлення, `RestoreRedeem` — при скасуванні; `Earn`/`ReverseEarn` — при появі/скасуванні доходу;
   * ручне коригування `Admin` — `Adjust` з причиною;
   * усі зміни — в одній транзакції з ledger; баланс не переписується без транзакції;
   * `LoyaltyAccount` має `xmin`-concurrency; обробники роблять до 3 retry, а при конкурентному списанні балів списують доступний залишок і логують різницю (замовлення не відкочується через гонку quote).
-* [ ] `CustomerDirectory` (реалізація `ICustomerDirectory`):
-  * знайти клієнта + `LoyaltyAccount`; якщо акаунта немає — створити `Bronze`/0 (захист від неповного легасі-backfill);
+* [x] `CustomerDirectory` (реалізація `ICustomerDirectory`):
+  * знайти клієнта + `LoyaltyAccount`; якщо акаунта немає — фолбек `Bronze`/0 **без запису** (quote лишається read-only; рядок створює `CreateCustomerAsync`/`Adjust`);
   * `Inactive`/`Blocked` → доменна помилка з українським текстом;
   * порахувати знижку через `DiscountService`, бали через `LoyaltyService`;
   * повернути `OrderCustomerQuote`; якщо клієнта немає — `KeyNotFoundException`.
-* [ ] `POST /api/crm/customers/{id}/quote` повертає той самий quote для live-preview у Sales (без запису в БД).
-* [ ] `DiscountRulesController` (`/api/crm/discount-rules`):
+* [x] `POST /api/crm/customers/{id}/quote` повертає той самий quote для live-preview у Sales (без запису в БД).
+* [x] `DiscountRulesController` (`/api/crm/discount-rules`):
   * `GET` — `Admin`/`Manager`; `POST`/`PUT/{id}`/`DELETE/{id}` — `Admin`;
   * `DELETE` — м'яка деактивація (`IsActive=false`), не фізичне видалення;
   * валідатори: назва, тип, `Value > 0`, для `Percent` — ≤ 100, `MinOrderAmount ≥ 0`, коректні дати, `Priority ≥ 0`, tier/segment з відомого переліку.
-* [ ] DTO для правил, quote, ledger, рівнів; сервіс повертає українські назви/коди для UI.
+* [x] DTO для правил, quote, ledger, рівнів; сервіс повертає українські назви/коди для UI.
 
 ---
 
