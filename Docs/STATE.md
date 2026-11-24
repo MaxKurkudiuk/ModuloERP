@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 4 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 5 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 4 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 5 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -159,16 +159,98 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Step 4 deliberately leaves event handlers, `CustomerOrder` projection, LTV/RFM
   recalculation, tier *assignment*, background refresh and reconcile to Step 5.
 
+**Step 5 — order-driven loyalty, metrics and RFM** (2026-11-24)
+
+- **No migration.** Everything Step 5 writes was already in `InitialCrm`;
+  `has-pending-model-changes --context CrmDbContext` is clean.
+- `Services/RfmCalculator` (pure, no DI): R ≤30 d = 5, ≤60 = 4, ≤90 = 3, ≤180 = 2, else 1;
+  F ≥10 = 5, ≥5 = 4, ≥3 = 3, ≥2 = 2, else 1; M ≥100 000 = 5, ≥50 000 = 4, ≥20 000 = 3,
+  ≥5 000 = 2, else 1. Segments are evaluated in priority order so a broad bucket cannot
+  steal a narrower one: New (0 revenue orders) → Champions (R,F,M ≥ 4) → Loyal (R,F ≥ 3) →
+  Potential (R ≥ 4) → AtRisk (R ≤ 2, F ≥ 3) → Lost (R ≤ 2, F ≤ 2) → Regular. A customer
+  without revenue stores `111`/`New`. Thresholds are product rules, so they are constants,
+  not `CrmOptions`.
+- `ICustomerMetricsService`/`CustomerMetricsService`: reads the `CustomerOrders`
+  projection (never Sales), then in one `SaveChanges` writes `OrdersCount`/`TotalSpent`
+  (Paid+Shipped), `PipelineAmount` (Pending), `FirstOrderAt`/`LastOrderAt` (min/max
+  `RevenueAt`), `RfmScore`/`RfmSegment`, and `LoyaltyAccount.Tier` from LTV. Cancelled
+  orders are excluded entirely, so cancelling can downgrade the tier. Creates a missing
+  `LoyaltyAccount` (Bronze/0) rather than failing. `RecalculateAllAsync` pages 200 ids at a
+  time and clears the tracker between batches. `xmin` conflicts retry up to 3× (reload +
+  recompute); a concurrent duplicate account insert is caught on `23505` and retried.
+- `ICustomerOrderProjection`/`CustomerOrderProjection.EnsureAsync`: the shared entry point
+  for both handlers. Creates a `Pending` row when `OrderId` is absent and returns the
+  existing row untouched otherwise, which is what makes replayed/out-of-order events safe.
+- `LoyaltyService` gained the order-driven ledger ops on top of Step 4's `AdjustAsync`:
+  `RedeemForOrderAsync` (clamped to the current balance, 0 writes nothing so a later replay
+  can retry), `RestoreRedeemForOrderAsync`, `EarnForOrderAsync`
+  (`floor(total/100) × PointsPerHundred`), `ReverseEarnForOrderAsync` (clamped to the
+  balance). All are idempotent on the filtered unique `(OrderId, Type)` index; a concurrent
+  duplicate is detected on `23505` and the winner's amount returned. Counters
+  (`TotalEarned`/`TotalRedeemed`) move with the balance in the same save.
+- `OrderCommittedEventHandler`: ignores `CustomerId = null`; opens one CRM transaction,
+  ensures the projection, reserves the points (skipped when the projection is already
+  `Cancelled`, so a late commit cannot debit a cancelled checkout), persists the *applied*
+  `PointsRedeemed` (the quote's number can be clamped further by the real balance), then
+  recalculates metrics. `catch` logs and swallows everything except cancellation — a
+  post-commit CRM failure never becomes a 500 for Sales.
+- `OrderStatusChangedCommittedEventHandler`: same `EnsureAsync` (covers a status event
+  arriving before the committed one); transitions are applied against the projection's
+  stored status, not the event's `OldStatus`. `→ Paid/Shipped` stamps `RevenueAt` once and
+  earns only when the previous status was `Pending` (Paid → Shipped is status-only);
+  `→ Cancelled` stamps `CancelledAt`, restores the reserved points, then reverses the
+  awarded ones (restore first so the undo never has to clamp), and recalculates.
+  Replays are no-ops. `OrderCancelledCommittedEvent` is deliberately **not** handled by CRM
+  (Finance owns it; handling both would double-reverse).
+- `CrmMetricsBackgroundService` (`ERP.API/BackgroundServices`, same shape as
+  `ReorderBackgroundService`): registered unconditionally, exits unless
+  `Crm:SegmentRefreshEnabled=true`, first run after 30 s, then every
+  `Crm:SegmentRefreshHours` (default 24, floored at 1 min). Covers recency ageing with no
+  orders at all. `TestFixture` keeps the flag off.
+- Endpoints (all Admin): `POST /api/crm/customers/recalculate-metrics` →
+  `{ customersUpdated }`, `POST /api/crm/customers/{id}/recalculate-metrics` → 204/404,
+  `POST /api/crm/customers/reconcile`.
+- `ICustomerReconciliationService`/`CustomerReconciliationService`: pages
+  `sales."Orders"` where `CustomerId != null` (read-only on Sales), creates/updates the
+  projection (amount, status, `OrderedAt`, first `RevenueAt`/`CancelledAt`), then
+  recalculates metrics for every touched customer. Missing CRM customers and
+  ledger-vs-`PointsRedeemed` differences are reported in `messages` (max 25, count in
+  `discrepancies`) — the ledger is **never** rewritten; a discrepancy is fixed by a manual
+  `points/adjust`.
+- Design notes: the paid amount is the projection's `TotalAmount` (payable after points,
+  not `Subtotal`); a points redemption lowers `PipelineAmount`/LTV by the discounted
+  amount, which is what the customer actually pays.
+- Tests: `CrmOrderLoyaltyTests` (8 — reserve on create, earn once, Paid → Shipped does not
+  double, cancel-pending restores, cancel-paid restores+reverses, replayed commit is
+  idempotent, tier upgrade, status event without commit), `CrmMetricsTests` (12 — pipeline
+  vs LTV, dates, cancelled ignored, RFM thresholds/segments theory, tier theory,
+  recalculate-all/single, 403 for Manager), `CrmReconciliationTests` (3 — missing projection
+  repaired, ledger untouched + discrepancy reported, Manager 403). Suite **218/218**.
+- One-time ops step done (2026-11-24): `POST /api/crm/customers/recalculate-metrics` was
+  run once on the dev DB, so legacy customers now have real RFM segments and tiers.
+
+### Modified files (step 5)
+
+- `ERP.Modules.CRM/Services/{RfmCalculator,CustomerMetricsService,ICustomerMetricsService}.cs`, new
+- `ERP.Modules.CRM/Services/{CustomerOrderProjection,ICustomerOrderProjection}.cs`, new
+- `ERP.Modules.CRM/Services/{CustomerReconciliationService,ICustomerReconciliationService}.cs`, new
+- `ERP.Modules.CRM/EventHandlers/{OrderCommittedEventHandler,OrderStatusChangedCommittedEventHandler}.cs`, new
+- `ERP.Modules.CRM/Services/{ILoyaltyService,LoyaltyService}.cs` (order-driven ledger ops)
+- `ERP.Modules.CRM/DTOs/ReconcileResultDto.cs`, new
+- `ERP.API/BackgroundServices/CrmMetricsBackgroundService.cs`, new
+- `ERP.API/Extensions/CrmExtension.cs` (projection/metrics/reconcile + hosted service)
+- `ERP.API/Controllers/CustomersController.cs` (recalculate-metrics ×2, reconcile)
+- `ERP.IntegrationTests/TestFixture.cs` (`SeedCustomerOrderAsync`, `SeedSalesOrderAsync`)
+- `ERP.IntegrationTests/{CrmOrderLoyaltyTests,CrmMetricsTests,CrmReconciliationTests}.cs`, new
+- `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 5 — order-driven loyalty + metrics: `OrderCommittedEventHandler` (create the
-`CustomerOrder` projection, earn points, **reserve/redeem** the requested points,
-recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEventHandler` (reverse earn /
-restore redeem on cancel/refund), plus `CustomerMetricsService`, the background refresh
-(`CrmMetricsBackgroundService`) and `POST /api/crm/customers/{id}/recalculate-metrics` /
-`reconcile`. The quote is read-only by design, so Step 5 is where CRM first writes in
-response to Sales; make every handler idempotent on the `(OrderId, Type)` unique index
-and never let a post-commit failure surface as a 500.
+Step 6 — Angular foundation: `features/crm/models/crm.models.ts` (numeric enums except the
+string-keyed `RfmSegment`), `CrmService` over `ApiService`, lazy `crm` routes with Ukrainian
+titles, sidebar entry «👥 Клієнти» after «Продажі», and the shared `CustomerPicker` the Sales
+form will import in Step 9. No backend changes expected; the API surface is complete
+through Step 5.
 
 ## Stage 20 — purchasing / suppliers
 

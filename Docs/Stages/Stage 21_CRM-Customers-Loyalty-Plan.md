@@ -166,33 +166,33 @@
 
 ---
 
-## 📊 Крок 5. Бекенд: обробники подій, метрики та RFM
+## ✅ Крок 5. Бекенд: обробники подій, метрики та RFM
 
-* [ ] `OrderCommittedEventHandler` (`INotificationHandler<OrderCommittedEvent>`):
+* [x] `OrderCommittedEventHandler` (`INotificationHandler<OrderCommittedEvent>`):
   * ігнорувати `CustomerId = null` (легасі);
   * викликати спільний `EnsureCustomerOrderAsync`: якщо `CustomerOrders.OrderId` уже є — не перезаписувати статус, але гарантувати одноразове резервування `PointsRedeemed`;
   * інакше створити `CustomerOrder` зі статусом `Pending`, сумою, `PointsRedeemed`;
   * зарезервувати використані бали (`Redeem`), якщо вони ще не списані;
   * перерахувати метрики клієнта (Pending у LTV не входить, але `PipelineAmount` — так);
   * зберегти в одній транзакції CRM.
-* [ ] `OrderStatusChangedCommittedEventHandler`:
+* [x] `OrderStatusChangedCommittedEventHandler`:
   * викликати той самий `EnsureCustomerOrderAsync` (подія статусу може прийти раніше за committed; проєкція й резервування балів не повинні загубитися);
   * `Pending → Paid/Shipped`: зафіксувати `RevenueAt`, нарахувати бали один раз (`Earn`), перерахувати LTV/RFM/tier;
   * `Paid → Shipped`: лише оновити статус, без повторного нарахування;
   * `→ Cancelled`: відмітити `CancelledAt`, повернути резервовані бали (`RestoreRedeem`), скасувати нараховані (`ReverseEarn`), перерахувати метрики/tier; повторний/невідповідний перехід — no-op;
   * `OrderCancelledCommittedEvent` CRM **не** обробляє, щоб не подвоїти реверс (він лишається для Finance).
-* [ ] `CustomerMetricsService.RecalculateAsync(customerId)`:
+* [x] `CustomerMetricsService.RecalculateAsync(customerId)`:
   * `OrdersCount` = кількість `Paid`/`Shipped`;
   * `TotalSpent`/LTV = сума `Paid`/`Shipped`;
   * `PipelineAmount` = сума `Pending`;
   * `FirstOrderAt`/`LastOrderAt` — за `RevenueAt`;
   * `RfmScore`/`RfmSegment` — за таблицею нижче;
   * tier — за LTV; зберегти `Customer` + `LoyaltyAccount`.
-* [ ] RFM-пороги (константи або `CrmOptions`):
+* [x] RFM-пороги (константи або `CrmOptions`):
   * Recency: ≤30 днів = 5, ≤60 = 4, ≤90 = 3, ≤180 = 2, інакше/немає доходу = 1;
   * Frequency (кількість `Paid`/`Shipped`): ≥10 = 5, ≥5 = 4, ≥3 = 3, ≥2 = 2, інакше = 1;
   * Monetary (LTV): ≥100 000 = 5, ≥50 000 = 4, ≥20 000 = 3, ≥5 000 = 2, інакше = 1.
-* [ ] Сегменти (`RfmSegment`, стабільні англійські ключі; українські лейбли — на фронтенді):
+* [x] Сегменти (`RfmSegment`, стабільні англійські ключі; українські лейбли — на фронтенді):
   * `New` — 0 доходних замовлень;
   * `Champions` — R≥4, F≥4, M≥4;
   * `Loyal` — R≥3 і F≥3;
@@ -200,10 +200,10 @@
   * `AtRisk` — R≤2 і F≥3;
   * `Lost` — R≤2 і F≤2;
   * `Regular` — решта.
-* [ ] `CrmMetricsBackgroundService`: раз на `Crm:SegmentRefreshHours` перераховує сегменти всіх клієнтів (recency старіє без подій); `Crm:SegmentRefreshEnabled=false` у тестах. `POST /api/crm/customers/recalculate-metrics` — ручний запуск для Admin.
-* [ ] `CustomerReconciliationService` (Admin): read-only читає `sales.Orders` з `CustomerId`, оновлює/створює `CustomerOrders`, виправляє статуси/дати, перераховує метрики; не переписує ledger, лише логує розбіжності для ручного `points/adjust`.
-* [ ] Після застосування міграції на dev-БД один раз виконати `POST /api/crm/customers/recalculate-metrics`, щоб легасі-клієнти отримали коректні RFM-сегменти.
-* [ ] Обробники мають бути стійкими: не кидати 500 через відсутнього клієнта/повторну подію; логувати й завершувати no-op. Post-commit збій не повинен ламати HTTP-відповідь Sales.
+* [x] `CrmMetricsBackgroundService`: раз на `Crm:SegmentRefreshHours` перераховує сегменти всіх клієнтів (recency старіє без подій); `Crm:SegmentRefreshEnabled=false` у тестах. `POST /api/crm/customers/recalculate-metrics` — ручний запуск для Admin.
+* [x] `CustomerReconciliationService` (Admin): read-only читає `sales.Orders` з `CustomerId`, оновлює/створює `CustomerOrders`, виправляє статуси/дати, перераховує метрики; не переписує ledger, лише логує розбіжності для ручного `points/adjust`.
+* [x] Після застосування міграції на dev-БД один раз виконати `POST /api/crm/customers/recalculate-metrics`, щоб легасі-клієнти отримали коректні RFM-сегменти.
+* [x] Обробники мають бути стійкими: не кидати 500 через відсутнього клієнта/повторну подію; логувати й завершувати no-op. Post-commit збій не повинен ламати HTTP-відповідь Sales.
 
 ---
 

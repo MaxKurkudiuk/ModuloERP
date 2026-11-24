@@ -40,7 +40,7 @@ ModuloERP/
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
 ├── ERP.Modules.Analytics/   # Read-only cross-context module (no DbContext of its own): AnalyticsService (summary KPIs, low-stock), DTOs
-├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, validators (Stage 21)
+├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + catalog + movements + profile + finance + purchasing, layout/)
@@ -227,6 +227,9 @@ Base URL: `http://localhost:5001`
 | GET | `/api/crm/customers/{id}/loyalty` | any authenticated | Loyalty account + append-only ledger (newest first) |
 | POST | `/api/crm/customers/{id}/quote` | any authenticated | `{ subtotal, redeemPoints }` → discount + points breakdown; **read-only** live preview for the order form |
 | POST | `/api/crm/customers/{id}/points/adjust` | Admin | `{ points, reason }` (signed) → new balance + ledger row; a debit below zero is 400 |
+| POST | `/api/crm/customers/recalculate-metrics` | Admin | Recompute LTV/RFM/tier for every customer; returns `{ customersUpdated }` |
+| POST | `/api/crm/customers/{id}/recalculate-metrics` | Admin | Recompute one customer's metrics; 204, or 404 for an unknown id |
+| POST | `/api/crm/customers/reconcile` | Admin | Repair `crm."CustomerOrders"` from `sales."Orders"` (read-only on Sales), recompute metrics, report ledger discrepancies without rewriting them |
 | GET | `/api/crm/discount-rules` | Admin,Manager | All discount rules, highest priority first |
 | POST | `/api/crm/discount-rules` | Admin | Create a rule (`Percent`/`Fixed`, optional tier/segment/min amount/validity window, priority) |
 | PUT | `/api/crm/discount-rules/{id}` | Admin | Update a rule (including reactivation) |
