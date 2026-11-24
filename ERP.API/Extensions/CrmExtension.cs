@@ -10,7 +10,7 @@ namespace ERP.API.Extensions;
 /// Registration for the CRM module (Stage 21).
 /// Step 1 wired configuration and validation, Step 2 adds the customer base,
 /// Step 3 the <see cref="ICustomerDirectory"/> implementation Sales prices orders
-/// against; loyalty and discount services arrive in later steps.
+/// against; Step 4 adds discount resolution and the loyalty ledger.
 /// </summary>
 public static class CrmExtension
 {
@@ -21,6 +21,9 @@ public static class CrmExtension
 
         builder.Services.AddScoped<ICustomerService, CustomerService>();
         builder.Services.AddScoped<ICustomerDirectory, CustomerDirectory>();
+        builder.Services.AddScoped<IDiscountService, DiscountService>();
+        builder.Services.AddScoped<ILoyaltyService, LoyaltyService>();
+        builder.Services.AddScoped<IDiscountRuleService, DiscountRuleService>();
 
         builder.Services.AddValidatorsFromAssemblyContaining<AssemblyMarker>();
     }
