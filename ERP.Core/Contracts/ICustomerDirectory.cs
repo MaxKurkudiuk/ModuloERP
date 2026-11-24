@@ -36,4 +36,5 @@ public sealed record OrderCustomerQuote(
     decimal DiscountAmount,
     int PointsRedeemed,
     decimal PointsDiscountAmount,
-    decimal TotalAmount);
+    decimal TotalAmount,
+    int MaxRedeemablePoints = 0);
