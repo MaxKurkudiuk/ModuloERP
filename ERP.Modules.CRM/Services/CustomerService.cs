@@ -1,8 +1,10 @@
+using ERP.Core.Contracts;
 using ERP.Core.Exceptions;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.DTOs;
 using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
+using ERP.Modules.CRM.Options;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -17,9 +19,14 @@ namespace ERP.Modules.CRM.Services;
 /// to the same 409 instead of a 500.
 /// </para>
 /// </summary>
-public class CustomerService(CrmDbContext crmDb) : ICustomerService
+public class CustomerService(
+    CrmDbContext crmDb,
+    ICustomerDirectory customerDirectory,
+    ILoyaltyService loyalty) : ICustomerService
 {
     private readonly CrmDbContext _crmDb = crmDb;
+    private readonly ICustomerDirectory _customerDirectory = customerDirectory;
+    private readonly ILoyaltyService _loyalty = loyalty;
 
     public async Task<PagedResult<CustomerListDto>> GetCustomersAsync(CustomerQuery query)
     {
@@ -291,6 +298,40 @@ public class CustomerService(CrmDbContext crmDb) : ICustomerService
             Transactions = transactions,
         };
     }
+
+    public async Task<CustomerQuoteDto> GetQuoteAsync(
+        int customerId, CustomerQuoteRequestDto request)
+    {
+        var quote = await _customerDirectory.GetForOrderAsync(
+            customerId, request.Subtotal, request.RedeemPoints);
+
+        return new CustomerQuoteDto
+        {
+            CustomerId = quote.CustomerId,
+            CustomerName = quote.CustomerName,
+            CustomerPhone = quote.CustomerPhone,
+            LoyaltyTier = quote.LoyaltyTier,
+            LoyaltyTierName = TierName(quote.LoyaltyTier),
+            Subtotal = quote.Subtotal,
+            DiscountRuleId = quote.DiscountRuleId,
+            DiscountRuleName = quote.DiscountRuleName,
+            DiscountPercent = quote.DiscountPercent,
+            DiscountAmount = quote.DiscountAmount,
+            PointsRedeemed = quote.PointsRedeemed,
+            PointsDiscountAmount = quote.PointsDiscountAmount,
+            MaxRedeemablePoints = quote.MaxRedeemablePoints,
+            TotalAmount = quote.TotalAmount,
+        };
+    }
+
+    private static string TierName(string tierKey) =>
+        Enum.TryParse<LoyaltyTier>(tierKey, out var tier)
+            ? LoyaltyTierCatalog.UkrainianName(tier)
+            : tierKey;
+
+    public Task<LoyaltyAdjustmentDto> AdjustPointsAsync(
+        int customerId, AdjustPointsDto dto, string actor) =>
+        _loyalty.AdjustAsync(customerId, dto.Points, dto.Reason, actor);
 
     private async Task EnsureUniqueAsync(string phone, string? email, int? excludeId)
     {

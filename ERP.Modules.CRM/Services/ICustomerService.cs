@@ -20,4 +20,17 @@ public interface ICustomerService
     Task<InteractionDto> AddInteractionAsync(int customerId, CreateInteractionDto dto, string createdBy);
 
     Task<LoyaltyLedgerDto?> GetLoyaltyAsync(int customerId);
+
+    /// <summary>
+    /// Live pricing preview for the Sales order form (Stage 21, Step 4). Reads
+    /// only; the amounts are the same ones Sales will persist on creation.
+    /// </summary>
+    Task<CustomerQuoteDto> GetQuoteAsync(int customerId, CustomerQuoteRequestDto request);
+
+    /// <summary>
+    /// Manual points correction (Stage 21, Step 4, <c>Admin</c> at the controller).
+    /// Writes one ledger row and the new balance together.
+    /// </summary>
+    Task<LoyaltyAdjustmentDto> AdjustPointsAsync(
+        int customerId, AdjustPointsDto dto, string actor);
 }

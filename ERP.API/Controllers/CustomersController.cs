@@ -19,12 +19,16 @@ public class CustomersController(
     ICustomerService customers,
     IValidator<SaveCustomerDto> saveValidator,
     IValidator<UpdateCustomerStatusDto> statusValidator,
-    IValidator<CreateInteractionDto> interactionValidator) : ControllerBase
+    IValidator<CreateInteractionDto> interactionValidator,
+    IValidator<CustomerQuoteRequestDto> quoteValidator,
+    IValidator<AdjustPointsDto> adjustValidator) : ControllerBase
 {
     private readonly ICustomerService _customers = customers;
     private readonly IValidator<SaveCustomerDto> _saveValidator = saveValidator;
     private readonly IValidator<UpdateCustomerStatusDto> _statusValidator = statusValidator;
     private readonly IValidator<CreateInteractionDto> _interactionValidator = interactionValidator;
+    private readonly IValidator<CustomerQuoteRequestDto> _quoteValidator = quoteValidator;
+    private readonly IValidator<AdjustPointsDto> _adjustValidator = adjustValidator;
 
     // Parameter is named `filter`, not `query`: a parameter named `query`
     // collides with this DTO's `Query` query-string key and MVC then binds a
@@ -105,6 +109,35 @@ public class CustomersController(
     {
         var ledger = await _customers.GetLoyaltyAsync(id);
         return ledger is null ? NotFound() : Ok(ledger);
+    }
+
+    // Live pricing preview for the Sales order form. Read-only: nothing is
+    // reserved until the order commits (Step 5 handler).
+    [HttpPost("{id:int}/quote")]
+    public async Task<ActionResult<CustomerQuoteDto>> GetQuote(
+        int id, [FromBody] CustomerQuoteRequestDto request)
+    {
+        if (!await ValidateAsync(_quoteValidator, request))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(await _customers.GetQuoteAsync(id, request));
+    }
+
+    // Manual points correction. Admin only: it writes real value to the ledger.
+    [HttpPost("{id:int}/points/adjust")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<LoyaltyAdjustmentDto>> AdjustPoints(
+        int id, [FromBody] AdjustPointsDto request)
+    {
+        if (!await ValidateAsync(_adjustValidator, request))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(await _customers.AdjustPointsAsync(
+            id, request, User.Identity?.Name ?? "system"));
     }
 
     // FluentValidation results are copied into ModelState so every validation
