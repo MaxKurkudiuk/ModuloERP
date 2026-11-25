@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 5 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 6 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 5 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 6 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -244,13 +244,63 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.IntegrationTests/{CrmOrderLoyaltyTests,CrmMetricsTests,CrmReconciliationTests}.cs`, new
 - `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
 
+**Step 6 — frontend models, service, routing and navigation** (2026-11-25, uncommitted)
+
+- `features/crm/models/crm.models.ts`: `Customer`, `CustomerDetails`, `CustomerQuery`,
+  `CustomerInteraction`, `LoyaltyAccount`, `LoyaltyLedger`/`LoyaltyTransaction`,
+  `DiscountRule`, `CustomerQuote`, `LoyaltyTierInfo`, adjustment/reconcile results and
+  request payloads — camelCase, `// Mirrors <Dto>` comments. Numeric enums
+  (`CustomerStatus`, `LoyaltyTier`, `InteractionType`, `DiscountType`,
+  `LoyaltyTransactionType`); `RfmSegment` is the string union of the stable backend keys
+  (`New`/`Champions`/…), with `RFM_SEGMENTS` in backend order for filter dropdowns.
+- `features/crm/utils/crm-labels.ts`: Ukrainian labels, icons and badge variants for every
+  CRM enum (status/tier/RFM/interaction/discount/ledger type) plus option arrays, so no
+  page hard-codes the vocabulary.
+- `features/crm/services/crm.ts` (`CrmService`, `inject(ApiService)`): customers
+  (list/card/create/update/status), interactions, loyalty ledger + tier catalog, points
+  adjust, quote, discount rules (list/create/update/deactivate), recalculate-metrics
+  (all/single) and reconcile. `getLoyaltyTiers()` lets the UI read tier thresholds and
+  discounts from the backend instead of duplicating them.
+- `features/crm/crm.routes.ts` (`CRM_ROUTES`): `''` → `CustomerList`, `discounts` →
+  `DiscountList`, `:id` → `CustomerDetails`, with Ukrainian titles; `discounts` is
+  declared before `:id`. `app.routes.ts` lazy-loads it as `crm`.
+- Three page shells at their final paths (`OnPush`, page/heading ids, «Розділ у
+  розробці»); Steps 7–8 replace the bodies.
+- Sidebar: `nav-crm` (`👥 Клієнти`) after «Продажі»; `nav-crm-discounts` (`🎫 Знижки`)
+  only for `role === 'Admin'`. The API is the real guard (same precedent as
+  Purchasing/Finance).
+- `CustomerPicker` (`features/crm/components/customer-picker`): binds a
+  `FormControl<number | null>`, debounced (250 ms) search over `GET /crm/customers`,
+  loads the card on select, shows status/tier/base tier discount/points/LTV, emits
+  `customerSelected`, supports clear, and offers Admin/Manager quick-create with the
+  phone mask; a `409` renders «Клієнт з таким телефоном або email уже існує.». The id
+  prefix is an input so Sales can mount it as `order-customer-*` in Step 9.
+- Specs: `crm-labels.spec.ts` (6), `services/crm.spec.ts` (12 — URLs/verbs/bodies/
+  filters), `crm.routes.spec.ts` (2), `customer-picker.spec.ts` (8 — tier catalog,
+  debounced search, select/emit, preselected id, clear, role-gated quick-create, 409,
+  create+select).
+- Verification: `npx ng build` clean with the `crm` lazy chunk; `npx ng test
+  --watch=false` → 48 files / **351 tests** (was 44/323).
+
+### Modified files (step 6)
+
+- `erp-frontend/src/app/features/crm/models/crm.models.ts`, new
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/services/{crm.ts,crm.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/{crm.routes.ts,crm.routes.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/pages/{customer-list,customer-details,discount-list}/*`, new shells
+- `erp-frontend/src/app/features/crm/components/customer-picker/*`, new (+ spec)
+- `erp-frontend/src/app/app.routes.ts` (lazy `crm`)
+- `erp-frontend/src/app/layout/sidebar/{sidebar.ts,sidebar.html}` (`isAdmin`, two nav links)
+- `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 6 — Angular foundation: `features/crm/models/crm.models.ts` (numeric enums except the
-string-keyed `RfmSegment`), `CrmService` over `ApiService`, lazy `crm` routes with Ukrainian
-titles, sidebar entry «👥 Клієнти» after «Продажі», and the shared `CustomerPicker` the Sales
-form will import in Step 9. No backend changes expected; the API surface is complete
-through Step 5.
+Step 7 — `CustomerList` + `CustomerDetails`: filters (status/tier/RFM), the metrics
+table, create/edit modal with the phone mask, status changes, interactions timeline,
+order history via `GET /api/orders?customerId=` (Sales), the loyalty ledger and the
+Admin-only points/recalculate actions. Reuses `CrmService`, `crm-labels` and
+`CustomerPicker`; no backend changes expected.
 
 ## Stage 20 — purchasing / suppliers
 

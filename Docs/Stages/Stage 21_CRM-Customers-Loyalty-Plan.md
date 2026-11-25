@@ -209,15 +209,17 @@
 
 ## 🎨 Крок 6. Фронтенд: моделі, сервіс, роутинг і навігація
 
-* [ ] `features/crm/models/crm.models.ts`: `Customer`, `CustomerDetails`, `CustomerQuery`, `CustomerStatus`, `LoyaltyTier`, `RfmSegment`, `CustomerInteraction`, `InteractionType`, `LoyaltyAccount`, `LoyaltyTransaction`, `DiscountRule`, `DiscountType`, `CustomerQuote`, `PagedResult<T>` — camelCase; `CustomerStatus`/`LoyaltyTier`/`InteractionType`/`DiscountType` — числові enum (бекенд без `JsonStringEnumConverter`), `RfmSegment` — рядковий стабільний ключ (`New`/`Champions`/…); коментарі-посилання на C# DTO.
-* [ ] `features/crm/services/crm.ts` через `inject(ApiService)`: `getCustomers`, `getCustomer`, `createCustomer`, `updateCustomer`, `updateStatus`, `getInteractions`, `addInteraction`, `getLoyalty`, `adjustPoints`, `getQuote`, `getDiscountRules`, `createDiscountRule`, `updateDiscountRule`, `deactivateDiscountRule`, `recalculateMetrics`, `reconcile`.
-* [ ] `features/crm/crm.routes.ts`:
+* [x] `features/crm/models/crm.models.ts`: `Customer`, `CustomerDetails`, `CustomerQuery`, `CustomerStatus`, `LoyaltyTier`, `RfmSegment`, `CustomerInteraction`, `InteractionType`, `LoyaltyAccount`, `LoyaltyTransaction`, `DiscountRule`, `DiscountType`, `CustomerQuote`, `PagedResult<T>` — camelCase; `CustomerStatus`/`LoyaltyTier`/`InteractionType`/`DiscountType` — числові enum (бекенд без `JsonStringEnumConverter`), `RfmSegment` — рядковий стабільний ключ (`New`/`Champions`/…); коментарі-посилання на C# DTO.
+* [x] `features/crm/services/crm.ts` через `inject(ApiService)`: `getCustomers`, `getCustomer`, `createCustomer`, `updateCustomer`, `updateStatus`, `getInteractions`, `addInteraction`, `getLoyalty`, `adjustPoints`, `getQuote`, `getDiscountRules`, `createDiscountRule`, `updateDiscountRule`, `deactivateDiscountRule`, `recalculateMetrics`, `reconcile` (+ `getLoyaltyTiers` і `recalculateCustomerMetrics` для дзеркала решти ендпоінтів).
+* [x] `features/crm/crm.routes.ts`:
   * `/crm` → `CustomerList`;
   * `/crm/discounts` → `DiscountList` (лише Admin; route guard або приховування пункту);
   * `/crm/:id` → `CustomerDetails` (маршрут `:id` — після статичних).
-* [ ] `app.routes.ts`: lazy `loadChildren` для `crm`; sidebar `👥 Клієнти` після «Продажі».
-* [ ] Shared `format.ts`: використати `formatCurrency` зі Stage 19 (UAH/USD/EUR/PLN); `formatPhone` — для відображення нормалізованих номерів; `formatMoney` лишити для наявних сторінок.
-* [ ] `CustomerPicker` (компонент у CRM, імпортується Sales): пошук клієнта за ім'ям/телефоном/кодом, вибір, показ tier/поточного дисконту/балансу балів, кнопка «Створити клієнта» (для Admin/Manager), обробка `409` дубля телефону.
+* [x] `app.routes.ts`: lazy `loadChildren` для `crm`; sidebar `👥 Клієнти` після «Продажі» (+ Admin-only `🎫 Знижки`).
+* [x] Shared `format.ts`: використати `formatCurrency` зі Stage 19 (UAH/USD/EUR/PLN); `formatPhone` — для відображення нормалізованих номерів; `formatMoney` лишити для наявних сторінок.
+* [x] `CustomerPicker` (компонент у CRM, імпортується Sales): пошук клієнта за ім'ям/телефоном/кодом, вибір, показ tier/поточного дисконту/балансу балів, кнопка «Створити клієнта» (для Admin/Manager), обробка `409` дубля телефону.
+
+> ✅ **Крок 6 виконано** (2026-11-25): `npx ng build` чисто (lazy chunk `crm` присутній), `npx ng test --watch=false` — 48 файлів / 351 тест (28 нових у `features/crm`). Додано `crm-labels.ts` з українськими підписами/бейджами для всіх CRM-enum і `CrmService.getLoyaltyTiers()`, щоб UI не дублював пороги tier. Пункт «Знижки» в sidebar видно лише Admin; API лишається справжнім охоронцем (як у Purchasing/Finance). Сторінки створені як каркаси — тіла наповнять кроки 7–8. `format.ts` уже містив `formatCurrency`/`formatPhone`, змін не потребував.
 
 ---
 
