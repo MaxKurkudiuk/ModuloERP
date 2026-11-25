@@ -62,6 +62,25 @@ export function formatDateOnly(value: string | null | undefined): string {
   return `${day}.${month}.${date.getFullYear()}`;
 }
 
+// Timestamps arrive as ISO strings with a zone ("2026-11-18T14:30:00Z") and are
+// rendered in the browser's local time, unlike DateOnly above.
+// "2026-11-18T14:30:00Z" → "18.11.2026, 16:30" (Kyiv); null/empty → "—".
+export function formatDateTime(value: string | null | undefined): string {
+  if (value == null || value === '') {
+    return '—';
+  }
+  const date = new Date(value);
+  if (isNaN(date.getTime())) {
+    return value;
+  }
+  const pad = (part: number) => String(part).padStart(2, '0');
+  const day = pad(date.getDate());
+  const month = pad(date.getMonth() + 1);
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  return `${day}.${month}.${date.getFullYear()}, ${hours}:${minutes}`;
+}
+
 // Normalizes any Ukrainian mobile notation to "+38 (0XX) XXX-XX-XX".
 // Accepts "0843422312", "+380843422312", "+38 (084) 342 23 12", "084 342-23-12".
 // Anything that is not a 10-digit local number (after 380→0 reduction)

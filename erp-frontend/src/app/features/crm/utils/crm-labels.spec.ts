@@ -10,6 +10,8 @@ import {
   interactionTypeLabel,
   loyaltyTierBadgeClass,
   loyaltyTierLabel,
+  loyaltyTransactionBadgeClass,
+  loyaltyTransactionSignedPoints,
   loyaltyTransactionTypeLabel,
   rfmSegmentBadgeClass,
   rfmSegmentLabel,
@@ -63,6 +65,25 @@ describe('crm labels', () => {
     for (const type of Object.values(LoyaltyTransactionType)) {
       if (typeof type === 'number') {
         expect(loyaltyTransactionTypeLabel(type)).toMatch(/[А-Яа-яІіЇїЄє]/);
+      }
+    }
+  });
+
+  it('signs ledger points from the transaction type', () => {
+    // Credits keep their magnitude, debits flip it, Adjust keeps its own sign.
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.Earn, 120)).toBe(120);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.RestoreRedeem, 50)).toBe(50);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.Backfill, 30)).toBe(30);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.Redeem, 80)).toBe(-80);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.ReverseEarn, 40)).toBe(-40);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.Adjust, -25)).toBe(-25);
+    expect(loyaltyTransactionSignedPoints(LoyaltyTransactionType.Adjust, 25)).toBe(25);
+  });
+
+  it('gives every ledger type a badge variant', () => {
+    for (const type of Object.values(LoyaltyTransactionType)) {
+      if (typeof type === 'number') {
+        expect(loyaltyTransactionBadgeClass(type)).toMatch(/^erp-badge--/);
       }
     }
   });

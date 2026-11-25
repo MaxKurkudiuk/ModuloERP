@@ -199,3 +199,40 @@ export function loyaltyTransactionTypeLabel(type: LoyaltyTransactionType): strin
       return '—';
   }
 }
+
+// Ledger rows store positive points; the type decides the direction, except
+// Adjust, which is the one signed entry (negative = debit).
+export function loyaltyTransactionSignedPoints(
+  type: LoyaltyTransactionType,
+  points: number,
+): number {
+  switch (type) {
+    case LoyaltyTransactionType.Redeem:
+    case LoyaltyTransactionType.ReverseEarn:
+      return -Math.abs(points);
+    case LoyaltyTransactionType.Adjust:
+      return points;
+    case LoyaltyTransactionType.Earn:
+    case LoyaltyTransactionType.RestoreRedeem:
+    case LoyaltyTransactionType.Backfill:
+    default:
+      return Math.abs(points);
+  }
+}
+
+export function loyaltyTransactionBadgeClass(type: LoyaltyTransactionType): string {
+  switch (type) {
+    case LoyaltyTransactionType.Earn:
+    case LoyaltyTransactionType.RestoreRedeem:
+    case LoyaltyTransactionType.Backfill:
+      return 'erp-badge--success';
+    case LoyaltyTransactionType.Redeem:
+      return 'erp-badge--warning';
+    case LoyaltyTransactionType.ReverseEarn:
+      return 'erp-badge--danger';
+    case LoyaltyTransactionType.Adjust:
+      return 'erp-badge--info';
+    default:
+      return 'erp-badge--neutral';
+  }
+}

@@ -2,6 +2,7 @@ import { FormControl } from '@angular/forms';
 import {
   formatCurrency,
   formatDateOnly,
+  formatDateTime,
   formatMoney,
   formatPhone,
   formatQuantity,
@@ -63,6 +64,24 @@ describe('format utils', () => {
     expect(formatDateOnly(undefined)).toBe('—');
     expect(formatDateOnly('')).toBe('—');
     expect(formatDateOnly('not-a-date')).toBe('not-a-date');
+  });
+
+  it('formats ISO timestamps as dd.MM.yyyy, HH:mm in local time', () => {
+    // Expected parts come from the same Date, so the assertion holds in any zone.
+    const iso = '2026-11-18T14:30:00Z';
+    const date = new Date(iso);
+    const pad = (part: number) => String(part).padStart(2, '0');
+    const expected =
+      `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}, ` +
+      `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    expect(formatDateTime(iso)).toBe(expected);
+  });
+
+  it('renders a placeholder for an empty timestamp and passes junk through', () => {
+    expect(formatDateTime(null)).toBe('—');
+    expect(formatDateTime(undefined)).toBe('—');
+    expect(formatDateTime('')).toBe('—');
+    expect(formatDateTime('not-a-date')).toBe('not-a-date');
   });
 
   it('normalizes every Ukrainian mobile notation to one mask', () => {
