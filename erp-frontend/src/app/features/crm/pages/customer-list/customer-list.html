@@ -1,7 +1,202 @@
 <div id="page-customers" class="erp-page">
   <div class="erp-page-header">
     <h2 id="heading-customers" class="erp-page-title">Клієнти</h2>
+    @if (canManage()) {
+      <app-ui-button id="btn-add-customer" (click)="openCreate()">+ Додати клієнта</app-ui-button>
+    }
   </div>
 
-  <p class="erp-muted">Розділ у розробці.</p>
+  <form id="form-customer-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
+    <div>
+      <label class="erp-label" for="input-customer-search">Пошук</label>
+      <input
+        id="input-customer-search"
+        type="search"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+        placeholder="Імʼя, код, телефон або email"
+        class="erp-field w-64"
+      />
+    </div>
+    <div>
+      <label class="erp-label" for="select-customer-status">Статус</label>
+      <select
+        id="select-customer-status"
+        [value]="statusFilter() ?? ''"
+        (change)="onStatusChange($event)"
+        class="erp-field w-44"
+      >
+        <option value="">Усі</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusLabel(status) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-customer-tier">Рівень</label>
+      <select
+        id="select-customer-tier"
+        [value]="tierFilter() ?? ''"
+        (change)="onTierChange($event)"
+        class="erp-field w-40"
+      >
+        <option value="">Усі</option>
+        @for (tier of tiers; track tier) {
+          <option [value]="tier">{{ tierLabel(tier) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-customer-rfm">RFM-сегмент</label>
+      <select
+        id="select-customer-rfm"
+        [value]="rfmFilter() ?? ''"
+        (change)="onRfmChange($event)"
+        class="erp-field w-48"
+      >
+        <option value="">Усі</option>
+        @for (segment of segments; track segment) {
+          <option [value]="segment">{{ segmentLabel(segment) }}</option>
+        }
+      </select>
+    </div>
+    <button id="btn-show-customers" type="submit" class="erp-btn erp-btn--primary">
+      Показати
+    </button>
+  </form>
+
+  @if (loadError()) {
+    <p id="error-customers" class="erp-alert erp-alert--error">{{ loadError() }}</p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-customers" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-customers" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Код</th>
+            <th class="erp-th">
+              <button type="button" class="erp-th-sort" (click)="toggleSort('name')">
+                Імʼя {{ sortArrow('name') }}
+              </button>
+            </th>
+            <th class="erp-th">Телефон</th>
+            <th class="erp-th">Рівень</th>
+            <th class="erp-th">RFM</th>
+            <th class="erp-th erp-th--right">Замовлень</th>
+            <th class="erp-th erp-th--right">
+              <button type="button" class="erp-th-sort" (click)="toggleSort('ltv')">
+                LTV {{ sortArrow('ltv') }}
+              </button>
+            </th>
+            <th class="erp-th">
+              <button type="button" class="erp-th-sort" (click)="toggleSort('lastOrder')">
+                Останнє замовлення {{ sortArrow('lastOrder') }}
+              </button>
+            </th>
+            <th class="erp-th erp-th--center">Статус</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (customer of rows(); track customer.id) {
+            <tr class="erp-tr">
+              <td class="erp-td">{{ customer.code }}</td>
+              <td class="erp-td erp-td--wrap">
+                <a
+                  [id]="'link-customer-' + customer.id"
+                  [routerLink]="['/crm', customer.id]"
+                  class="erp-link"
+                >
+                  {{ customer.name }}
+                </a>
+              </td>
+              <td class="erp-td">{{ phone(customer.phone) }}</td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="tierBadge(customer.tier)">
+                  {{ tierLabel(customer.tier) }}
+                </span>
+              </td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="segmentBadge(customer.rfmSegment)">
+                  {{ segmentLabel(customer.rfmSegment) }}
+                </span>
+              </td>
+              <td class="erp-td erp-td--right">{{ customer.ordersCount }}</td>
+              <td class="erp-td erp-td--right">{{ money(customer.totalSpent) }}</td>
+              <td class="erp-td">{{ dateTime(customer.lastOrderAt) }}</td>
+              <td class="erp-td erp-td--center">
+                <span
+                  [id]="'status-customer-' + customer.id"
+                  class="erp-badge"
+                  [class]="statusBadge(customer.status)"
+                >
+                  {{ statusLabel(customer.status) }}
+                </span>
+              </td>
+              <td class="erp-td">
+                <a
+                  [id]="'btn-customer-details-' + customer.id"
+                  [routerLink]="['/crm', customer.id]"
+                  class="erp-link"
+                >
+                  Деталі
+                </a>
+                @if (canManage()) {
+                  <button
+                    [id]="'btn-customer-edit-' + customer.id"
+                    type="button"
+                    (click)="openEdit(customer)"
+                    class="erp-icon-btn ml-3"
+                    aria-label="Редагувати клієнта"
+                  >
+                    ✏️
+                  </button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-customers" colspan="10" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-customers" class="erp-text flex items-center justify-between">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-customers-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-customers-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
 </div>
+
+<app-customer-form-modal
+  [isOpen]="showForm()"
+  (isOpenChange)="showForm.set($event)"
+  [customer]="editing()"
+  (saved)="onSaved()"
+/>
