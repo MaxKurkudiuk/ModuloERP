@@ -17,6 +17,9 @@ export class Sidebar {
     return role === 'Admin' || role === 'Manager';
   });
 
+  // Discount rules are Admin-only; the API enforces the same rule.
+  readonly isAdmin = computed(() => this.auth.currentUser()?.role === 'Admin');
+
   readonly isFinanceOpen = signal(false);
 
   constructor() {

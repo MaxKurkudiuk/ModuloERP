@@ -32,6 +32,25 @@
     >
       <span>💰 Продажі</span>
     </a>
+    <a
+      id="nav-crm"
+      routerLink="/crm"
+      routerLinkActive="bg-slate-800 text-white"
+      [routerLinkActiveOptions]="{ exact: true }"
+      class="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+    >
+      <span>👥 Клієнти</span>
+    </a>
+    @if (isAdmin()) {
+    <a
+      id="nav-crm-discounts"
+      routerLink="/crm/discounts"
+      routerLinkActive="bg-slate-800 text-white"
+      class="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+    >
+      <span>🎫 Знижки</span>
+    </a>
+    }
     @if (isAdminOrManager()) {
     <a
       id="nav-purchasing"

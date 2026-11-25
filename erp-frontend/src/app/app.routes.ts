@@ -27,6 +27,11 @@ export const routes: Routes = [
           import('./features/sales/sales.routes').then((m) => m.SALES_ROUTES),
       },
       {
+        path: 'crm',
+        loadChildren: () =>
+          import('./features/crm/crm.routes').then((m) => m.CRM_ROUTES),
+      },
+      {
         path: 'catalog',
         loadChildren: () =>
           import('./features/catalog/catalog.routes').then((m) => m.CATALOG_ROUTES),
