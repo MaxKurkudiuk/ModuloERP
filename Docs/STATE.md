@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 6 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 7 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 6 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 7 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -294,13 +294,69 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `erp-frontend/src/app/layout/sidebar/{sidebar.ts,sidebar.html}` (`isAdmin`, two nav links)
 - `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
 
+**Step 7 — frontend customer list and card** (2026-11-25, uncommitted)
+
+- `components/customer-form-modal` (new, shared by both pages): create/edit dialog for
+  name, phone (mask), email, address, notes. Validation mirrors `SaveCustomerValidator`
+  (name ≤200, phone `validateUkrainianPhone` ≤32, email ≤200, address ≤500, notes ≤1000);
+  text controls are trimmed **before** validation so pasted padding does not fail. It
+  re-seeds from the `customer` input on every `isOpen` false→true, so a cancelled edit
+  cannot leak into the next open. `null` = create, a loaded card = edit (the list row
+  lacks address/notes, so the list fetches the card first). A `409` renders the backend
+  ProblemDetails `detail` (duplicate phone/email) and keeps the dialog open.
+- `CustomerList` (replaces the shell): server-side search (`query`) plus status/tier/RFM
+  filters, sortable «Ім'я»/«LTV»/«Останнє замовлення» headers (click flips the direction),
+  20/page paging with an «N–M з total» label, and the metrics table (code, name, phone via
+  `formatPhone`, tier/RFM badges, orders, LTV via `formatMoney`, last order, status).
+  Rows link to `/crm/:id`; edit fetches `getCustomer(id)` then opens the shared modal.
+  «Додати клієнта» and the row edit button are hidden for non-Admin/Manager (the API stays
+  the real guard).
+- `CustomerDetails` (replaces the shell): KPI header (LTV, orders, points balance, tier +
+  tier discount from `getLoyaltyTiers`, RFM segment + score, first/last order, pipeline),
+  contact/notes cards, and an Admin/Manager «Дії» block (status buttons with a confirmation
+  modal — Blocked uses the danger variant — and Admin-only «Скоригувати бали» /
+  «Перерахувати метрики»). The interactions timeline is newest-first with an add modal
+  (type/subject/notes/optional `datetime-local`, future dates rejected client-side); the
+  order-history table reads `GET /api/orders?customerId=` via the new
+  `SalesService.getCustomerOrders`; the loyalty ledger signs each row from the transaction
+  type. Editing updates the card in place.
+- `crm-labels.ts` gained `loyaltyTransactionSignedPoints` (Earn/RestoreRedeem/Backfill
+  credit, Redeem/ReverseEarn debit, Adjust keeps its own sign) and
+  `loyaltyTransactionBadgeClass`, so the ledger never re-derives the direction in a page.
+- `shared/utils/format.ts`: `formatDateTime` (`dd.MM.yyyy, HH:mm` in the browser's local
+  zone; `—` for empty, junk passes through) for the CRM timestamps, with 2 specs.
+- Sales-side support kept deliberately additive so `OrderDetails`/`order-list` stay
+  untouched until Step 9: new `CustomerOrderRow` (the `OrderDetailsDto` totals/loyalty
+  subset) and `SalesService.getCustomerOrders(customerId)`.
+- Specs: `customer-form-modal.spec.ts` (7 — create prefill, edit prefill with a masked
+  phone, invalid blocked, POST/PUT bodies, 409 stays open, reopen resets),
+  `customer-list.spec.ts` (9 — render, empty/error, all filters + search, server sort
+  toggle, paging, role gating, edit prefetch, reload after save),
+  `customer-details.spec.ts` (12 — header, timeline/orders, signed ledger, empty states,
+  404, role gating, status confirm, points adjust + reloads, zero-point rejection,
+  interaction prepend, recalculate), `crm-labels.spec.ts` (+2), `sales.spec.ts` (+1),
+  `format.spec.ts` (+2).
+- Verification: `npx ng build` clean (`crm` lazy chunk); `npx ng test --watch=false` →
+  51 files / **383 tests** (was 48/351); no backend change, so the integration suite is
+  unchanged at 218.
+
+### Modified files (step 7)
+
+- `erp-frontend/src/app/features/crm/components/customer-form-modal/*`, new (+ spec)
+- `erp-frontend/src/app/features/crm/pages/customer-list/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}` (ledger helpers)
+- `erp-frontend/src/app/features/sales/models/sales.models.ts` (`CustomerOrderRow`)
+- `erp-frontend/src/app/features/sales/services/{sales.ts,sales.spec.ts}` (`getCustomerOrders`)
+- `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDateTime`)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 7 — `CustomerList` + `CustomerDetails`: filters (status/tier/RFM), the metrics
-table, create/edit modal with the phone mask, status changes, interactions timeline,
-order history via `GET /api/orders?customerId=` (Sales), the loyalty ledger and the
-Admin-only points/recalculate actions. Reuses `CrmService`, `crm-labels` and
-`CustomerPicker`; no backend changes expected.
+Step 8 — `DiscountList` (Admin): the discount-rule table (name, type, value, tier,
+segment, min amount, period, priority, active), create/edit/deactivate via the shared
+modal pattern, validation (percent ≤100, dates, amount) and the «current discount» hint
+on the customer card. No backend changes expected (the endpoints landed in Step 4).
 
 ## Stage 20 — purchasing / suppliers
 
