@@ -42,6 +42,26 @@ export interface OrderDetails {
   refundRequired: boolean;
 }
 
+// Subset of OrderDetailsDto used by the CRM customer card (Stage 21.7): the
+// totals and loyalty breakdown, without the line items that stay in Sales.
+// Stage 21.9 folds this into OrderDetails once the Sales models drop
+// `customerInfo`.
+export interface CustomerOrderRow {
+  id: number;
+  customerId: number | null;
+  customerName: string;
+  customerPhone: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  subtotal: number;
+  discountPercent: number;
+  discountAmount: number;
+  pointsRedeemed: number;
+  pointsDiscountAmount: number;
+  totalAmount: number;
+  createdAt: string;
+}
+
 // Mirrors CreateOrderDto.
 export interface CreateOrderRequest {
   customerInfo: Record<string, string>;

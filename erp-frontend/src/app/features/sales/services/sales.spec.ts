@@ -33,4 +33,14 @@ describe('SalesService', () => {
     req.flush({ id: 7, status: OrderStatus.Paid });
     http.verify();
   });
+
+  it('filters the order history by customer', () => {
+    service.getCustomerOrders(7).subscribe();
+
+    const req = http.expectOne((r) => r.url.endsWith('orders'));
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('customerId')).toBe('7');
+    req.flush([]);
+    http.verify();
+  });
 });
