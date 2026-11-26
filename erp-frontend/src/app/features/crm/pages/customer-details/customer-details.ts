@@ -27,6 +27,7 @@ import {
   CustomerDetails as CustomerDetailsModel,
   CustomerInteraction,
   CustomerStatus,
+  DiscountRule,
   InteractionType,
   LoyaltyLedger,
   LoyaltyTier,
@@ -40,6 +41,8 @@ import {
   INTERACTION_TYPES,
   customerStatusBadgeClass,
   customerStatusLabel,
+  discountRulePeriodLabel,
+  discountRuleValueLabel,
   interactionTypeIcon,
   interactionTypeLabel,
   loyaltyTierBadgeClass,
@@ -110,6 +113,12 @@ export class CustomerDetails implements OnInit {
   readonly ordersLoading = signal(true);
   readonly ordersError = signal<string | null>(null);
 
+  // Only Admin/Manager can read the rule catalogue, so the request is skipped
+  // for other roles instead of failing with a 403.
+  readonly discountRules = signal<DiscountRule[]>([]);
+  readonly discountsLoading = signal(false);
+  readonly discountsError = signal<string | null>(null);
+
   readonly interactionTypes = INTERACTION_TYPES;
   readonly statuses: readonly CustomerStatus[] = [
     CustomerStatus.Active,
@@ -129,6 +138,40 @@ export class CustomerDetails implements OnInit {
       return 0;
     }
     return this.tiers().find((info) => info.tier === tier)?.discountPercent ?? 0;
+  });
+
+  // Preview of the rules that can apply to this customer right now. The
+  // subtotal threshold is not checked here (it depends on the basket), so the
+  // card lists it as a column instead of filtering. Final selection happens in
+  // DiscountService.ResolveAsync when an order is quoted.
+  readonly applicableRules = computed(() => {
+    const customer = this.customer();
+    if (customer === null) {
+      return [];
+    }
+    const tier = customer.loyalty?.tier ?? LoyaltyTier.Bronze;
+    const segment = customer.rfmSegment;
+    const now = Date.now();
+    return this.discountRules().filter((rule) => {
+      if (!rule.isActive) {
+        return false;
+      }
+      const from = rule.validFrom ? Date.parse(rule.validFrom) : null;
+      const to = rule.validTo ? Date.parse(rule.validTo) : null;
+      if (from !== null && !Number.isNaN(from) && now < from) {
+        return false;
+      }
+      if (to !== null && !Number.isNaN(to) && now > to) {
+        return false;
+      }
+      if (rule.appliesToTier !== null && rule.appliesToTier !== tier) {
+        return false;
+      }
+      if (rule.appliesToSegment !== null && rule.appliesToSegment !== segment) {
+        return false;
+      }
+      return true;
+    });
   });
 
   // --- Edit ----------------------------------------------------------------
@@ -197,6 +240,9 @@ export class CustomerDetails implements OnInit {
     this.loadInteractions();
     this.loadLedger();
     this.loadOrders();
+    if (this.canManage()) {
+      this.loadDiscountRules();
+    }
   }
 
   // --- Loading -------------------------------------------------------------
@@ -268,6 +314,21 @@ export class CustomerDetails implements OnInit {
       error: () => {
         this.ordersError.set('Не вдалося завантажити замовлення клієнта.');
         this.ordersLoading.set(false);
+      },
+    });
+  }
+
+  loadDiscountRules(): void {
+    this.discountsLoading.set(true);
+    this.discountsError.set(null);
+    this.crm.getDiscountRules().subscribe({
+      next: (rules) => {
+        this.discountRules.set(rules);
+        this.discountsLoading.set(false);
+      },
+      error: () => {
+        this.discountsError.set('Не вдалося завантажити правила знижок.');
+        this.discountsLoading.set(false);
       },
     });
   }
@@ -522,5 +583,17 @@ export class CustomerDetails implements OnInit {
 
   dateTime(value: string | null): string {
     return formatDateTime(value);
+  }
+
+  discountValue(rule: DiscountRule): string {
+    return discountRuleValueLabel(rule);
+  }
+
+  discountPeriod(rule: DiscountRule): string {
+    return discountRulePeriodLabel(rule);
+  }
+
+  discountMinOrder(rule: DiscountRule): string {
+    return rule.minOrderAmount === null ? 'Без обмежень' : formatMoney(rule.minOrderAmount);
   }
 }

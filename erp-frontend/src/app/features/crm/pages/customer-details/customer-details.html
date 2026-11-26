@@ -297,6 +297,57 @@
         </div>
       }
     </div>
+
+    @if (canManage()) {
+      <div id="section-customer-discounts" class="erp-card">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="erp-section-title">Знижки</h3>
+          <span class="erp-pill">Базовий рівень: {{ baseDiscountPercent() }}%</span>
+        </div>
+
+        @if (discountsError()) {
+          <p id="error-customer-discounts" class="erp-alert erp-alert--error">
+            {{ discountsError() }}
+          </p>
+        } @else if (discountsLoading()) {
+          <p id="loading-customer-discounts" class="erp-muted">Завантаження…</p>
+        } @else {
+          <div class="erp-table-wrap">
+            <table id="table-customer-discounts" class="erp-table">
+              <thead class="erp-thead">
+                <tr>
+                  <th class="erp-th">Назва</th>
+                  <th class="erp-th erp-th--right">Знижка</th>
+                  <th class="erp-th erp-th--right">Мін. сума</th>
+                  <th class="erp-th">Період</th>
+                </tr>
+              </thead>
+              <tbody class="erp-tbody">
+                @for (rule of applicableRules(); track rule.id) {
+                  <tr class="erp-tr">
+                    <td class="erp-td erp-td--wrap">{{ rule.name }}</td>
+                    <td class="erp-td erp-td--right">{{ discountValue(rule) }}</td>
+                    <td class="erp-td erp-td--right">{{ discountMinOrder(rule) }}</td>
+                    <td class="erp-td">{{ discountPeriod(rule) }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td id="empty-customer-discounts" colspan="4" class="erp-empty">
+                      Для цього клієнта зараз діє лише базова знижка рівня
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p id="note-customer-discounts" class="erp-faint">
+            Показано правила, що підходять за рівнем, сегментом і періодом. Мінімальна
+            сума перевіряється під час оформлення. Остаточна знижка обирається під час
+            оформлення замовлення.
+          </p>
+        }
+      </div>
+    }
   }
 </div>
 

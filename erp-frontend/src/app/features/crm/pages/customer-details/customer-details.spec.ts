@@ -12,6 +12,8 @@ import {
   CustomerDetails as CustomerDetailsModel,
   CustomerInteraction,
   CustomerStatus,
+  DiscountRule,
+  DiscountType,
   InteractionType,
   LoyaltyLedger,
   LoyaltyTier,
@@ -123,6 +125,71 @@ describe('CustomerDetails', () => {
     },
   ];
 
+  // The card filters client-side: only the rule matching the customer's tier
+  // (Silver) and segment (Loyal) inside its window should be listed.
+  const discountRules: DiscountRule[] = [
+    {
+      id: 21,
+      name: 'Лояльний клієнт',
+      type: DiscountType.Percent,
+      value: 5,
+      appliesToTier: LoyaltyTier.Silver,
+      appliesToSegment: 'Loyal',
+      minOrderAmount: 500,
+      validFrom: '2026-01-01T00:00:00Z',
+      validTo: '2027-01-01T00:00:00Z',
+      priority: 10,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 22,
+      name: 'Золота акція',
+      type: DiscountType.Percent,
+      value: 8,
+      appliesToTier: LoyaltyTier.Gold,
+      appliesToSegment: null,
+      minOrderAmount: null,
+      validFrom: null,
+      validTo: null,
+      priority: 0,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 23,
+      name: 'Минула акція',
+      type: DiscountType.Fixed,
+      value: 100,
+      appliesToTier: null,
+      appliesToSegment: null,
+      minOrderAmount: null,
+      validFrom: '2025-01-01T00:00:00Z',
+      validTo: '2025-12-31T00:00:00Z',
+      priority: 0,
+      isActive: true,
+      createdAt: '2025-01-01T00:00:00Z',
+      updatedAt: '2025-01-01T00:00:00Z',
+    },
+    {
+      id: 24,
+      name: 'Вимкнене правило',
+      type: DiscountType.Percent,
+      value: 3,
+      appliesToTier: null,
+      appliesToSegment: null,
+      minOrderAmount: null,
+      validFrom: null,
+      validTo: null,
+      priority: 0,
+      isActive: false,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+  ];
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CustomerDetails],
@@ -156,7 +223,7 @@ describe('CustomerDetails', () => {
     });
   }
 
-  function flushInitial(): void {
+  function flushInitial(options: { discounts?: boolean } = {}): void {
     fixture.detectChanges();
     http.expectOne((r) => r.url.endsWith('crm/customers/7')).flush(customer);
     http.expectOne((r) => r.url.endsWith('crm/loyalty/tiers')).flush(tiers);
@@ -165,6 +232,10 @@ describe('CustomerDetails', () => {
     http
       .expectOne((r) => r.url.endsWith('orders'))
       .flush(orders);
+    // Admin/Manager also load the rule catalogue for the discounts card.
+    if (options.discounts !== false) {
+      http.expectOne((r) => r.url.endsWith('crm/discount-rules')).flush(discountRules);
+    }
     fixture.detectChanges();
   }
 
@@ -216,11 +287,13 @@ describe('CustomerDetails', () => {
       .expectOne((r) => r.url.endsWith('crm/customers/7/loyalty'))
       .flush({ ...ledger, transactions: [] });
     http.expectOne((r) => r.url.endsWith('orders')).flush([]);
+    http.expectOne((r) => r.url.endsWith('crm/discount-rules')).flush([]);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('#empty-customer-interactions')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#empty-customer-orders')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#empty-customer-ledger')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#empty-customer-discounts')).not.toBeNull();
   });
 
   it('explains a missing customer', () => {
@@ -232,6 +305,7 @@ describe('CustomerDetails', () => {
     http.expectOne((r) => r.url.endsWith('crm/customers/7/interactions')).flush([]);
     http.expectOne((r) => r.url.endsWith('crm/customers/7/loyalty')).flush(ledger);
     http.expectOne((r) => r.url.endsWith('orders')).flush([]);
+    http.expectOne((r) => r.url.endsWith('crm/discount-rules')).flush(discountRules);
     fixture.detectChanges();
 
     expect(
@@ -241,11 +315,29 @@ describe('CustomerDetails', () => {
 
   it('hides management actions from a warehouse worker', () => {
     setRole('WarehouseWorker');
-    flushInitial();
+    flushInitial({ discounts: false });
 
     expect(fixture.nativeElement.querySelector('#btn-edit-customer')).toBeNull();
     expect(fixture.nativeElement.querySelector('#section-customer-actions')).toBeNull();
     expect(fixture.nativeElement.querySelector('#btn-add-interaction')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#section-customer-discounts')).toBeNull();
+    http.expectNone((r) => r.url.endsWith('crm/discount-rules'));
+  });
+
+  it('lists only the rules that apply to the customer right now', () => {
+    flushInitial();
+
+    const table = fixture.nativeElement.querySelector(
+      '#table-customer-discounts',
+    ) as HTMLElement;
+    const text = normalize(table.textContent ?? '');
+    expect(text).toContain('Лояльний клієнт');
+    expect(text).toContain('5%');
+    expect(text).toContain('500 ₴');
+    expect(text).not.toContain('Золота акція');
+    expect(text).not.toContain('Минула акція');
+    expect(text).not.toContain('Вимкнене правило');
+    expect(normalize(fixture.nativeElement.textContent ?? '')).toContain('Базовий рівень: 3%');
   });
 
   it('confirms a status change before patching it', () => {
