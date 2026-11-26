@@ -5,6 +5,11 @@ import {
   LOYALTY_TIERS,
   customerStatusBadgeClass,
   customerStatusLabel,
+  discountRulePeriodLabel,
+  discountRuleState,
+  discountRuleStateBadgeClass,
+  discountRuleStateLabel,
+  discountRuleValueLabel,
   discountTypeLabel,
   interactionTypeIcon,
   interactionTypeLabel,
@@ -17,6 +22,7 @@ import {
   rfmSegmentLabel,
 } from './crm-labels';
 import {
+  DiscountType,
   InteractionType,
   LoyaltyTransactionType,
   RFM_SEGMENTS,
@@ -86,5 +92,66 @@ describe('crm labels', () => {
         expect(loyaltyTransactionBadgeClass(type)).toMatch(/^erp-badge--/);
       }
     }
+  });
+
+  it('renders a rule value by type', () => {
+    expect(discountRuleValueLabel({ type: DiscountType.Percent, value: 5 })).toBe('5%');
+    expect(discountRuleValueLabel({ type: DiscountType.Percent, value: 12.5 })).toBe('12,5%');
+    expect(discountRuleValueLabel({ type: DiscountType.Fixed, value: 200 })).toBe('200 ₴');
+  });
+
+  it('computes the rule state from the active flag and the window', () => {
+    const now = Date.parse('2026-11-25T12:00:00Z');
+    expect(
+      discountRuleState({ isActive: false, validFrom: null, validTo: null }, now),
+    ).toBe('inactive');
+    expect(
+      discountRuleState(
+        { isActive: true, validFrom: '2026-12-01T00:00:00Z', validTo: null },
+        now,
+      ),
+    ).toBe('scheduled');
+    expect(
+      discountRuleState(
+        { isActive: true, validFrom: null, validTo: '2026-11-01T00:00:00Z' },
+        now,
+      ),
+    ).toBe('expired');
+    expect(
+      discountRuleState(
+        {
+          isActive: true,
+          validFrom: '2026-11-01T00:00:00Z',
+          validTo: '2026-12-01T00:00:00Z',
+        },
+        now,
+      ),
+    ).toBe('active');
+    expect(
+      discountRuleState({ isActive: true, validFrom: null, validTo: null }, now),
+    ).toBe('active');
+  });
+
+  it('labels every rule state with a badge', () => {
+    for (const state of ['active', 'scheduled', 'expired', 'inactive'] as const) {
+      expect(discountRuleStateLabel(state)).toMatch(/[А-Яа-яІіЇїЄє]/);
+      expect(discountRuleStateBadgeClass(state)).toMatch(/^erp-badge--/);
+    }
+  });
+
+  it('describes an optional rule period', () => {
+    expect(discountRulePeriodLabel({ validFrom: null, validTo: null })).toBe('Без обмежень');
+    expect(
+      discountRulePeriodLabel({ validFrom: '2026-11-01T00:00:00Z', validTo: null }),
+    ).toContain('з ');
+    expect(
+      discountRulePeriodLabel({ validFrom: null, validTo: '2026-12-01T00:00:00Z' }),
+    ).toContain('до ');
+    expect(
+      discountRulePeriodLabel({
+        validFrom: '2026-11-01T00:00:00Z',
+        validTo: '2026-12-01T00:00:00Z',
+      }),
+    ).toContain(' – ');
   });
 });

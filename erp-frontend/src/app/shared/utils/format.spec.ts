@@ -1,6 +1,7 @@
 import { FormControl } from '@angular/forms';
 import {
   formatCurrency,
+  formatDate,
   formatDateOnly,
   formatDateTime,
   formatMoney,
@@ -64,6 +65,22 @@ describe('format utils', () => {
     expect(formatDateOnly(undefined)).toBe('—');
     expect(formatDateOnly('')).toBe('—');
     expect(formatDateOnly('not-a-date')).toBe('not-a-date');
+  });
+
+  it('formats ISO timestamps as a local calendar date', () => {
+    const iso = '2026-11-18T14:30:00Z';
+    const date = new Date(iso);
+    const pad = (part: number) => String(part).padStart(2, '0');
+    expect(formatDate(iso)).toBe(
+      `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`,
+    );
+  });
+
+  it('renders a placeholder for an empty timestamp date and passes junk through', () => {
+    expect(formatDate(null)).toBe('—');
+    expect(formatDate(undefined)).toBe('—');
+    expect(formatDate('')).toBe('—');
+    expect(formatDate('not-a-date')).toBe('not-a-date');
   });
 
   it('formats ISO timestamps as dd.MM.yyyy, HH:mm in local time', () => {

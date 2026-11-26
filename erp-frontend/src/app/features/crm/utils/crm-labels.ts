@@ -2,12 +2,14 @@
 // as numbers except RfmSegment (a stable English key), so every page maps them
 // through these helpers instead of hard-coding strings in templates.
 
+import { formatDate, formatMoney, formatQuantity } from '../../../shared/utils/format';
 import {
   CustomerStatus,
   DiscountType,
   InteractionType,
   LoyaltyTier,
   LoyaltyTransactionType,
+  type DiscountRule,
   type RfmSegment,
 } from '../models/crm.models';
 
@@ -179,6 +181,85 @@ export function discountTypeLabel(type: DiscountType): string {
     default:
       return '—';
   }
+}
+
+// A rule can be switched off, scheduled for a future window, or expired while
+// `isActive` is still true — the backend only filters the window at quote time,
+// so the list has to show the difference.
+export type DiscountRuleState = 'active' | 'scheduled' | 'expired' | 'inactive';
+
+export function discountRuleState(
+  rule: Pick<DiscountRule, 'isActive' | 'validFrom' | 'validTo'>,
+  now: number = Date.now(),
+): DiscountRuleState {
+  if (!rule.isActive) {
+    return 'inactive';
+  }
+  const from = rule.validFrom ? Date.parse(rule.validFrom) : null;
+  const to = rule.validTo ? Date.parse(rule.validTo) : null;
+  if (from !== null && !Number.isNaN(from) && now < from) {
+    return 'scheduled';
+  }
+  if (to !== null && !Number.isNaN(to) && now > to) {
+    return 'expired';
+  }
+  return 'active';
+}
+
+export function discountRuleStateLabel(state: DiscountRuleState): string {
+  switch (state) {
+    case 'active':
+      return 'Діє';
+    case 'scheduled':
+      return 'Заплановано';
+    case 'expired':
+      return 'Завершено';
+    case 'inactive':
+      return 'Вимкнено';
+    default:
+      return '—';
+  }
+}
+
+export function discountRuleStateBadgeClass(state: DiscountRuleState): string {
+  switch (state) {
+    case 'active':
+      return 'erp-badge--success';
+    case 'scheduled':
+      return 'erp-badge--info';
+    case 'expired':
+      return 'erp-badge--warning';
+    case 'inactive':
+      return 'erp-badge--neutral';
+    default:
+      return 'erp-badge--neutral';
+  }
+}
+
+// Percent renders as "5%", Fixed as "200 ₴" (same money format as the totals).
+export function discountRuleValueLabel(
+  rule: Pick<DiscountRule, 'type' | 'value'>,
+): string {
+  return rule.type === DiscountType.Fixed
+    ? formatMoney(rule.value)
+    : `${formatQuantity(rule.value)}%`;
+}
+
+export function discountRulePeriodLabel(
+  rule: Pick<DiscountRule, 'validFrom' | 'validTo'>,
+): string {
+  const from = rule.validFrom ? formatDate(rule.validFrom) : null;
+  const to = rule.validTo ? formatDate(rule.validTo) : null;
+  if (from !== null && to !== null) {
+    return `${from} – ${to}`;
+  }
+  if (from !== null) {
+    return `з ${from}`;
+  }
+  if (to !== null) {
+    return `до ${to}`;
+  }
+  return 'Без обмежень';
 }
 
 export function loyaltyTransactionTypeLabel(type: LoyaltyTransactionType): string {
