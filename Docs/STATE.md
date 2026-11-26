@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 7 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 8 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 7 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 8 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -351,12 +351,63 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDateTime`)
 - `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
 
+**Step 8 — frontend discount rules** (2026-11-26, uncommitted)
+
+- `DiscountList` (replaces the shell at `/crm/discounts`): the endpoint returns every rule
+  ordered by priority desc then id desc, so the page is an unpaged table (name, type, value,
+  tier, segment, min amount, period, priority, state, actions). Create/edit use the shared
+  `UiModal` + `UiInput` pattern; deactivate asks for confirmation and calls `DELETE` (a soft
+  `IsActive=false`); reactivation is a direct `PUT` with the row's own values and
+  `isActive: true` (DELETE is idempotent, so it cannot be reused to turn a rule back on).
+- One combined «Стан» column instead of a raw «Активне» checkbox value:
+  `discountRuleState(rule)` folds `isActive` with the validity window into
+  `active`/`scheduled`/`expired`/`inactive`, because the backend only filters the window at
+  quote time. Labels/badges live in `crm-labels.ts` (`discountRuleStateLabel`,
+  `discountRuleStateBadgeClass`).
+- Form validation mirrors `SaveDiscountRuleValidator`: name required ≤200, value > 0,
+  value ≤100 when `Percent`, min amount ≥0, priority ≥0, `validTo ≥ validFrom`. The two
+  cross-field rules are **group** validators (`percentOver100`, `validToBeforeFrom`) whose
+  messages render immediately — Save is disabled on `form.invalid`, so a touched-only
+  message would be unreachable. Name is trimmed before validation.
+- `ValidFrom`/`ValidTo` are `DateTime?` (timestamptz), not `DateOnly`. `type="date"` values
+  are sent as the local start of the chosen day for `ValidFrom` and as `23:59:59.999` local
+  for `ValidTo`, so the end day is inclusive; stored timestamps are read back through their
+  local date parts so the input round-trips.
+- Manager read-only: the route has no guard (same precedent as Step 6), the page renders the
+  table with an amber «Керувати правилами знижок може лише адміністратор.» banner and hides
+  create/edit/deactivate/reactivate. The API remains the real guard.
+- `CustomerDetails` gained a «Знижки» card (Admin/Manager only): the tier base percentage
+  from `getLoyaltyTiers` plus the candidate rules filtered client-side by `isActive`, window,
+  tier and segment (mirrors `DiscountService.ResolveAsync`). The subtotal threshold is shown
+  as a column instead of filtered, and the card notes that the final discount is chosen at
+  checkout. Warehouse workers skip the rules request entirely (no 403 noise).
+- `shared/utils/format.ts`: `formatDate` (`dd.MM.yyyy` from a timestamp, local day; `—` for
+  empty) for the rule period — `formatDateOnly` only accepts `yyyy-MM-dd`.
+- Specs: `discount-list.spec.ts` (13 — render, empty/error, Manager read-only, create body
+  with trimmed name + start/end-of-day ISO, edit prefill, percent >100 blocked, fixed >100
+  allowed, reversed window blocked, deactivate, reactivate), `crm-labels.spec.ts` (+4),
+  `customer-details.spec.ts` (+1 discounts card, worker request check), `format.spec.ts` (+2).
+- Verification: `npx ng build` clean (`crm` lazy chunk); `npx ng test --watch=false` →
+  52 files / **402 tests** (was 51/383); no backend change, so the integration suite stays
+  at 218.
+
+### Modified files (step 8)
+
+- `erp-frontend/src/app/features/crm/pages/discount-list/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (discounts card, + spec)
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}` (rule helpers)
+- `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDate`)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 8 — `DiscountList` (Admin): the discount-rule table (name, type, value, tier,
-segment, min amount, period, priority, active), create/edit/deactivate via the shared
-modal pattern, validation (percent ≤100, dates, amount) and the «current discount» hint
-on the customer card. No backend changes expected (the endpoints landed in Step 4).
+Step 9 — Sales ↔ CRM integration: `OrderDetails`/`CreateOrderRequest` move to
+`customerId`/`redeemPoints`, `OrderCreate` swaps the free-text customer fields for
+`CustomerPicker` and calls `POST /api/crm/customers/{id}/quote` on every
+customer/subtotal/points change (tier, base discount, points balance, subtotal/discount/
+points/total breakdown), `OrderList` drops `parseCustomer` and shows the snapshot +
+discount breakdown, and specs cover picker/quote/points/legacy rows. No backend changes
+expected — the quote and snapshot columns landed in Steps 3–4.
 
 ## Stage 20 — purchasing / suppliers
 
