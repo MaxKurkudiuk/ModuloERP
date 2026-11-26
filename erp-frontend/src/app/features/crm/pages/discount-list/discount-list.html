@@ -1,7 +1,303 @@
 <div id="page-discount-rules" class="erp-page">
   <div class="erp-page-header">
-    <h2 id="heading-discount-rules" class="erp-page-title">Правила знижок</h2>
+    <div>
+      <h2 id="heading-discount-rules" class="erp-page-title">Правила знижок</h2>
+      <p class="erp-muted">
+        Одна знижка на замовлення: базова знижка рівня лояльності або найвигідніше
+        активне правило.
+      </p>
+    </div>
+    @if (isAdmin()) {
+      <app-ui-button id="btn-add-discount-rule" (click)="openCreate()">
+        + Додати правило
+      </app-ui-button>
+    }
   </div>
 
-  <p class="erp-muted">Розділ у розробці.</p>
+  @if (!isAdmin()) {
+    <p id="warning-discount-rules-readonly" class="erp-alert erp-alert--warning">
+      Керувати правилами знижок може лише адміністратор. Список доступний лише для
+      перегляду.
+    </p>
+  }
+
+  @if (loadError()) {
+    <p id="error-discount-rules" class="erp-alert erp-alert--error">{{ loadError() }}</p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-discount-rules" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-discount-rules" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Назва</th>
+            <th class="erp-th">Тип</th>
+            <th class="erp-th erp-th--right">Значення</th>
+            <th class="erp-th">Рівень</th>
+            <th class="erp-th">Сегмент</th>
+            <th class="erp-th erp-th--right">Мін. сума</th>
+            <th class="erp-th">Період</th>
+            <th class="erp-th erp-th--right">Пріоритет</th>
+            <th class="erp-th erp-th--center">Стан</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (rule of rows(); track rule.id) {
+            <tr class="erp-tr">
+              <td class="erp-td erp-td--wrap">{{ rule.name }}</td>
+              <td class="erp-td">{{ typeLabel(rule.type) }}</td>
+              <td class="erp-td erp-td--right">{{ valueLabel(rule) }}</td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="tierBadge(rule.appliesToTier)">
+                  {{ tierLabel(rule.appliesToTier) }}
+                </span>
+              </td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="segmentBadge(rule.appliesToSegment)">
+                  {{ segmentLabel(rule.appliesToSegment) }}
+                </span>
+              </td>
+              <td class="erp-td erp-td--right">{{ minOrderLabel(rule.minOrderAmount) }}</td>
+              <td class="erp-td">{{ periodLabel(rule) }}</td>
+              <td class="erp-td erp-td--right">{{ rule.priority }}</td>
+              <td class="erp-td erp-td--center">
+                <span
+                  [id]="'state-discount-rule-' + rule.id"
+                  class="erp-badge"
+                  [class]="stateBadge(rule)"
+                >
+                  {{ stateLabel(rule) }}
+                </span>
+              </td>
+              <td class="erp-td">
+                @if (isAdmin()) {
+                  <button
+                    [id]="'btn-discount-rule-edit-' + rule.id"
+                    type="button"
+                    (click)="openEdit(rule)"
+                    class="erp-icon-btn"
+                    aria-label="Редагувати правило"
+                  >
+                    ✏️
+                  </button>
+                  @if (rule.isActive) {
+                    <button
+                      [id]="'btn-discount-rule-deactivate-' + rule.id"
+                      type="button"
+                      (click)="askDeactivate(rule)"
+                      class="erp-icon-btn ml-2"
+                      aria-label="Вимкнути правило"
+                    >
+                      🗑️
+                    </button>
+                  } @else {
+                    <button
+                      [id]="'btn-discount-rule-activate-' + rule.id"
+                      type="button"
+                      [disabled]="reactivatingId() === rule.id"
+                      (click)="reactivate(rule)"
+                      class="erp-icon-btn ml-2"
+                      aria-label="Активувати правило"
+                    >
+                      ↩️
+                    </button>
+                  }
+                } @else {
+                  <span class="erp-muted">—</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-discount-rules" colspan="10" class="erp-empty">
+                Правил знижок ще немає
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
 </div>
+
+<app-ui-modal
+  id="modal-discount-rule"
+  [(isOpen)]="showModal"
+  [title]="editingId() === null ? 'Нове правило знижки' : 'Редагування правила'"
+>
+  <form
+    id="form-discount-rule"
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+  >
+    <div class="sm:col-span-2">
+      <app-ui-input
+        id="input-discount-rule-name"
+        [control]="form.controls.name"
+        label="Назва"
+        placeholder="Напр. Осіння акція для постійних клієнтів"
+      />
+    </div>
+
+    <div>
+      <label class="erp-label" for="select-discount-rule-type">Тип знижки</label>
+      <select
+        id="select-discount-rule-type"
+        [formControl]="form.controls.type"
+        class="erp-field w-full"
+      >
+        @for (type of types; track type) {
+          <option [ngValue]="type">{{ typeLabel(type) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <app-ui-input
+        id="input-discount-rule-value"
+        [control]="form.controls.value"
+        type="number"
+        [min]="0"
+        [label]="isPercent ? 'Відсоток, %' : 'Сума, ₴'"
+        placeholder="0"
+      />
+      @if (hasPercentError) {
+        <p id="error-discount-rule-value" class="erp-field-error">
+          Відсоткова знижка не може перевищувати 100%.
+        </p>
+      }
+    </div>
+
+    <div>
+      <label class="erp-label" for="select-discount-rule-tier">Рівень лояльності</label>
+      <select
+        id="select-discount-rule-tier"
+        [formControl]="form.controls.appliesToTier"
+        class="erp-field w-full"
+      >
+        <option [ngValue]="null">Усі рівні</option>
+        @for (tier of tiers; track tier) {
+          <option [ngValue]="tier">{{ tierLabel(tier) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-discount-rule-segment">RFM-сегмент</label>
+      <select
+        id="select-discount-rule-segment"
+        [formControl]="form.controls.appliesToSegment"
+        class="erp-field w-full"
+      >
+        <option [ngValue]="null">Усі сегменти</option>
+        @for (segment of segments; track segment) {
+          <option [ngValue]="segment">{{ segmentLabel(segment) }}</option>
+        }
+      </select>
+    </div>
+
+    <app-ui-input
+      id="input-discount-rule-min-order"
+      [control]="form.controls.minOrderAmount"
+      type="number"
+      [min]="0"
+      label="Мінімальна сума замовлення, ₴ (необовʼязково)"
+      placeholder="Без обмежень"
+    />
+    <app-ui-input
+      id="input-discount-rule-priority"
+      [control]="form.controls.priority"
+      type="number"
+      [min]="0"
+      label="Пріоритет"
+      placeholder="0"
+    />
+
+    <app-ui-input
+      id="input-discount-rule-valid-from"
+      [control]="form.controls.validFrom"
+      type="date"
+      label="Діє з (необовʼязково)"
+    />
+    <div>
+      <app-ui-input
+        id="input-discount-rule-valid-to"
+        [control]="form.controls.validTo"
+        type="date"
+        label="Діє до (необовʼязково)"
+      />
+      @if (hasDateError) {
+        <p id="error-discount-rule-valid-to" class="erp-field-error">
+          Дата завершення не може бути раніше за дату початку.
+        </p>
+      }
+    </div>
+
+    <label class="erp-check-label sm:col-span-2">
+      <input
+        id="input-discount-rule-active"
+        type="checkbox"
+        class="erp-checkbox"
+        [formControl]="form.controls.isActive"
+      />
+      Правило активне
+    </label>
+
+    @if (saveError()) {
+      <p id="error-discount-rule-save" class="erp-field-error sm:col-span-2">
+        {{ saveError() }}
+      </p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button
+        id="btn-cancel-discount-rule"
+        variant="secondary"
+        (click)="showModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-discount-rule"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving() || form.invalid"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-confirm-discount-deactivate"
+  [(isOpen)]="showDeactivateModal"
+  title="Вимкнути правило знижки?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      Правило «{{ deactivateTarget()?.name }}» буде вимкнено. Замовлення, які вже
+      використали це правило, збережуть свою знижку.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-discount-deactivate"
+        variant="secondary"
+        (click)="showDeactivateModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-discount-deactivate"
+        variant="danger"
+        [isLoading]="isDeactivating()"
+        [disabled]="isDeactivating()"
+        (click)="confirmDeactivate()"
+      >
+        Вимкнути
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
