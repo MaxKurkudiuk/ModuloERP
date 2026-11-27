@@ -10,7 +10,7 @@ import { Router } from '@angular/router';
 import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
-import { formatMoney, formatPhone } from '../../../../shared/utils/format';
+import { formatMoney, formatPhone, formatQuantity } from '../../../../shared/utils/format';
 import { SortDirection, sortRows } from '../../../../shared/utils/sort';
 import {
   OrderDetails,
@@ -61,26 +61,6 @@ const MENU_POSITIONS: ConnectedPosition[] = [
   { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 4 },
   { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -4 },
 ];
-
-// customerInfo arrives as a raw JSON string (jsonb column dump).
-// Accepts both camelCase and PascalCase keys ("phone"/"Phone", "name"/"Name").
-function parseCustomer(customerInfo: string): { name: string; phone: string } {
-  try {
-    const parsed: unknown = JSON.parse(customerInfo);
-    if (typeof parsed === 'object' && parsed !== null) {
-      const record = parsed as Record<string, unknown>;
-      const name = record['name'] ?? record['Name'];
-      const phone = record['phone'] ?? record['Phone'];
-      return {
-        name: typeof name === 'string' && name.trim() !== '' ? name : '—',
-        phone: typeof phone === 'string' && phone.trim() !== '' ? phone : '—',
-      };
-    }
-  } catch {
-    // Not JSON — fall through to the placeholders.
-  }
-  return { name: '—', phone: '—' };
-}
 
 @Component({
   selector: 'app-order-list',
@@ -235,12 +215,24 @@ export class OrderList implements OnInit {
     });
   }
 
-  customerOf(order: OrderDetails): { name: string; phone: string } {
-    return parseCustomer(order.customerInfo);
+  // Snapshots taken at checkout; legacy orders may have an empty name/phone.
+  customerName(order: OrderDetails): string {
+    const name = order.customerName?.trim();
+    return name ? name : '—';
   }
 
   displayPhone(order: OrderDetails): string {
-    return formatPhone(this.customerOf(order).phone);
+    const phone = order.customerPhone?.trim();
+    return phone ? formatPhone(phone) : '—';
+  }
+
+  // Legacy rows predate the CRM migration and carry no customer reference.
+  isLegacy(order: OrderDetails): boolean {
+    return order.customerId === null;
+  }
+
+  quantity(value: number): string {
+    return formatQuantity(value);
   }
 
   formatDate(value: string): string {

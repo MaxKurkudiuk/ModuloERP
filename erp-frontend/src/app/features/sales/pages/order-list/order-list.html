@@ -41,7 +41,7 @@
               </button>
             </th>
             <th class="erp-th">
-              Телефон клієнта
+              Клієнт
             </th>
             <th class="erp-th erp-th--right">
               <button type="button" (click)="toggleSort('totalAmount')" class="erp-th-sort">
@@ -63,7 +63,6 @@
         </thead>
         <tbody class="erp-tbody">
           @for (order of visibleOrders(); track order.id) {
-            @let customer = customerOf(order);
             <tr class="erp-tr cursor-pointer" (click)="toggleDetails(order.id)">
               <td class="erp-td erp-td--right">
                 {{ order.id }}
@@ -72,7 +71,8 @@
                 {{ formatDate(order.createdAt) }}
               </td>
               <td class="erp-td">
-                {{ displayPhone(order) }}
+                <span class="block">{{ customerName(order) }}</span>
+                <span class="erp-faint">{{ displayPhone(order) }}</span>
               </td>
               <td class="erp-td erp-td--right">
                 {{ money(order.totalAmount) }}
@@ -143,13 +143,48 @@
                   <div class="space-y-3">
                     <p class="erp-pill">
                       <span class="font-medium text-slate-800">Клієнт:</span>
-                      {{ customer.name }} · {{ displayPhone(order) }}
+                      {{ customerName(order) }} · {{ displayPhone(order) }}
                     </p>
+                    @if (isLegacy(order)) {
+                      <p [id]="'legacy-order-' + order.id" class="erp-faint">
+                        Замовлення без привʼязки до CRM (легасі).
+                      </p>
+                    }
                     @if (order.refundRequired) {
                       <p class="erp-alert erp-alert--warning inline-block py-2">
                         Потребує повернення коштів клієнту
                       </p>
                     }
+                    <dl class="erp-divide max-w-md">
+                      <div class="flex justify-between gap-4 py-2">
+                        <dt class="erp-muted">Проміжна сума</dt>
+                        <dd class="erp-value">{{ money(order.subtotal) }}</dd>
+                      </div>
+                      <div class="flex justify-between gap-4 py-2">
+                        <dt class="erp-muted">Знижка</dt>
+                        <dd class="erp-value">
+                          @if (order.discountAmount > 0) {
+                            {{ money(order.discountAmount) }} ({{ order.discountPercent }}%)
+                          } @else {
+                            —
+                          }
+                        </dd>
+                      </div>
+                      <div class="flex justify-between gap-4 py-2">
+                        <dt class="erp-muted">Списані бали</dt>
+                        <dd class="erp-value">
+                          @if (order.pointsRedeemed > 0) {
+                            {{ quantity(order.pointsRedeemed) }} · {{ money(order.pointsDiscountAmount) }}
+                          } @else {
+                            —
+                          }
+                        </dd>
+                      </div>
+                      <div class="flex justify-between gap-4 py-2">
+                        <dt class="erp-value font-medium">До сплати</dt>
+                        <dd class="erp-value font-semibold">{{ money(order.totalAmount) }}</dd>
+                      </div>
+                    </dl>
                     @if (order.items.length === 0) {
                       <p class="erp-muted">Позиції відсутні.</p>
                     } @else {
