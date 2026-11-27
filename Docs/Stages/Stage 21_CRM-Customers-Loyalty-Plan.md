@@ -254,18 +254,20 @@
 
 ## 🛒 Крок 9. Фронтенд: інтеграція CRM із Sales
 
-* [ ] `sales.models.ts`: `OrderDetails` — `customerId?`, `customerName`, `customerPhone`, `subtotal`, `discountPercent`, `discountAmount`, `pointsRedeemed`, `pointsDiscountAmount`, `totalAmount`; `CreateOrderRequest` — `customerId`, `redeemPoints`, `items`, `warehouseId`. Видалити `customerInfo`.
-* [ ] `SalesService.getOrders(customerId?)` — query `customerId`; `OrderList` викликає без аргументу, картка клієнта — з `customerId`.
-* [ ] `OrderCreate`:
+* [x] `sales.models.ts`: `OrderDetails` — `customerId?`, `customerName`, `customerPhone`, `subtotal`, `discountPercent`, `discountAmount`, `pointsRedeemed`, `pointsDiscountAmount`, `totalAmount`; `CreateOrderRequest` — `customerId`, `redeemPoints`, `items`, `warehouseId`. Видалити `customerInfo`.
+* [x] `SalesService.getOrders(customerId?)` — query `customerId`; `OrderList` викликає без аргументу, картка клієнта — з `customerId`.
+* [x] `OrderCreate`:
   * замінити поля `customerName`/`customerPhone` на `CustomerPicker` + `customerId` control;
   * показувати tier, базову знижку, баланс балів, LTV обраного клієнта;
   * додати `redeemPoints` (не більше балансу/20% — підказка з quote);
   * на зміну клієнта/суми/балів викликати `POST /api/crm/customers/{id}/quote` і показувати `Subtotal`, знижку, знижку балами, `Total`;
   * блокувати збереження без активного клієнта; back-end усе одно перераховує quote авторитетно;
   * quick-create клієнта через `CustomerPicker` для Admin/Manager; після створення — автовибір.
-* [ ] `OrderList`: прибрати `parseCustomer`/`customerInfo`; показувати `customerName`/`customerPhone` зі снапшотів, у розгорнутому рядку — `Subtotal`, знижку, бали, `Total`; телефон форматувати через `formatPhone`.
-* [ ] `OrderCreate`/`OrderList` спеки: picker, quote, бали, snapshots, discount breakdown, помилки клієнта/дубля телефону, порожній стан.
-* [ ] Перевірити, що старі легасі-замовлення з `customerId = null` показують `—`/снапшот і не ламають список.
+* [x] `OrderList`: прибрати `parseCustomer`/`customerInfo`; показувати `customerName`/`customerPhone` зі снапшотів, у розгорнутому рядку — `Subtotal`, знижку, бали, `Total`; телефон форматувати через `formatPhone`.
+* [x] `OrderCreate`/`OrderList` спеки: picker, quote, бали, snapshots, discount breakdown, помилки клієнта/дубля телефону, порожній стан.
+* [x] Перевірити, що старі легасі-замовлення з `customerId = null` показують `—`/снапшот і не ламають список.
+
+> ✅ **Крок 9 виконано** (2026-11-27): `npx ng build` чисто, `npx ng test --watch=false` — 52 файли / 416 тестів (було 52/402). `OrderDetails` тепер несе CRM-снапшот і розбивку сум; `CustomerOrderRow` і `customerInfo` видалені, картка клієнта читає `getOrders(customerId)`. `OrderCreate` — `CustomerPicker` (`id="order-customer"`), `redeemPoints`, live-quote з `debounceTime(300)` + `switchMap`, підказка `maxRedeemablePoints` і кламп введених балів; збереження заблоковане без `Active`-клієнта, 409 лишає повідомлення про залишки, інші помилки йдуть через `readErrorMessage`. `OrderList` показує снапшот імені/телефону (через `formatPhone`) та в розгорнутому рядку — `Проміжна сума`/знижку/бали/`До сплати`; легасі-рядки (`customerId = null`) дають `—` і позначку. Спеки `fakeAsync` замінено на реальні таймери (у проєкті не підключений `zone.js/testing`). Бекенд не змінювався.
 
 ---
 

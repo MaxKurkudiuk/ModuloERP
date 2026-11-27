@@ -1,9 +1,9 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 8 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (Step 9 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 8 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 9 of 10 done).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -399,15 +399,65 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDate`)
 - `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
 
+**Step 9 — frontend Sales ↔ CRM integration** (2026-11-27, uncommitted)
+
+- `sales.models.ts`: `OrderDetails` now carries the CRM snapshot (`customerId?`,
+  `customerName`, `customerPhone`) plus `subtotal`/`discountPercent`/`discountAmount`/
+  `pointsRedeemed`/`pointsDiscountAmount`/`totalAmount`; `customerInfo` is gone.
+  `CreateOrderRequest` is `{ customerId, redeemPoints, items, warehouseId }`.
+  `CustomerOrderRow` (the Step 7 stop-gap) is removed; the customer card reads the real
+  `OrderDetails[]`.
+- `SalesService.getOrders(customerId?)` replaces `getCustomerOrders` — `OrderList` calls it
+  bare, `CustomerDetails` passes the customer id.
+- `OrderCreate` was rewritten around CRM pricing:
+  - `customerId` is a required control bound to `CustomerPicker` (mounted as
+    `order-customer-*`), so lookup, tier/base discount/points/LTV and Admin/Manager
+    quick-create all come from the picker; the page only keeps the selected card to gate
+    submit.
+  - `redeemPoints` (min 0) is truncated to whole points before sending; a quote hint shows
+    `maxRedeemablePoints` and the input is clamped to it after each response.
+  - One `valueChanges` pipeline recomputes the catalog subtotal and pushes a debounced
+    (300 ms) `switchMap` quote — `POST /crm/customers/{id}/quote` with
+    `{ subtotal, redeemPoints }`. Switching customer resets the points to 0 and drops the
+    stale quote; `clearSelection` uses `emitEvent:false`, so `onCustomerSelected(null)`
+    resets the same state.
+  - The «Розрахунок» card renders tier, subtotal, discount (+rule name/percent), redeemed
+    points and the amount payable; the footer mirrors `totalAmount` (falls back to the
+    catalog subtotal while no quote exists).
+  - Save is blocked unless the selected customer is `Active` (amber banner otherwise) and
+    posts only ids/quantities/points — the backend re-quotes authoritatively. `409` keeps
+    the stock message; other failures use `readErrorMessage`.
+- `OrderList` dropped `parseCustomer`: the «Клієнт» column shows the snapshot name +
+  `formatPhone(customerPhone)`; the expanded row adds `Проміжна сума`, discount, redeemed
+  points and `До сплати`. Legacy rows (`customerId === null`) render `—` and a
+  «замовлення без привʼязки до CRM» note instead of breaking.
+- Specs: `order-create.spec.ts` (21 — quote body/subtotal, points clamp, blocked-quote
+  message, customer-change reset, picker-clear reset, breakdown render, inactive warning,
+  save body, unpicked-row drop, no-customer/inactive blocks, backend save error),
+  `order-list.spec.ts` (+4 — snapshot name/phone, legacy placeholders, expanded
+  breakdown, legacy note), `sales.spec.ts` (customerId filter, no query when bare),
+  `customer-details.spec.ts` migrated to `OrderDetails`.
+- Note: the project's Vitest setup does **not** load `zone.js/testing`, so the quote tests
+  wait on real timers (400 ms) instead of `fakeAsync`/`tick`.
+- Verification: `npx ng build` clean; `npx ng test --watch=false` → 52 files / **416
+  tests** (was 52/402); no backend change, integration suite stays at 218.
+
+### Modified files (step 9)
+
+- `erp-frontend/src/app/features/sales/models/sales.models.ts` (`OrderDetails`, `CreateOrderRequest`, `CustomerOrderRow` removed)
+- `erp-frontend/src/app/features/sales/services/{sales.ts,sales.spec.ts}` (`getOrders(customerId?)`)
+- `erp-frontend/src/app/features/sales/pages/order-create/*` (ts/html rewritten, spec rewritten)
+- `erp-frontend/src/app/features/sales/pages/order-list/*` (ts/html snapshot + breakdown, spec updated)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (`OrderDetails`/`getOrders`, spec migrated)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 9 — Sales ↔ CRM integration: `OrderDetails`/`CreateOrderRequest` move to
-`customerId`/`redeemPoints`, `OrderCreate` swaps the free-text customer fields for
-`CustomerPicker` and calls `POST /api/crm/customers/{id}/quote` on every
-customer/subtotal/points change (tier, base discount, points balance, subtotal/discount/
-points/total breakdown), `OrderList` drops `parseCustomer` and shows the snapshot +
-discount breakdown, and specs cover picker/quote/points/legacy rows. No backend changes
-expected — the quote and snapshot columns landed in Steps 3–4.
+Step 10 — roles, docs and final verification: pin 401/403 for the whole CRM surface
+(`CrmAuthTests`), refresh `README.md` (Stages 1–21, `crm` schema, migration order,
+events, LTV/RFM/tier/points), add `ERP.API.http` examples, and run the manual E2E
+(create → order → pay → cancel → discount/points → status block → legacy order). No
+product code expected unless the auth tests or the E2E surface a gap.
 
 ## Stage 20 — purchasing / suppliers
 
