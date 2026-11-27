@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -17,12 +18,28 @@ import {
   Validators,
 } from '@angular/forms';
 import { Router } from '@angular/router';
-import { finalize } from 'rxjs';
+import {
+  Observable,
+  Subject,
+  catchError,
+  debounceTime,
+  finalize,
+  of,
+  switchMap,
+} from 'rxjs';
+import { CustomerPicker } from '../../../crm/components/customer-picker/customer-picker';
+import {
+  CustomerDetails,
+  CustomerQuote,
+  CustomerStatus,
+} from '../../../crm/models/crm.models';
+import { CrmService } from '../../../crm/services/crm';
 import { StockRow, Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
+import { isHttpError, readErrorMessage } from '../../../../core/utils/http-error';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
-import { formatMoney, validateUkrainianPhone } from '../../../../shared/utils/format';
+import { formatMoney, formatQuantity } from '../../../../shared/utils/format';
 import {
   CatalogItem,
   CreateOrderItemRequest,
@@ -35,9 +52,13 @@ interface OrderItemForm {
   quantity: FormControl<number>;
 }
 
+// Stage 21.9: the order is priced by CRM. The form only carries the customer
+// id and the points the customer wants to spend; the live quote supplies the
+// discount, the redemption cap and the amount payable, and the backend
+// re-quotes authoritatively on save.
 @Component({
   selector: 'app-order-create',
-  imports: [ReactiveFormsModule, UiButton, UiInput],
+  imports: [ReactiveFormsModule, UiButton, UiInput, CustomerPicker],
   templateUrl: './order-create.html',
   styleUrl: './order-create.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,6 +66,7 @@ interface OrderItemForm {
 export class OrderCreate implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly sales = inject(SalesService);
+  private readonly crm = inject(CrmService);
   private readonly inventory = inject(InventoryService);
   private readonly router = inject(Router);
 
@@ -54,27 +76,45 @@ export class OrderCreate implements OnInit {
   // (There is no other per-warehouse availability source.)
   readonly stocks = signal<StockRow[]>([]);
 
+  // Live subtotal (catalog price × quantity). The CRM quote is authoritative
+  // for the discount, the points and the amount payable.
   readonly total = signal(0);
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly saveError = signal<string | null>(null);
 
-  // Backend mirrors: warehouseId required (Range 1+), phone required,
-  // name optional, at least one item with quantity >= 1.
+  readonly selectedCustomer = signal<CustomerDetails | null>(null);
+  readonly quote = signal<CustomerQuote | null>(null);
+  readonly isQuoting = signal(false);
+  readonly quoteError = signal<string | null>(null);
+
+  // The API rejects inactive/blocked customers; blocking the submit here turns
+  // that into an inline hint instead of a round-trip error.
+  readonly isCustomerActive = computed(
+    () => this.selectedCustomer()?.status === CustomerStatus.Active,
+  );
+
+  // Backend mirrors: warehouseId required (Range 1+), customerId required
+  // (Range 1+), redeemPoints >= 0, at least one item with quantity >= 1.
   readonly form = this.fb.group({
     warehouseId: this.fb.control<number | null>(null, {
       validators: [Validators.required],
     }),
-    customerName: this.fb.control('', { nonNullable: true }),
-    customerPhone: this.fb.control('', {
+    customerId: this.fb.control<number | null>(null, {
+      validators: [Validators.required],
+    }),
+    redeemPoints: this.fb.control(0, {
       nonNullable: true,
-      // Incomplete mask ("234234", half-typed) and complete-but-foreign
-      // numbers ("+38 (454)...") both block saving, with distinct messages.
-      validators: [Validators.required, validateUkrainianPhone],
+      validators: [Validators.min(0)],
     }),
     items: this.fb.array<FormGroup<OrderItemForm>>([]),
   });
+
+  private readonly quoteTrigger$ = new Subject<void>();
+  // Tracks the last customer id so switching customers resets the points input
+  // without depending on the picker's asynchronous detail load.
+  private lastCustomerId: number | null = null;
 
   get itemsFormArray(): FormArray<FormGroup<OrderItemForm>> {
     return this.form.controls.items;
@@ -98,8 +138,40 @@ export class OrderCreate implements OnInit {
   };
 
   constructor() {
-    // Live total: recompute whenever any row changes (Stage 11.5).
-    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.updateTotal());
+    // Recompute the subtotal immediately and schedule a debounced quote; a
+    // keystroke in the points field or a quantity change cancels the previous
+    // request through switchMap.
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      const customerId = this.form.controls.customerId.value;
+      if (customerId !== this.lastCustomerId) {
+        this.lastCustomerId = customerId;
+        // Points from the previous customer must not leak into the new quote.
+        this.form.controls.redeemPoints.setValue(0, { emitEvent: false });
+        this.quote.set(null);
+        this.quoteError.set(null);
+      }
+      this.updateTotal();
+      this.quoteTrigger$.next();
+    });
+
+    this.quoteTrigger$
+      .pipe(
+        debounceTime(300),
+        switchMap(() => this.requestQuote()),
+        takeUntilDestroyed(),
+      )
+      .subscribe((quote) => {
+        this.quote.set(quote);
+        if (quote === null) {
+          return;
+        }
+        // CRM clamps to balance/20 %/remainder; mirror the applied count so the
+        // input never shows more points than the quote actually redeemed.
+        const redeem = this.form.controls.redeemPoints;
+        if ((redeem.value ?? 0) > quote.maxRedeemablePoints) {
+          redeem.setValue(quote.maxRedeemablePoints, { emitEvent: false });
+        }
+      });
   }
 
   ngOnInit(): void {
@@ -146,6 +218,19 @@ export class OrderCreate implements OnInit {
       },
       error: () => this.loadError.set('Не вдалося завантажити залишки складу.'),
     });
+  }
+
+  // The picker owns lookup/display; the page only needs the selected card to
+  // gate submit on the customer status.
+  onCustomerSelected(customer: CustomerDetails | null): void {
+    this.selectedCustomer.set(customer);
+    if (customer === null) {
+      // The picker clears the control without emitting valueChanges, so reset
+      // the quote-dependent state here.
+      this.form.controls.redeemPoints.setValue(0, { emitEvent: false });
+      this.quote.set(null);
+      this.quoteError.set(null);
+    }
   }
 
   addItemRow(): void {
@@ -219,6 +304,10 @@ export class OrderCreate implements OnInit {
     return formatMoney(value);
   }
 
+  quantity(value: number): string {
+    return formatQuantity(value);
+  }
+
   cancel(): void {
     this.router.navigate(['/sales']);
   }
@@ -233,17 +322,15 @@ export class OrderCreate implements OnInit {
     if (this.itemsFormArray.length === 0) {
       this.addItemRow();
     }
-    if (this.form.invalid || this.isSaving()) {
+    if (this.form.invalid || this.isSaving() || !this.isCustomerActive()) {
       this.form.markAllAsTouched();
       return;
     }
     const value = this.form.getRawValue();
     const request: CreateOrderRequest = {
       warehouseId: value.warehouseId as number,
-      customerInfo: {
-        name: value.customerName,
-        phone: value.customerPhone,
-      },
+      customerId: value.customerId as number,
+      redeemPoints: this.redeemPointsValue(),
       items: value.items.map(
         (row): CreateOrderItemRequest => ({
           itemId: row.itemId as number,
@@ -258,13 +345,45 @@ export class OrderCreate implements OnInit {
       .pipe(finalize(() => this.isSaving.set(false)))
       .subscribe({
         next: () => this.router.navigate(['/sales']),
-        error: (err: { status?: number }) =>
+        error: (err: unknown) => {
           this.saveError.set(
-            err?.status === 409
+            isHttpError(err, 409)
               ? 'Недостатньо товару на складі для цього замовлення.'
-              : 'Не вдалося зберегти замовлення.',
-          ),
+              : readErrorMessage(err, 'Не вдалося зберегти замовлення.'),
+          );
+        },
       });
+  }
+
+  private requestQuote(): Observable<CustomerQuote | null> {
+    const customerId = this.form.controls.customerId.value;
+    const subtotal = this.total();
+    if (customerId == null || subtotal <= 0) {
+      this.quoteError.set(null);
+      return of(null);
+    }
+
+    this.isQuoting.set(true);
+    this.quoteError.set(null);
+    return this.crm
+      .getQuote(customerId, {
+        subtotal,
+        redeemPoints: this.redeemPointsValue(),
+      })
+      .pipe(
+        catchError((err: unknown) => {
+          this.quoteError.set(readErrorMessage(err, 'Не вдалося розрахувати знижку.'));
+          return of(null);
+        }),
+        finalize(() => this.isQuoting.set(false)),
+      );
+  }
+
+  // The API accepts whole points; a decimal typed into the number input is
+  // truncated instead of producing a 400 on binding.
+  private redeemPointsValue(): number {
+    const value = Number(this.form.controls.redeemPoints.value);
+    return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
   }
 
   private updateTotal(): void {

@@ -13,7 +13,7 @@
     <p id="loading-order-create" class="erp-muted">Завантаження…</p>
   } @else {
     <form id="form-order-create" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
-      <div class="grid gap-4 md:grid-cols-3">
+      <div class="grid gap-4 md:grid-cols-2">
         <div>
           <label class="erp-label" for="warehouse">
             Склад відвантаження
@@ -30,19 +30,19 @@
             }
           </select>
         </div>
-        <app-ui-input
-          [control]="form.controls.customerName"
-          label="ПІБ клієнта"
-          placeholder="Напр. Іван Петренко"
-        />
-        <app-ui-input
-          [control]="form.controls.customerPhone"
-          label="Телефон клієнта"
-          type="tel"
-          placeholder="+38 (0__) ___-__-__"
-          [phoneMask]="true"
+        <app-customer-picker
+          id="order-customer"
+          [control]="form.controls.customerId"
+          (customerSelected)="onCustomerSelected($event)"
         />
       </div>
+
+      @if (selectedCustomer() && !isCustomerActive()) {
+        <p id="error-order-customer-status" class="erp-alert erp-alert--warning">
+          Обраний клієнт неактивний або заблокований — оформлення замовлення
+          неможливе. Оберіть іншого клієнта або активуйте його в CRM.
+        </p>
+      }
 
       <div formArrayName="items" class="space-y-3">
         <h3 class="erp-section-title">Товари</h3>
@@ -99,9 +99,82 @@
         </div>
       </div>
 
+      @if (selectedCustomer()) {
+        <div class="max-w-xs">
+          <app-ui-input
+            id="input-order-redeem-points"
+            [control]="form.controls.redeemPoints"
+            label="Списати бали"
+            type="number"
+            [min]="0"
+          />
+          @if (quote(); as q) {
+            <p id="hint-order-redeem-points" class="erp-faint mt-1">
+              Максимум: {{ quantity(q.maxRedeemablePoints) }} балів.
+            </p>
+          }
+        </div>
+      }
+
+      <div id="section-order-quote" class="erp-card">
+        <h3 class="erp-section-title">Розрахунок</h3>
+
+        @if (quoteError()) {
+          <p id="error-order-quote" class="erp-alert erp-alert--error">
+            {{ quoteError() }}
+          </p>
+        } @else if (isQuoting()) {
+          <p id="loading-order-quote" class="erp-muted">Розрахунок…</p>
+        } @else if (quote(); as q) {
+          <dl class="erp-divide">
+            <div class="flex justify-between gap-4 py-2">
+              <dt class="erp-muted">Рівень лояльності</dt>
+              <dd class="erp-value">{{ q.loyaltyTierName }}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+              <dt class="erp-muted">Проміжна сума</dt>
+              <dd class="erp-value">{{ money(q.subtotal) }}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+              <dt class="erp-muted">
+                Знижка
+                @if (q.discountRuleName) {
+                  <span class="erp-faint">· {{ q.discountRuleName }}</span>
+                }
+              </dt>
+              <dd class="erp-value">
+                @if (q.discountAmount > 0) {
+                  {{ money(q.discountAmount) }} ({{ q.discountPercent }}%)
+                } @else {
+                  —
+                }
+              </dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+              <dt class="erp-muted">Списано балів</dt>
+              <dd class="erp-value">
+                @if (q.pointsRedeemed > 0) {
+                  {{ quantity(q.pointsRedeemed) }} · {{ money(q.pointsDiscountAmount) }}
+                } @else {
+                  —
+                }
+              </dd>
+            </div>
+            <div class="flex justify-between gap-4 py-2">
+              <dt class="erp-value font-medium">До сплати</dt>
+              <dd class="erp-value font-semibold">{{ money(q.totalAmount) }}</dd>
+            </div>
+          </dl>
+        } @else {
+          <p id="empty-order-quote" class="erp-muted">
+            Оберіть клієнта та додайте товари, щоб побачити розрахунок.
+          </p>
+        }
+      </div>
+
       <div class="erp-form-footer">
         <p class="erp-section-title">
-          Разом: {{ money(total()) }}
+          До сплати: {{ money(quote()?.totalAmount ?? total()) }}
         </p>
         <div class="flex gap-3">
           <app-ui-button id="btn-cancel-order" variant="secondary" (click)="cancel()">Скасувати</app-ui-button>
@@ -109,7 +182,7 @@
             id="btn-save-order"
             type="submit"
             [isLoading]="isSaving()"
-            [disabled]="isSaving() || form.invalid"
+            [disabled]="isSaving() || form.invalid || !isCustomerActive()"
           >
             Зберегти
           </app-ui-button>
