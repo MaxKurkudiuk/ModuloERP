@@ -7,7 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { AuthService } from '../../../../core/services/auth.service';
-import { CustomerOrderRow, OrderStatus, PaymentStatus } from '../../../sales/models/sales.models';
+import { OrderDetails, OrderStatus, PaymentStatus } from '../../../sales/models/sales.models';
 import {
   CustomerDetails as CustomerDetailsModel,
   CustomerInteraction,
@@ -107,9 +107,10 @@ describe('CustomerDetails', () => {
     ],
   };
 
-  const orders: CustomerOrderRow[] = [
+  const orders: OrderDetails[] = [
     {
       id: 9,
+      userId: 2,
       customerId: 7,
       customerName: 'Іван Петренко',
       customerPhone: '+380671234567',
@@ -122,6 +123,8 @@ describe('CustomerDetails', () => {
       pointsDiscountAmount: 100,
       totalAmount: 850,
       createdAt: '2026-02-01T10:15:00Z',
+      refundRequired: false,
+      items: [],
     },
   ];
 

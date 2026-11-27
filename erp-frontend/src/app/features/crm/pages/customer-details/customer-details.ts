@@ -20,7 +20,7 @@ import {
   formatPhone,
   formatQuantity,
 } from '../../../../shared/utils/format';
-import { CustomerOrderRow, OrderStatus } from '../../../sales/models/sales.models';
+import { OrderDetails, OrderStatus } from '../../../sales/models/sales.models';
 import { SalesService } from '../../../sales/services/sales';
 import { CustomerFormModal } from '../../components/customer-form-modal/customer-form-modal';
 import {
@@ -109,7 +109,7 @@ export class CustomerDetails implements OnInit {
   readonly ledgerLoading = signal(true);
   readonly ledgerError = signal<string | null>(null);
 
-  readonly orders = signal<CustomerOrderRow[]>([]);
+  readonly orders = signal<OrderDetails[]>([]);
   readonly ordersLoading = signal(true);
   readonly ordersError = signal<string | null>(null);
 
@@ -306,7 +306,7 @@ export class CustomerDetails implements OnInit {
   loadOrders(): void {
     this.ordersLoading.set(true);
     this.ordersError.set(null);
-    this.sales.getCustomerOrders(this.customerId).subscribe({
+    this.sales.getOrders(this.customerId).subscribe({
       next: (orders) => {
         this.orders.set(orders);
         this.ordersLoading.set(false);

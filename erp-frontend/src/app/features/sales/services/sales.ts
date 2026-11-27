@@ -4,7 +4,6 @@ import { ApiService } from '../../../core/services/api.service';
 import {
   CatalogItem,
   CreateOrderRequest,
-  CustomerOrderRow,
   OrderDetails,
   OrderStatus,
 } from '../models/sales.models';
@@ -15,19 +14,14 @@ import {
 export class SalesService {
   private readonly api = inject(ApiService);
 
-  getOrders(): Observable<OrderDetails[]> {
-    return this.api.get<OrderDetails[]>('orders');
+  // Stage 21.9: the Sales list loads every order; the CRM customer card passes
+  // the customer id to narrow the history server-side.
+  getOrders(customerId?: number): Observable<OrderDetails[]> {
+    return this.api.get<OrderDetails[]>('orders', { customerId });
   }
 
   getOrder(id: number): Observable<OrderDetails> {
     return this.api.get<OrderDetails>(`orders/${id}`);
-  }
-
-  // Order history for one customer (Stage 21.7 customer card). The Sales list
-  // keeps the unfiltered getOrders(); Stage 21.9 adds the same query parameter
-  // there when the order models are migrated.
-  getCustomerOrders(customerId: number): Observable<CustomerOrderRow[]> {
-    return this.api.get<CustomerOrderRow[]>('orders', { customerId });
   }
 
   createOrder(order: CreateOrderRequest): Observable<OrderDetails> {

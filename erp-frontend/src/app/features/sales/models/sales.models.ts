@@ -28,43 +28,34 @@ export interface OrderItemRow {
   priceAtSale: number;
 }
 
-// Mirrors OrderDetailsDto. customerInfo arrives as a raw JSON string
-// (it is stored in a jsonb column) — parse it where needed.
+// Mirrors OrderDetailsDto. The customer name/phone are snapshots taken at
+// checkout; customerId is null only for legacy orders created before the CRM
+// migration. Amounts are the CRM quote stored verbatim by Sales.
 export interface OrderDetails {
   id: number;
   userId: number;
-  status: OrderStatus;
-  paymentStatus: PaymentStatus;
-  totalAmount: number;
-  createdAt: string;
-  customerInfo: string;
-  items: OrderItemRow[];
-  refundRequired: boolean;
-}
-
-// Subset of OrderDetailsDto used by the CRM customer card (Stage 21.7): the
-// totals and loyalty breakdown, without the line items that stay in Sales.
-// Stage 21.9 folds this into OrderDetails once the Sales models drop
-// `customerInfo`.
-export interface CustomerOrderRow {
-  id: number;
   customerId: number | null;
   customerName: string;
   customerPhone: string;
-  status: OrderStatus;
-  paymentStatus: PaymentStatus;
   subtotal: number;
   discountPercent: number;
   discountAmount: number;
   pointsRedeemed: number;
   pointsDiscountAmount: number;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
   totalAmount: number;
   createdAt: string;
+  refundRequired: boolean;
+  items: OrderItemRow[];
 }
 
-// Mirrors CreateOrderDto.
+// Mirrors CreateOrderDto. Only the customer id and the points the customer
+// wants to spend are sent: Sales asks CRM for the authoritative quote, so the
+// client cannot dictate prices or discounts.
 export interface CreateOrderRequest {
-  customerInfo: Record<string, string>;
+  customerId: number;
+  redeemPoints: number;
   items: CreateOrderItemRequest[];
   warehouseId: number;
 }
