@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–20 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules).
+> **Status:** Stages 1–21 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration).
 
 ## Tech Stack
 
@@ -16,8 +16,8 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 320 tests passing at Stage 20 closeout) |
-| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (140 tests passing at Stage 20 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 416 tests passing at Stage 21 closeout) |
+| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (222 tests passing at Stage 21 closeout) |
 
 ## Architecture
 
@@ -26,9 +26,9 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
-│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, KeyNotFoundException → 404)
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, PurchaseOrderReceived), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
@@ -64,7 +64,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 
 Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core_items.Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, resolved via LINQ read-joins in `InventoryService`/`AnalyticsService`/`PurchaseOrderService`), not FK constraints — modules stay loosely coupled.
 
-## Implemented so far (Stages 1–20)
+## Implemented so far (Stages 1–21)
 
 | Stage | What was built |
 |---|---|
@@ -88,6 +88,7 @@ Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId
 | 18. Profile enhancements & registration approval | Theme switcher moved into the header account menu; password form collapsed into an accordion; profile page edits first/last name and email via `PUT /api/profile/update-info` (names required, save disabled until a real change, header full name synced); changing email requires the current password, verified with BCrypt **before** the uniqueness check; registration requires first/last name and stores new accounts as `PendingApproval` (`AddUserStatus` migration keeps existing users `Active`), returns `202` without a token and blocks login with `403` until an administrator activates the account; `Username` removed entirely (`RemoveUserName` backfills `FirstName`, JWT name claim/display name now use `FirstName LastName`, legacy sessions migrate on load); 71 backend / 209 frontend tests green |
 | 19. Finance & accounting | `ERP.Modules.Finance` (`finance` schema) + `InitialFinance`: invoices auto-created from committed sales via `OrderCommittedEvent`/`OrderCancelledCommittedEvent` (published **after** commit, so a Finance failure is logged, not returned; `/api/finance/invoices/sync` regenerates missing ones, idempotent per order), manual income/expense transactions with base-currency conversion, period summary (income/expenses/net profit), NBU currency rates with refresh + effective-date lookup; `/finance` lazy frontend (invoice list + detail, transactions, summary, rates); 401/403 auth matrix (`FinanceAuthTests`) |
 | 20. Purchasing & suppliers | `ERP.Modules.Purchasing` (`purchasing` schema): suppliers with terms + soft delete, per-supplier price lists (`SupplierItem`, currency inherited from the supplier), purchase orders (`Draft → Ordered → Received`/`Cancelled`, `PO-{yyyy}-{id:D6}` numbers, price-list or manual costs, duplicate-line grouping), receipts that post Inbound stock through `PurchaseOrderReceivedEvent` with document-level idempotency (`StockMovement.Reference = "PO-{id}"`, Admin-only `/repost` repair path), reorder rules (unique warehouse+item pair) with per-rule suggestions and auto-generated `Draft` orders grouped by supplier+warehouse, plus an opt-in background worker (`Purchasing:AutoReorderEnabled`); `/purchasing` lazy frontend (suppliers, supplier details/price list, order list with receive/repost, create/edit, reorder rules + suggestions); 140 backend / 320 frontend tests green |
+| 21. CRM & loyalty | `ERP.Modules.CRM` (`crm` schema): customers (`CUS-{sequence:D6}`, Ukrainian phone normalization, duplicate phone/email → 409, Active/Inactive/Blocked), append-only interaction timeline, loyalty accounts + ledger (Bronze/Silver/Gold/Platinum tiers with 0/3/5/7 % base discounts, 1 point = 1 UAH, redemption capped at 20 % of subtotal and the balance), discount rules (percent/fixed, tier/segment/min-amount/validity targeting, priority, soft delete), RFM scoring + LTV metrics recomputed from the `CustomerOrders` projection, Admin reconcile/metrics endpoints and an opt-in segment-refresh worker; Sales checkout now takes `customerId` + `redeemPoints`, persists the customer snapshot and price breakdown, and the read-only quote endpoint prices the order; post-commit handlers reserve/earn/restore points and sync statuses; `/crm` lazy frontend (customer list/card, discount rules, shared `CustomerPicker`) plus Sales order create/list integration; 222 backend / 416 frontend tests green |
 
 ## Getting Started
 
@@ -241,13 +242,14 @@ Base URL: `http://localhost:5001`
 | GET | `/user-test` | any authenticated | RBAC smoke test (Stage 3.7) |
 | GET | `/admin-only` | Admin | RBAC smoke test (Stage 3.7) |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin).
 
 ## Configuration Notes
 
 - Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `KeyNotFoundException` → 404).
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
+- CRM event flow: `OrderCreatedEvent` is consumed by Inventory inside the Sales transaction (stock); CRM listens to the **post-commit** `OrderCommittedEvent` (project the order, reserve the quoted points, earn `floor(total/100) × PointsPerHundred`, recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` stamps revenue and earns once, `→ Cancelled` restores/reverses points). Handler failures are logged, never returned to Sales; `POST /api/crm/customers/reconcile` repairs the projection, and `CrmMetricsBackgroundService` refreshes ageing RFM segments every `Crm:SegmentRefreshHours` (24) when `Crm:SegmentRefreshEnabled` is `true` (the tests keep it off). The quote endpoint (`POST /api/crm/customers/{id}/quote`) is read-only: it clamps points to `min(balance, 20 % of subtotal, subtotal − discount)` and writes nothing.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 - DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
 - New migrations must be applied to the dev database manually (`dotnet ef database update ...`); integration tests migrate their own throwaway container, so they will **not** catch a missing dev-DB migration (symptom: HTTP 500 `42703: column ... does not exist`).
@@ -299,6 +301,6 @@ Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/S
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–20 implemented, Stages 21–29 planned features, Stages 30–38 microservices migration)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–21 implemented, Stages 22–29 planned features, Stages 30–38 microservices migration)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

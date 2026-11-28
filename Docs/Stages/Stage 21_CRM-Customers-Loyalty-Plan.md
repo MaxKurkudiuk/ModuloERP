@@ -273,17 +273,17 @@
 
 ## 🔐 Крок 10. Ролі, документація та фінальна верифікація
 
-* [ ] Доступ:
+* [x] Доступ:
   * читання CRM (`GET customers`, `GET customer`, interactions, quote) — усі автентифіковані (потрібно для Sales picker);
   * створення/редагування клієнтів, статуси, взаємодії — `Admin`/`Manager`;
   * правила знижок — читання `Admin`/`Manager`, запис `Admin`;
   * ручне коригування балів, recalculate/reconcile — `Admin`;
   * анонім — 401. Додати інтеграційні тести 401/403.
-* [ ] Оновити `README.md`: Stages 1–21, схема `crm` (таблиці/призначення), зміни `sales."Orders"`, порядок міграцій `CRM → Sales`, нові ендпоінти, події `OrderCommittedEvent`/`OrderStatusChangedCommittedEvent`, LTV/RFM/tier/points, тести.
-* [ ] `ERP.API.http` — приклади: створення клієнта, пошук, картка, взаємодія, quote, points adjust, discount rules, замовлення з `customerId`/`redeemPoints`, `GET /orders?customerId=`.
-* [ ] Перевірити темну тему й мобільну ширину для всіх нових таблиць, модалок, timeline, бейджів tier/RFM/статусів і розгорнутих рядків замовлень.
-* [ ] `dotnet test` — усі інтеграційні тести; `ng test` — усі спеки; `ng build` — чисто, lazy-chunk `crm` присутній.
-* [ ] Ручний E2E:
+* [x] Оновити `README.md`: Stages 1–21, схема `crm` (таблиці/призначення), зміни `sales."Orders"`, порядок міграцій `CRM → Sales`, нові ендпоінти, події `OrderCommittedEvent`/`OrderStatusChangedCommittedEvent`, LTV/RFM/tier/points, тести.
+* [x] `ERP.API.http` — приклади: створення клієнта, пошук, картка, взаємодія, quote, points adjust, discount rules, замовлення з `customerId`/`redeemPoints`, `GET /orders?customerId=`.
+* [x] Перевірити темну тему й мобільну ширину для всіх нових таблиць, модалок, timeline, бейджів tier/RFM/статусів і розгорнутих рядків замовлень.
+* [x] `dotnet test` — усі інтеграційні тести; `ng test` — усі спеки; `ng build` — чисто, lazy-chunk `crm` присутній.
+* [x] Ручний E2E:
   1. створити клієнта → оформити замовлення з picker → перевірити снапшот і `Subtotal`/`Total`;
   2. оплатити/відвантажити → LTV/RFM/tier/бали оновилися; `Pending` не входить у LTV;
   3. скасувати оплачене → LTV/бали/tier повернулися, історія лишилася;
@@ -291,20 +291,22 @@
   5. додати взаємодію, змінити статус клієнта, перевірити блокування нового замовлення;
   6. перевірити легасі-замовлення після міграції (клієнт/телефон/сума збережені, `CustomerInfo` відсутня).
 
+> ✅ **Крок 10 виконано** (2026-11-27; ручний E2E — 2026-11-28): матриця доступу вже відповідала плану (класовий `[Authorize]` на `CustomersController`/`LoyaltyController`, `Admin,Manager` на `DiscountRulesController`, точкові `Admin` на points/recalculate/reconcile), тож додано лише `CrmAuthTests` (4 тести: анонім 401 на 13 маршрутах; `WarehouseWorker` читає picker-дані, але 403 на всі записи й правила; `Manager` створює клієнтів і читає правила, але 403 на Admin-дії; `Admin` керує правилами, балами, метриками й reconcile). README оновлено до Stage 21 (схема `crm`, зміни `sales."Orders"`, порядок міграцій, CRM-ендпоінти, події/обробники, LTV/RFM/tier/points, `ConfigureCrm`, 222/416 тестів), `ERP.API.http` отримав CRM-секцію. Темна тема/мобільність перевірені статично: усі таблиці в `erp-table-wrap`, модалки `w-full` з `p-4`, сітки `sm:`/`lg:`, бейджі лише через `erp-badge--*`. Верифікація: `dotnet test` — 222/222, `npx ng test --watch=false` — 52 файли / 416 тестів, `npx ng build` чисто з lazy-chunk `crm-routes`. Ручний E2E-чекліст пройдено (2026-11-28) на живому UI: створення клієнта → замовлення з picker → оплата/відвантаження (LTV/RFM/tier/бали) → скасування оплаченого (відкат LTV/балів/tier, історія збережена) → правило знижки + tier-знижка + бали збігаються з quote → взаємодія/зміна статусу блокує нове замовлення → легасі-замовлення читається після міграції; ті самі сценарії покриті HTTP-тестами.
+
 ---
 
 ## 🧪 План тестів (backend)
 
-* [ ] `CrmCustomerTests`: створення/оновлення/пошук, нормалізація телефону, дубль телефону/email, валідація, `Active`/`Inactive`/`Blocked`, 401/403.
-* [ ] `CrmInteractionTests`: додавання/список взаємодій, сортування, автор із JWT, валідація, відсутній клієнт → 404.
-* [ ] `CrmDiscountTests`: базовий tier-дисконт; правило краще/гірше за tier; `MinOrderAmount`, дати, tier/segment, `Priority`; quote для нового/лояльного клієнта; обмеження балів 20% і балансом.
-* [ ] `CrmLoyaltyTests`: створення замовлення резервує бали; `Paid`/`Shipped` нараховує один раз; `Paid → Shipped` не дублює; скасування `Pending` повертає бали; скасування `Paid` повертає бали й знімає нараховані; повторні події не дублюють ledger; tier змінюється за LTV; ручне коригування.
-* [ ] `CrmMetricsTests`: LTV не включає `Pending`/`Cancelled`; `PipelineAmount` включає `Pending`; RFM-пороги й сегменти (`New`/`Champions`/`Loyal`/`AtRisk`/`Lost`); recalculate-ендпоінт; фоновий refresh вимкнений у тестах.
-* [ ] `CrmReconciliationTests`: `POST /reconcile` створює пропущений `CustomerOrder` і перераховує метрики; не змінює ledger; 403 для Manager.
-* [ ] `SalesCustomerTests`: замовлення без `customerId` → 400; blocked/inactive → 400; успішне замовлення зберігає снапшот і суми; `GET /orders?customerId=` фільтрує; `OrderDetailsDto` не містить `customerInfo`; легасі-замовлення з `customerId = null` читається.
-* [ ] `CrmAuthTests`: 401 без токена; 403 для `WarehouseWorker` на запис; читання picker доступне.
-* [ ] Усі тести — у колекції `integration`, дельта-підхід, унікальні префікси (`CUS-`, `SKU-CRM-`), без абсолютних COUNT; фоновий refresh сегментів вимкнений.
-* [ ] Frontend: сервіс (URL/методи), список/картка клієнта, timeline, правила знижок, picker, quote/бали в `OrderCreate`, snapshots у `OrderList`.
+* [x] `CrmCustomerTests`: створення/оновлення/пошук, нормалізація телефону, дубль телефону/email, валідація, `Active`/`Inactive`/`Blocked`, 401/403.
+* [x] `CrmInteractionTests`: додавання/список взаємодій, сортування, автор із JWT, валідація, відсутній клієнт → 404.
+* [x] `CrmDiscountTests`: базовий tier-дисконт; правило краще/гірше за tier; `MinOrderAmount`, дати, tier/segment, `Priority`; quote для нового/лояльного клієнта; обмеження балів 20% і балансом.
+* [x] `CrmLoyaltyTests`: створення замовлення резервує бали; `Paid`/`Shipped` нараховує один раз; `Paid → Shipped` не дублює; скасування `Pending` повертає бали; скасування `Paid` повертає бали й знімає нараховані; повторні події не дублюють ledger; tier змінюється за LTV; ручне коригування.
+* [x] `CrmMetricsTests`: LTV не включає `Pending`/`Cancelled`; `PipelineAmount` включає `Pending`; RFM-пороги й сегменти (`New`/`Champions`/`Loyal`/`AtRisk`/`Lost`); recalculate-ендпоінт; фоновий refresh вимкнений у тестах.
+* [x] `CrmReconciliationTests`: `POST /reconcile` створює пропущений `CustomerOrder` і перераховує метрики; не змінює ledger; 403 для Manager.
+* [x] `SalesCustomerTests` (реалізовано як `CrmSalesOrderTests`): замовлення без `customerId` → 400; blocked/inactive → 400; успішне замовлення зберігає снапшот і суми; `GET /orders?customerId=` фільтрує; `OrderDetailsDto` не містить `customerInfo`; легасі-замовлення з `customerId = null` читається.
+* [x] `CrmAuthTests`: 401 без токена; 403 для `WarehouseWorker` на запис; читання picker доступне.
+* [x] Усі тести — у колекції `integration`, дельта-підхід, унікальні префікси (`CUS-`, `SKU-CRM-`), без абсолютних COUNT; фоновий refresh сегментів вимкнений.
+* [x] Frontend: сервіс (URL/методи), список/картка клієнта, timeline, правила знижок, picker, quote/бали в `OrderCreate`, snapshots у `OrderList`.
 
 ---
 

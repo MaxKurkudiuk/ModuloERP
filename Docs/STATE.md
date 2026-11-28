@@ -1,9 +1,10 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (Step 9 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 9 of 10 done).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 10 of 10 done,
+manual UI E2E passed 2026-11-28).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Completed (Stage 21)
@@ -451,13 +452,57 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `erp-frontend/src/app/features/crm/pages/customer-details/*` (`OrderDetails`/`getOrders`, spec migrated)
 - `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
 
+**Step 10 — roles, docs and final verification** (2026-11-27, uncommitted)
+
+- The access matrix already matched the plan, so no controller changes were needed:
+  `CustomersController`/`LoyaltyController` are class-level `[Authorize]` (reads open to
+  the Sales picker), customer writes/interactions are `Admin,Manager`,
+  `DiscountRulesController` is `Admin,Manager` with `Admin`-only writes, and
+  points/recalculate/reconcile are `Admin`.
+- New `ERP.IntegrationTests/CrmAuthTests.cs` (4 tests) pins the matrix:
+  - anonymous 401 on 13 CRM routes (reads, writes, quote, rules, maintenance);
+  - `WarehouseWorker` reads customers/card/interactions/loyalty/quote/tiers but gets 403
+    on every customer write, interaction, points/metrics/reconcile and discount rule;
+  - `Manager` creates a customer and reads rules, but 403 on rule writes and every
+    Admin-only maintenance action;
+  - `Admin` creates/deactivates a rule, adjusts points, recalculates one/all and
+    reconciles (the rule is Platinum-scoped and deactivated immediately so it cannot
+    leak into the Bronze order tests on the shared container).
+- `README.md` refreshed for Stage 21: status line, 222/416 test counts, `ConfigureCrm`,
+  `DuplicateResourceException` → 409, CRM controller entry, the `crm` schema row and
+  `sales."Orders"` snapshot columns, the Stage 21 table row, migration order
+  (CRM → Sales), CRM event flow (`OrderCommittedEvent`,
+  `OrderStatusChangedCommittedEvent`, quote clamping, background segment refresh), a
+  CRM smoke flow and "Stages 1–21 implemented".
+- `ERP.API/ERP.API.http`: new CRM section — create/search/card, interaction, live quote,
+  ledger, tier catalog, points adjust, discount rules, order with
+  `customerId`/`redeemPoints`, `GET /orders?customerId=`, recalculate/reconcile.
+- Dark theme/mobile audit (static): every CRM/Sales table sits in `erp-table-wrap`
+  (horizontal scroll), modals are `w-full` inside a `p-4` backdrop with `max-w-lg`
+  defaults, grids use `sm:`/`lg:` breakpoints, and every badge/label comes from
+  `erp-badge--*`/tokens (no raw palettes outside the documented shims).
+- Verification: `dotnet test ERP.IntegrationTests` → **222/222**;
+  `npx ng test --watch=false` → 52 files / **416 tests**; `npx ng build` clean with the
+  `crm-routes` lazy chunk (71.46 kB raw).
+- Manual UI E2E: passed (2026-11-28) against the live frontend — create customer →
+  order from the picker → pay/ship (LTV/RFM/tier/points update) → cancel a paid order
+  (LTV/points/tier roll back, history kept) → discount rule + tier discount + point
+  redemption match the quote → interaction/status change blocks new orders → legacy
+  orders still read after the migration. The same paths are covered by the HTTP
+  integration tests.
+
+### Modified files (step 10)
+
+- `ERP.IntegrationTests/CrmAuthTests.cs`, new
+- `ERP.API/ERP.API.http` (CRM examples)
+- `README.md` (Stage 21 status, schema/events/config, test counts)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
 ### Next step (Stage 21)
 
-Step 10 — roles, docs and final verification: pin 401/403 for the whole CRM surface
-(`CrmAuthTests`), refresh `README.md` (Stages 1–21, `crm` schema, migration order,
-events, LTV/RFM/tier/points), add `ERP.API.http` examples, and run the manual E2E
-(create → order → pay → cancel → discount/points → status block → legacy order). No
-product code expected unless the auth tests or the E2E surface a gap.
+Stage 21 is complete: all ten steps, the 401/403 matrix, documentation and the manual UI
+E2E are done. The stage can be closed; next is planning Stage 22. No known backend or
+frontend gaps.
 
 ## Stage 20 — purchasing / suppliers
 

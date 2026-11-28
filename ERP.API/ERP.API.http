@@ -151,3 +151,127 @@ Authorization: Bearer {{token}}
 ### Generate Draft orders for every triggered rule (grouped by supplier+warehouse)
 POST {{ERP.API_HostAddress}}/api/purchasing/reorder/generate
 Authorization: Bearer {{token}}
+
+### --- CRM (Stage 21) ---
+# Customer reads (list/card/interactions/loyalty/quote/tiers) work for every
+# authenticated role because the Sales picker needs them; customer writes are
+# Admin/Manager; discount rules are readable by Manager but writable by Admin;
+# points/metrics/reconcile are Admin-only. Use the Admin token above (@token)
+# for the write calls. Replace ids with the values your create calls returned.
+
+### Create a customer (phone normalized to +380XXXXXXXXX; duplicate phone/email -> 409)
+POST {{ERP.API_HostAddress}}/api/crm/customers
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Іван Петренко",
+  "phone": "0671234567",
+  "email": "ivan@example.com",
+  "address": "Київ, вул. Хрещатик 1",
+  "notes": "VIP-клієнт"
+}
+
+### Customer search (filters: query, status, tier, rfmSegment, sortBy, desc, page, pageSize)
+GET {{ERP.API_HostAddress}}/api/crm/customers?query=Петренко&sortBy=ltv&desc=true&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Customer card (metrics, RFM, loyalty balance/tier)
+GET {{ERP.API_HostAddress}}/api/crm/customers/1
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Append an interaction (type: 0 Call, 1 Email, 2 Meeting, 3 Note, 4 Complaint)
+POST {{ERP.API_HostAddress}}/api/crm/customers/1/interactions
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "type": 0,
+  "subject": "Дзвінок щодо замовлення",
+  "notes": "Клієнт підтвердив адресу доставки.",
+  "occurredAt": "2026-11-27T09:30:00Z"
+}
+
+### Interaction timeline (newest first)
+GET {{ERP.API_HostAddress}}/api/crm/customers/1/interactions
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Live quote (read-only; points clamped to balance/20 %/remainder)
+POST {{ERP.API_HostAddress}}/api/crm/customers/1/quote
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "subtotal": 2500,
+  "redeemPoints": 100
+}
+
+### Loyalty ledger (balance, tier, append-only transactions)
+GET {{ERP.API_HostAddress}}/api/crm/customers/1/loyalty
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Tier catalog (Ukrainian name, LTV threshold, base discount)
+GET {{ERP.API_HostAddress}}/api/crm/loyalty/tiers
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Manual points adjustment (Admin; signed, reason mandatory, debit below zero -> 400)
+POST {{ERP.API_HostAddress}}/api/crm/customers/1/points/adjust
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "points": 50,
+  "reason": "Компенсація за затримку доставки"
+}
+
+### Discount rules (Admin/Manager read; type: 0 Percent, 1 Fixed)
+GET {{ERP.API_HostAddress}}/api/crm/discount-rules
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Create a discount rule (Admin only; optional tier/segment/min amount/validity window)
+POST {{ERP.API_HostAddress}}/api/crm/discount-rules
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Золота акція",
+  "type": 0,
+  "value": 8,
+  "appliesToTier": 2,
+  "minOrderAmount": 500,
+  "priority": 3,
+  "isActive": true
+}
+
+### Order with CRM customer and points redemption (backend re-quotes authoritatively)
+POST {{ERP.API_HostAddress}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "warehouseId": 1,
+  "customerId": 1,
+  "redeemPoints": 100,
+  "items": [
+    { "itemId": 1, "quantity": 2 }
+  ]
+}
+
+### Orders filtered by customer (used by the CRM customer card)
+GET {{ERP.API_HostAddress}}/api/orders?customerId=1
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Recompute every customer's LTV/RFM/tier (Admin)
+POST {{ERP.API_HostAddress}}/api/crm/customers/recalculate-metrics
+Authorization: Bearer {{token}}
+
+### Repair the CustomerOrders projection from sales."Orders" (Admin)
+POST {{ERP.API_HostAddress}}/api/crm/customers/reconcile
+Authorization: Bearer {{token}}
