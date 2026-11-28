@@ -5,7 +5,7 @@ with an Angular 21 SPA. Business capabilities are split into module class librar
 share a small kernel but own their data, while a thin shared API host exposes them.
 
 This document is generated from the GitNexus knowledge graph for **ModuloERP** (indexed
-at commit `9a8b9a5`, 2026-11-28): 647 files, 7,271 nodes, 15,667 edges, 417 clusters, and
+at commit `9a8b9a5`, 2026-11-28): 647 files, 7,270 nodes, 15,667 edges, 417 clusters, and
 310 execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary.
 

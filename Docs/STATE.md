@@ -490,6 +490,11 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   redemption match the quote → interaction/status change blocks new orders → legacy
   orders still read after the migration. The same paths are covered by the HTTP
   integration tests.
+- Readiness criteria (plan) ticked: the dev DB was checked directly —
+  `public."__EFMigrationsHistory"` contains `20261120142153_InitialCrm` before
+  `20261122083632_ReplaceCustomerInfoWithCrm`, `sales."Orders"` has no `CustomerInfo`
+  column, and all 4 existing orders carry `CustomerId` with NOT NULL
+  `CustomerName`/`CustomerPhone` snapshots.
 
 ### Modified files (step 10)
 
