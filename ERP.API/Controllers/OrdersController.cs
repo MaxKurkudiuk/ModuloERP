@@ -22,8 +22,9 @@ public class OrdersController(
     private readonly IValidator<UpdateOrderStatusDto> _statusValidator = statusValidator;
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<OrderDetailsDto>>> GetOrders()
-        => Ok(await _sales.GetOrdersAsync());
+    public async Task<ActionResult<IReadOnlyList<OrderDetailsDto>>> GetOrders(
+        [FromQuery] int? customerId = null)
+        => Ok(await _sales.GetOrdersAsync(customerId));
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<OrderDetailsDto>> GetOrder(int id)

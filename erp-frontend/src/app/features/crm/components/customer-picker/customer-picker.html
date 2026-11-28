@@ -1,0 +1,134 @@
+@if (isLoadingDetails()) {
+  <p [id]="id + '-loading'" class="erp-muted">Завантаження клієнта…</p>
+} @else if (selected(); as customer) {
+  <div [id]="id + '-selected'" class="erp-card-flat space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <p class="erp-value font-medium">{{ customer.name }}</p>
+        <p class="erp-muted">{{ customer.code }} · {{ phone(customer.phone) }}</p>
+      </div>
+      <span [id]="id + '-status'" class="erp-badge" [class]="statusBadge(customer.status)">
+        {{ statusLabel(customer.status) }}
+      </span>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <span [id]="id + '-tier'" class="erp-badge" [class]="customerTierBadge(customer)">
+        {{ customerTierLabel(customer) }}
+      </span>
+      <span class="erp-pill">Знижка tier: {{ baseDiscountPercent(customer) }}%</span>
+      <span class="erp-pill">Бали: {{ pointsBalance(customer) }}</span>
+      <span class="erp-pill">LTV: {{ money(customer.totalSpent) }}</span>
+    </div>
+
+    <button
+      type="button"
+      [id]="id + '-change'"
+      class="erp-btn-link"
+      (click)="clearSelection()"
+    >
+      Змінити клієнта
+    </button>
+  </div>
+} @else {
+  <div>
+    <label class="erp-label" [for]="id + '-search'">{{ label }}</label>
+    <div class="relative">
+      <input
+        [id]="id + '-search'"
+        type="search"
+        autocomplete="off"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+        (focus)="onFocus()"
+        (blur)="onBlur()"
+        placeholder="Пошук за імʼям, телефоном або кодом"
+        class="erp-field w-full"
+      />
+
+      @if (showDropdown()) {
+        <div [id]="id + '-dropdown'" class="erp-dropdown">
+          @if (isSearching()) {
+            <p class="erp-muted px-3 py-2">Пошук…</p>
+          } @else if (searchError()) {
+            <p [id]="id + '-error'" class="erp-field-error px-3 py-2">{{ searchError() }}</p>
+          } @else if (results().length === 0) {
+            <p class="erp-muted px-3 py-2">Нічого не знайдено.</p>
+          } @else {
+            @for (customer of results(); track customer.id) {
+              <button
+                type="button"
+                [id]="id + '-option-' + customer.id"
+                class="erp-menu-item"
+                (mousedown)="select(customer, $event)"
+              >
+                <span class="flex-1">
+                  <span class="block font-medium">{{ customer.name }}</span>
+                  <span class="erp-faint block">
+                    {{ customer.code }} · {{ phone(customer.phone) }}
+                  </span>
+                </span>
+                <span class="erp-badge" [class]="tierBadge(customer.tier)">
+                  {{ tierLabel(customer.tier) }}
+                </span>
+              </button>
+            }
+          }
+        </div>
+      }
+    </div>
+
+    @if (canManage()) {
+      <button
+        type="button"
+        [id]="id + '-create'"
+        class="erp-btn-link mt-2"
+        (click)="openCreate()"
+      >
+        + Створити клієнта
+      </button>
+    }
+  </div>
+}
+
+<app-ui-modal
+  [isOpen]="showCreate()"
+  (isOpenChange)="showCreate.set($event)"
+  [id]="id + '-create-modal'"
+  title="Новий клієнт"
+>
+  <form
+    [id]="id + '-create-form'"
+    [formGroup]="createForm"
+    (ngSubmit)="saveCustomer()"
+    class="space-y-4"
+  >
+    <app-ui-input [control]="createForm.controls.name" label="ПІБ" [id]="id + '-create-name'" />
+    <app-ui-input
+      [control]="createForm.controls.phone"
+      label="Телефон"
+      type="tel"
+      [id]="id + '-create-phone'"
+      [phoneMask]="true"
+    />
+    <app-ui-input
+      [control]="createForm.controls.email"
+      label="Email (необовʼязково)"
+      type="email"
+      [id]="id + '-create-email'"
+    />
+
+    @if (createError()) {
+      <p [id]="id + '-create-error'" class="erp-field-error">{{ createError() }}</p>
+    }
+
+    <div class="erp-modal-footer">
+      <app-ui-button variant="secondary" (click)="showCreate.set(false)">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button type="submit" [isLoading]="isSaving()" [disabled]="isSaving()">
+        Створити
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>

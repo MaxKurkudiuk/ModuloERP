@@ -1,7 +1,12 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
-import { CatalogItem, CreateOrderRequest, OrderDetails, OrderStatus } from '../models/sales.models';
+import {
+  CatalogItem,
+  CreateOrderRequest,
+  OrderDetails,
+  OrderStatus,
+} from '../models/sales.models';
 
 @Injectable({
   providedIn: 'root',
@@ -9,8 +14,10 @@ import { CatalogItem, CreateOrderRequest, OrderDetails, OrderStatus } from '../m
 export class SalesService {
   private readonly api = inject(ApiService);
 
-  getOrders(): Observable<OrderDetails[]> {
-    return this.api.get<OrderDetails[]>('orders');
+  // Stage 21.9: the Sales list loads every order; the CRM customer card passes
+  // the customer id to narrow the history server-side.
+  getOrders(customerId?: number): Observable<OrderDetails[]> {
+    return this.api.get<OrderDetails[]>('orders', { customerId });
   }
 
   getOrder(id: number): Observable<OrderDetails> {

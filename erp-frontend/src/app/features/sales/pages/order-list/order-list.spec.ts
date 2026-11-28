@@ -9,11 +9,18 @@ import { OrderList } from './order-list';
 const SAMPLE_ORDER: OrderDetails = {
   id: 7,
   userId: 2,
+  customerId: 5,
+  customerName: 'E2E',
+  customerPhone: '0843422312',
+  subtotal: 25999,
+  discountPercent: 0,
+  discountAmount: 0,
+  pointsRedeemed: 0,
+  pointsDiscountAmount: 0,
   status: OrderStatus.Pending,
   paymentStatus: PaymentStatus.Unpaid,
   totalAmount: 25999,
   createdAt: '2026-10-12T10:00:00Z',
-  customerInfo: '{"name":"E2E","phone":"0843422312"}',
   refundRequired: false,
   items: [
     {
@@ -144,11 +151,22 @@ describe('OrderList', () => {
     });
   });
 
-  it('parses customer name and phone from customerInfo', () => {
-    expect(component.customerOf(SAMPLE_ORDER)).toEqual({
-      name: 'E2E',
-      phone: '0843422312',
-    });
+  it('renders the customer snapshot from the order', () => {
+    expect(component.customerName(SAMPLE_ORDER)).toBe('E2E');
+    expect(component.displayPhone(SAMPLE_ORDER)).toBe('+38 (084) 342-23-12');
+    expect(component.isLegacy(SAMPLE_ORDER)).toBe(false);
+  });
+
+  it('shows placeholders for legacy orders without a CRM customer', () => {
+    const legacy: OrderDetails = {
+      ...SAMPLE_ORDER,
+      customerId: null,
+      customerName: '',
+      customerPhone: '',
+    };
+    expect(component.customerName(legacy)).toBe('—');
+    expect(component.displayPhone(legacy)).toBe('—');
+    expect(component.isLegacy(legacy)).toBe(true);
   });
 
   it('maps status to Ukrainian label', () => {
@@ -179,16 +197,51 @@ describe('OrderList', () => {
       '084 342-23-12',
     ];
     for (const phone of variants) {
-      const order = { ...SAMPLE_ORDER, customerInfo: `{"name":"E2E","phone":"${phone}"}` };
+      const order = { ...SAMPLE_ORDER, customerPhone: phone };
       expect(component.displayPhone(order)).toBe('+38 (084) 342-23-12');
     }
   });
 
   it('passes non-Ukrainian phones through untouched', () => {
-    const intl = { ...SAMPLE_ORDER, customerInfo: '{"name":"E2E","phone":"+12125551234"}' };
+    const intl = { ...SAMPLE_ORDER, customerPhone: '+12125551234' };
     expect(component.displayPhone(intl)).toBe('+12125551234');
-    const missing = { ...SAMPLE_ORDER, customerInfo: '{}' };
+    const missing = { ...SAMPLE_ORDER, customerPhone: '' };
     expect(component.displayPhone(missing)).toBe('—');
+  });
+
+  it('renders the discount and points breakdown in the expanded row', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        subtotal: 1000,
+        discountPercent: 5,
+        discountAmount: 50,
+        pointsRedeemed: 100,
+        pointsDiscountAmount: 100,
+        totalAmount: 850,
+      },
+    ]);
+    component.toggleDetails(7);
+    fixture.detectChanges();
+
+    const text = normalizeSpaces(fixture.nativeElement.textContent ?? '');
+    expect(text).toContain('Проміжна сума');
+    expect(text).toContain('1 000 ₴');
+    expect(text).toContain('50 ₴');
+    expect(text).toContain('100');
+    expect(text).toContain('850 ₴');
+  });
+
+  it('marks legacy orders in the expanded row', () => {
+    component.orders.set([
+      { ...SAMPLE_ORDER, customerId: null, customerName: '', customerPhone: '' },
+    ]);
+    component.toggleDetails(7);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('#legacy-order-7'),
+    ).not.toBeNull();
   });
 
   it('sorts orders by total ascending, then descending on second click', () => {

@@ -33,4 +33,23 @@ describe('SalesService', () => {
     req.flush({ id: 7, status: OrderStatus.Paid });
     http.verify();
   });
+
+  it('filters the order history by customer when an id is passed', () => {
+    service.getOrders(7).subscribe();
+
+    const req = http.expectOne((r) => r.url.endsWith('orders'));
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('customerId')).toBe('7');
+    req.flush([]);
+    http.verify();
+  });
+
+  it('lists every order when no customer filter is passed', () => {
+    service.getOrders().subscribe();
+
+    const req = http.expectOne((r) => r.url.endsWith('orders'));
+    expect(req.request.params.has('customerId')).toBe(false);
+    req.flush([]);
+    http.verify();
+  });
 });

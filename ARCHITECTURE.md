@@ -5,8 +5,8 @@ with an Angular 21 SPA. Business capabilities are split into module class librar
 share a small kernel but own their data, while a thin shared API host exposes them.
 
 This document is generated from the GitNexus knowledge graph for **ModuloERP** (indexed
-at commit `680842d`, 2026-11-16): 435 files, 3,672 symbols, 7,007 relationships, and 155
-execution flows. Graph traces are supplemented with source inspection where static
+at commit `9a8b9a5`, 2026-11-28): 647 files, 7,270 nodes, 15,667 edges, 417 clusters, and
+310 execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary.
 
 ## System at a glance
@@ -19,55 +19,70 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         │
         ├── ERP.Core           shared kernel: users, catalog, JWT, events, exceptions
         ├── ERP.Modules.Inventory   warehouses, stock, stock-movement journal
-        ├── ERP.Modules.Sales       orders, prices, order lifecycle
+        ├── ERP.Modules.Sales       orders, prices, order lifecycle, CRM pricing hooks
+        ├── ERP.Modules.CRM         customers, interactions, loyalty, discounts, RFM
+        ├── ERP.Modules.Purchasing  suppliers, purchase orders, receipts, reorder
         ├── ERP.Modules.Finance     invoices, transactions, NBU currency rates
         └── ERP.Modules.Analytics   read-only KPIs over the other contexts
         │
         ▼
-PostgreSQL 17 — one database, four module schemas
+PostgreSQL 17 — one database, six module schemas
 ```
 
 ## Functional areas
 
-GitNexus reports 17 Leiden clusters. They mostly separate implementation layers and
+GitNexus reports 417 Leiden clusters. They mostly separate implementation layers and
 individual Angular pages (`Services`, `Controllers`, `DTOs`, `Order-list`,
-`Stock-management`, `Invoice-list`, `Transactions`, etc.), so the module/project
-boundaries below are the reliable architectural unit.
+`Stock-management`, `Invoice-list`, `Transactions`, `Customer-details`, etc.), so the
+module/project boundaries below are the reliable architectural unit.
 
 | Area | Location | Owns / responsibility |
 |---|---|---|
-| API host | `ERP.API/` | HTTP endpoints, JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger |
+| API host | `ERP.API/` | HTTP endpoints, JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
 | Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users`, catalog `Items`), JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions |
-| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to order events |
-| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation, status/payment transitions, cancellation compensation; publishes order events |
+| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events |
+| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM), status/payment transitions, cancellation compensation; publishes order events |
+| CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
+| Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
 | Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`; invoice sync, payment-status propagation, NBU rates, profit summary |
 | Analytics | `ERP.Modules.Analytics/` | No DbContext of its own; read-only cross-context KPIs and low-stock queries |
-| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes, auth/guest guards, JWT interceptor, global error/toast handling |
+| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, …), auth/guest guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
 
 ### Project dependencies
 
 ```text
-ERP.API       → ERP.Core, Inventory, Sales, Finance, Analytics
+ERP.API       → ERP.Core, Inventory, Sales, CRM, Purchasing, Finance, Analytics
+Purchasing    → ERP.Core, Inventory (read-only stock/warehouse checks)
+CRM           → ERP.Core, Sales (read-only reconciliation)
 Finance       → ERP.Core, Sales
 Analytics     → ERP.Core, Inventory, Sales
 Inventory     → ERP.Core
 Sales         → ERP.Core
 ```
 
-`Finance` and `Analytics` are the intentional exceptions to event-only coupling:
-`InvoiceService` reads Sales to sync invoices and calls `ISalesService` to update
-`Order.PaymentStatus`; `AnalyticsService` reads Core/Inventory/Sales contexts directly.
-Both are deliberately narrow cross-context integrations, not a license for arbitrary
-joins.
+`CRM`, `Finance`, and `Analytics` are the intentional exceptions to event-only coupling:
+`CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService` reads
+Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`, and
+`AnalyticsService` reads Core/Inventory/Sales contexts directly. `Purchasing` reads
+Core/Inventory to validate items, warehouses and stock for reorder suggestions. All are
+deliberately narrow cross-context integrations, not a license for arbitrary joins.
 
 ## Data ownership
 
-- One PostgreSQL database, four schemas: `core`, `inventory`, `sales`, `finance`.
-- Inventory, Sales, Finance, and Core each own a `DbContext`, entity configurations, and
-  migrations; Analytics intentionally has none.
-- Cross-schema references (`ItemId`, `OrderId`, `InvoiceId`, …) are plain integers, not
-  foreign keys. Referential integrity across modules is application-level.
+- One PostgreSQL database, six schemas: `core`, `inventory`, `sales`, `crm`,
+  `purchasing`, `finance`.
+- Core, Inventory, Sales, CRM, Purchasing, and Finance each own a `DbContext`, entity
+  configurations, and migrations; Analytics intentionally has none.
+- Migration order matters: CRM must run before Sales, because
+  `ReplaceCustomerInfoWithCrm` backfills `crm."Customers"`/`"CustomerOrders"` from the
+  legacy `sales."Orders"."CustomerInfo"` column.
+- `sales."Orders"` stores a CRM reference plus a snapshot: `CustomerId?` (null only for
+  legacy rows), `CustomerName`/`CustomerPhone`, and the price breakdown
+  (`Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`,
+  `PointsDiscountAmount`, `TotalAmount`).
+- Cross-schema references (`ItemId`, `OrderId`, `InvoiceId`, `CustomerId`, …) are plain
+  integers, not foreign keys. Referential integrity across modules is application-level.
 - PostgreSQL identifiers are PascalCase and quoted (`core."Users"`); Npgsql folds
   unquoted identifiers to lowercase.
 - Timestamps crossing the API are UTC (`timestamptz`); Npgsql rejects
@@ -76,7 +91,7 @@ joins.
 ## Key execution flows
 
 The knowledge graph’s process list is dominated by Angular state transitions
-(`OnTypeChange`, `NextPage`, filter handlers). The five flows below were selected for
+(`OnTypeChange`, `NextPage`, filter handlers). The seven flows below were selected for
 business importance, with their graph traces and the event fan-out that static analysis
 does not follow.
 
@@ -85,18 +100,26 @@ does not follow.
 **Graph trace:** `CreateOrder` (`OrdersController`) → `CreateOrderAsync` (`SalesService`)
 → `OrderCreatedEvent`.
 
-1. `OrdersController.CreateOrder` validates `CreateOrderDto` and reads the user id from
-   the JWT.
+1. `OrdersController.CreateOrder` validates `CreateOrderDto`
+   (`warehouseId`, `customerId`, `redeemPoints`, `items`) and reads the user id from the
+   JWT.
 2. `SalesService.CreateOrderAsync` opens a Sales transaction, loads prices from
-   `core.Items`, and snapshots each price into `OrderItem.PriceAtSale`.
-3. It saves the order and publishes `OrderCreatedEvent` **inside** the transaction.
-4. Inventory’s `OrderCreatedEventHandler` checks stock for the warehouse, decrements it,
+   `core.Items`, computes the subtotal, and snapshots each price into
+   `OrderItem.PriceAtSale`.
+3. It calls `ICustomerDirectory.GetForOrderAsync(customerId, subtotal, redeemPoints)`:
+   unknown customers → 404, blocked/inactive → 400, and the quote supplies the tier/rule
+   discount, the clamped points, the `CustomerName`/`CustomerPhone` snapshot and the
+   amount payable. Sales never prices a customer itself.
+4. It saves the order with the snapshot and breakdown and publishes `OrderCreatedEvent`
+   **inside** the transaction.
+5. Inventory’s `OrderCreatedEventHandler` checks stock for the warehouse, decrements it,
    and appends an Outbound `StockMovement`. Insufficient stock throws
    `InsufficientStockException` → HTTP 409, and the Sales transaction rolls back.
-5. After commit, Sales publishes `OrderCommittedEvent`; Finance’s
-   `OrderCommittedEventHandler` creates one invoice per order (idempotent). A failure is
-   logged, not surfaced; missing invoices are recoverable with
-   `POST /api/finance/invoices/sync`.
+6. After commit, Sales publishes `OrderCommittedEvent`. Finance’s handler creates one
+   invoice per order (idempotent); CRM’s handler projects the order, reserves the quoted
+   points and recomputes LTV/RFM/tier. Failures are logged, not surfaced; missing
+   invoices are recoverable with `POST /api/finance/invoices/sync`, and CRM can repair
+   its projection with `POST /api/crm/customers/reconcile`.
 
 ### 2. Adjust stock
 
@@ -152,26 +175,61 @@ does not follow.
 4. The SPA stores the token and attaches it through `authInterceptor`; `authGuard` and
    `guestGuard` control route access.
 
+### 6. Preview a CRM quote and redeem points
+
+**Graph trace:** `GetQuote` (`CustomersController`) → `GetQuoteAsync` (`CustomerService`)
+→ `CustomerDirectory` → `DiscountService` / `LoyaltyMath`.
+
+1. The controller validates `CustomerQuoteRequestDto` (`subtotal`, `redeemPoints`).
+2. `CustomerDirectory` loads the customer and loyalty account (a missing account falls
+   back to Bronze/0 **without writing**), rejecting unknown ids (404) and
+   blocked/inactive customers (400).
+3. `DiscountService.ResolveAsync` compares the tier base percentage with the best active
+   discount rule (tier/segment/min-amount/validity/priority) and caps it at the subtotal.
+4. `LoyaltyMath.MaxRedeemable` clamps points to
+   `min(balance, 20 % of subtotal, subtotal − discount)`; 1 point = 1 UAH.
+5. The DTO returns tier/rule names, subtotal, discount, points and `TotalAmount`.
+   Nothing is written or reserved — the same directory is called again on save, and the
+   post-commit CRM handler reserves the applied points.
+
+### 7. Receive a purchase order
+
+**Graph trace:** `Receive` (`PurchaseOrdersController`) → `ReceiveOrderAsync`
+(`PurchaseOrderService`) → `PurchaseOrderReceivedEvent` → `PurchaseOrderReceivedEventHandler`
+(Inventory).
+
+1. Finance-style ordering rules apply: `Ordered → Received` only; repeat receives are
+   no-ops.
+2. The status and `ReceivedAt` commit **first**, then `PurchaseOrderReceivedEvent` is
+   published after commit; an Inventory failure is logged, not returned.
+3. Inventory upserts `Stock` per `(WarehouseId, ItemId)` and appends Inbound
+   `StockMovement` rows with `Reference = "PO-{id}"`.
+4. A filtered unique index on `(Reference, ItemId)` makes the handler idempotent;
+   `POST /api/purchasing/orders/{id}/repost` (Admin) re-publishes the event for repair.
+
 Related graph-visible flows: `UpdateStatus` (`OrdersController`) →
 `UpdateOrderStatusAsync` → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto` covers
-the order lifecycle; `GetSummary → AnalyticsSummaryDto` and
-`GetLowStock → LowStockItemDto` cover the read-only dashboard. Cancelling a paid order
-restores stock inside the Sales transaction and publishes the post-commit cancellation
-event for Finance; Finance does **not** auto-void the invoice.
+the order lifecycle and publishes `OrderStatusChangedCommittedEvent`, which CRM uses to
+stamp revenue / earn points once (`Pending → Paid/Shipped`) or restore and reverse them
+(`→ Cancelled`); `GetSummary → AnalyticsSummaryDto` and
+`GetLowStock → LowStockItemDto` cover the read-only dashboard; purchasing adds
+`CreateOrder`/`Receive`/`Generate` (`ReorderService`) → `PurchaseOrder` flows. Cancelling
+a paid order restores stock inside the Sales transaction and publishes the post-commit
+cancellation event for Finance; Finance does **not** auto-void the invoice.
 
 ## Architecture diagram
 
 ```mermaid
 flowchart TB
   subgraph Browser["Angular 21 SPA — erp-frontend"]
-    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · catalog · movements · finance · profile"]
+    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · crm · catalog · movements · finance · purchasing · profile"]
     API_SVC["ApiService + authInterceptor<br/>Bearer JWT"]
     UI --> API_SVC
   end
 
   subgraph Host["ERP.API — .NET 10 host"]
     MW["ExceptionHandlingMiddleware<br/>domain exception to HTTP status"]
-    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · Finance · Profile"]
+    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · Finance · CRM · Purchasing · Profile"]
     MED["MediatR<br/>integration events + audit behavior"]
     MW --> CTRL
     CTRL --> MED
@@ -191,9 +249,25 @@ flowchart TB
   end
 
   subgraph Sales["ERP.Modules.Sales"]
-    SALES_SVC["SalesService<br/>orders · status transitions · cancellation"]
-    SALES_DB[("SalesDbContext<br/>sales schema<br/>Orders · OrderItems")]
+    SALES_SVC["SalesService<br/>orders · status transitions · cancellation<br/>customer quote + snapshot"]
+    SALES_DB[("SalesDbContext<br/>sales schema<br/>Orders · OrderItems<br/>customer snapshot + totals")]
     SALES_SVC --> SALES_DB
+  end
+
+  subgraph CRM["ERP.Modules.CRM"]
+    CRM_SVC["CustomerService · CustomerDirectory<br/>customers · quote · loyalty · discounts"]
+    CRM_H["Order committed / status handlers<br/>projection · reserve/earn points · metrics"]
+    CRM_MET["CustomerMetricsService · CustomerReconciliationService"]
+    CRM_DB[("CrmDbContext<br/>crm schema<br/>Customers · CustomerInteractions<br/>CustomerOrders · LoyaltyAccounts<br/>LoyaltyTransactions · DiscountRules")]
+    CRM_SVC --> CRM_DB
+    CRM_H --> CRM_DB
+    CRM_MET --> CRM_DB
+  end
+
+  subgraph Purchasing["ERP.Modules.Purchasing"]
+    PUR_SVC["PurchaseOrderService · ReorderService<br/>suppliers · orders · receipts · reorder"]
+    PUR_DB[("PurchasingDbContext<br/>purchasing schema<br/>Suppliers · SupplierItems<br/>PurchaseOrders · PurchaseOrderItems · ReorderRules")]
+    PUR_SVC --> PUR_DB
   end
 
   subgraph Finance["ERP.Modules.Finance"]
@@ -211,7 +285,7 @@ flowchart TB
   end
 
   subgraph Data["PostgreSQL 17"]
-    PG[("modulo_erp_db<br/>one database · four module schemas")]
+    PG[("modulo_erp_db<br/>one database · six module schemas")]
   end
 
   NBU["NBU public API<br/>currency rates"]
@@ -219,16 +293,25 @@ flowchart TB
   API_SVC -->|"HTTPS JSON"| MW
   CTRL -->|"DI interfaces"| INV_SVC
   CTRL --> SALES_SVC
+  CTRL --> CRM_SVC
+  CTRL --> PUR_SVC
   CTRL --> FIN_SVC
   CTRL --> AN_SVC
   CTRL --> JWT
   CTRL -.->|"users, catalog"| CORE_DB
 
   SALES_SVC -.->|"read catalog prices"| CORE_DB
+  SALES_SVC -.->|"ICustomerDirectory<br/>authoritative quote"| CRM_SVC
   SALES_SVC -->|"OrderCreatedEvent / OrderCancelledEvent<br/>inside transaction"| MED
-  SALES_SVC -->|"OrderCommittedEvent / OrderCancelledCommittedEvent<br/>after commit"| MED
+  SALES_SVC -->|"OrderCommittedEvent / OrderCancelledCommittedEvent<br/>OrderStatusChangedCommittedEvent · after commit"| MED
+  PUR_SVC -->|"PurchaseOrderReceivedEvent<br/>after commit"| MED
   MED --> INV_H
   MED --> FIN_H
+  MED --> CRM_H
+
+  CRM_SVC -.->|"read-only reconcile"| SALES_DB
+  PUR_SVC -.->|"catalog checks"| CORE_DB
+  PUR_SVC -.->|"stock checks"| INV_DB
 
   INV_SVC -.->|"catalog joins<br/>logical ItemId"| CORE_DB
   FIN_SVC -->|"ISalesService<br/>payment status"| SALES_SVC
@@ -241,6 +324,8 @@ flowchart TB
   CORE_DB --> PG
   INV_DB --> PG
   SALES_DB --> PG
+  CRM_DB --> PG
+  PUR_DB --> PG
   FIN_DB --> PG
 ```
 
@@ -251,7 +336,10 @@ flowchart TB
 - JWT Bearer authentication is configured in `ERP.API/Extensions/IdentityExtension.cs`;
   the token is issued by `ERP.Core/Services/JwtTokenService`.
 - Role checks use `[Authorize(Roles = "Admin,Manager")]` on controllers/actions; the SPA
-  mirrors route protection with `authGuard`/`guestGuard`.
+  mirrors route protection with `authGuard`/`guestGuard`. CRM customer reads
+  (list/card/interactions/loyalty/quote/tiers) are `[Authorize]` only because the Sales
+  picker needs them for every role; customer writes are `Admin,Manager`, discount-rule
+  writes and points/metrics/reconcile are `Admin`.
 - Registration creates a `PendingApproval` user and does not return a token. Login is
   blocked with 403 until the account is activated.
 - There is no global `JsonStringEnumConverter`; registration uses numeric roles
@@ -264,8 +352,9 @@ flowchart TB
   failures become `ValidationProblem` responses.
 - Domain exceptions cross a single middleware boundary
   (`ERP.API/Middleware/ExceptionHandlingMiddleware.cs`):
-  `InsufficientStockException` and `InvalidOrderStatusTransitionException` → 409,
-  `KeyNotFoundException` → 404, `InvalidOperationException` → 400, otherwise 500.
+  `InsufficientStockException`, `InvalidOrderStatusTransitionException` and
+  `DuplicateResourceException` → 409, `KeyNotFoundException` → 404,
+  `InvalidOperationException` → 400, otherwise 500.
 - New exception types need a switch arm in that middleware; otherwise they degrade to
   the generic 500 response.
 
@@ -274,9 +363,15 @@ flowchart TB
 - `OrderCreatedEvent` and `OrderCancelledEvent` are published **inside** the Sales
   transaction. Inventory handlers mutate stock and the journal in the same logical
   operation; a handler failure rolls the Sales change back.
-- `OrderCommittedEvent` and `OrderCancelledCommittedEvent` are published **after**
-  commit for Finance. Finance failures are logged and do not fail the order; invoice
-  generation can be retried with the sync endpoint.
+- `OrderCommittedEvent`, `OrderCancelledCommittedEvent` and
+  `OrderStatusChangedCommittedEvent` are published **after** commit. Finance creates
+  invoices from the first two; CRM projects orders, reserves/earns/restores points and
+  recomputes LTV/RFM/tier from the first and third. A handler failure is logged and does
+  not fail the order; invoice generation can be retried with the sync endpoint and CRM
+  can repair its projection with `reconcile`.
+- `PurchaseOrderReceivedEvent` is published **after** a receipt commits; Inventory posts
+  the stock and journal idempotently on `Reference = "PO-{id}"`, and Admin `repost` is
+  the repair path.
 - MediatR notification handlers are discovered only from assemblies registered in
   `ERP.API/Extensions/MediatRExtension.cs`. A new module needs an `AssemblyMarker` and
   registration there.
@@ -295,9 +390,11 @@ flowchart TB
 ## Development constraints
 
 - The solution file is `ModuloERP.slnx`, not a `.sln`.
-- Migrations are per DbContext and must be applied manually to the dev database. The
-  integration-test container migrates itself, so a missing dev migration is not caught
-  by tests (symptom: HTTP 500 `42703: column ... does not exist`).
+- Migrations are per DbContext (six contexts) and must be applied manually to the dev
+  database; CRM must run before Sales (`ReplaceCustomerInfoWithCrm` backfills CRM from
+  the legacy `CustomerInfo` column). The integration-test container migrates itself, so
+  a missing dev migration is not caught by tests (symptom: HTTP 500 `42703: column ...
+  does not exist`).
 - The SPA hard-codes `https://localhost:7001/api`, and CORS allows only
   `http://localhost:4200`; run the backend’s `https` launch profile.
 - Integration tests share one PostgreSQL container and one API factory. Isolate rows by
@@ -305,12 +402,16 @@ flowchart TB
 
 ## Graph notes
 
-- The index’s process list contains 155 flows, but many are Angular filter/pagination
-  traces. The five flows above are the business-critical subset; step counts come from
-  the graph, while MediatR handler behavior was confirmed in source because static
-  process tracing stops at `IPublisher.Publish`.
+- The index reports 310 flows, but the analyzer also warns that 313 of 513 candidate
+  entry points were never ranked in and 116 callees were skipped at the branching budget.
+  An absent flow therefore does **not** mean the code path does not exist. Many of the
+  reported flows are Angular filter/pagination traces; the seven flows above are the
+  business-critical subset. Step counts come from the graph, while MediatR handler
+  behavior was confirmed in source because static process tracing stops at
+  `IPublisher.Publish`.
 - `ERP.Modules.Analytics` has no process entry points of its own beyond
   `GetSummary`/`GetLowStock`; it is intentionally a read-only consumer of the other
   contexts.
 - For the current index, GitNexus’s full-text search extension is unavailable on this
-  Windows host; the resource documents and Cypher/context tools remain usable.
+  Windows host (missing VC++/OpenSSL runtime); the resource documents and Cypher/context
+  tools remain usable.

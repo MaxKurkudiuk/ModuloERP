@@ -1,10 +1,515 @@
 # Session state
 
-## Current work: frontend styling refactor (Stage 20 complete)
+## Current work: Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-The frontend-wide `erp-*` styling refactor is documented in the section below; the next
-feature stage is Stage 21 — CRM.
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 10 of 10 done,
+manual UI E2E passed 2026-11-28).
+The frontend-wide `erp-*` styling refactor is documented further down.
+
+### Completed (Stage 21)
+
+**Step 1 — backend module skeleton** (2026-11-20, committed)
+
+- New `ERP.Modules.CRM` (net10.0) referenced from `ModuloERP.slnx` and `ERP.API`;
+  packages mirror Purchasing (EF Core Design 10.0.12, Npgsql 10.0.3, MediatR 14.2.0,
+  FluentValidation 12.1.1). Project references Core and Sales (read-only).
+- `CrmDbContext` on schema `crm` + `crm."CustomerCodeSeq"` sequence; `Customers.Code`
+  defaults to `'CUS-' || lpad(nextval('crm."CustomerCodeSeq"')::text, 6, '0')`.
+- Entities written at their **full final shape** in one `InitialCrm` migration (unlike
+  the Stage 20 "minimal, then extend" style): `Customer`, `CustomerInteraction`,
+  `CustomerOrder`, `LoyaltyAccount`, `LoyaltyTransaction`, `DiscountRule`; enums
+  `CustomerStatus`, `InteractionType`, `LoyaltyTier`, `LoyaltyTransactionType`,
+  `DiscountType`, `RfmSegment`.
+- `CustomerOrder.Status` reuses `ERP.Modules.Sales.Entities.OrderStatus` (stored as a
+  string) so the values can never drift from Sales.
+- `LoyaltyAccount` concurrency: `entity.Property<uint>("xmin").IsRowVersion()`.
+  Npgsql 9+ **removed** `UseXminAsConcurrencyToken`; the row-version mapping is skipped
+  by the migration SQL generator, so no real column is created and the entity needs no
+  CLR version property.
+- Core contracts/events: `ICustomerDirectory` + `OrderCustomerQuote` (contract only —
+  the implementation is registered in Step 4), new `OrderStatusChangedCommittedEvent`,
+  and `OrderCommittedEvent` extended with `CustomerId`/name/phone/subtotal/discount/points.
+- Wiring: `CrmExtension` (options + validator scan), `DbContextExtension`, `Program.cs`,
+  `ConfigureMediatR`, `appsettings.json` `Crm` section, and `TestFixture` (CRM migrates
+  **before** Sales; `Crm:SegmentRefreshEnabled=false`).
+- Migration `20261120142153_InitialCrm` generated and applied to the dev database.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → 140/140; `detect-changes --scope all` → low risk, 0 affected processes.
+
+**Step 2 — customer base + interaction history** (2026-11-21, committed)
+
+- `CustomerService`/`ICustomerService`: create (customer + `LoyaltyAccount(Bronze, 0)`
+  in one `SaveChanges`), update, status change, paged search (ILike on name/code/email
+  plus equality on the normalized phone), filters `status`/`tier`/`rfmSegment`, sort
+  `name|ltv|lastOrder|created`, customer card with metrics + loyalty, append-only
+  interaction timeline (newest first, author from `User.Identity.Name`), loyalty ledger read.
+- `PhoneNormalizer` (`0XX…` / `+380…` / `380…` / 9-digit → `+380XXXXXXXXX`);
+  `SaveCustomerValidator`, `UpdateCustomerStatusValidator`, `CreateInteractionValidator`
+  (future `OccurredAt` rejected with a 5-minute clock-skew allowance).
+- `CustomersController` at `api/crm/customers` — reads open to every authenticated user
+  (the Sales picker needs them), writes `Admin,Manager`; 8 routes. `quote`,
+  `points/adjust`, `recalculate-metrics` and `reconcile` stay deferred to Steps 4–5.
+- `DuplicateResourceException` in Core + a middleware arm → **409**; a Postgres `23505`
+  from the unique phone/email indexes is translated to the same 409 (race backstop).
+- Fixed `Customer.Code`: now `= null!` so EF omits the column and the
+  `crm."CustomerCodeSeq"` default applies (a `string.Empty` initializer made EF write
+  `''`, which broke the unique index on the second customer).
+- DTOs: one `SaveCustomerDto` for POST/PUT (like `SaveSupplierDto`), plus
+  `CustomerListDto`, `CustomerDetailsDto`, `CustomerQuery`, `UpdateCustomerStatusDto`,
+  `CreateInteractionDto`, `InteractionDto`, `LoyaltyLedgerDto`, `PagedResult<T>`.
+  `RfmSegment` serializes as a stable string key; the other enums stay numeric.
+- Tests: `CrmCustomerTests` (10) + `CrmInteractionTests` (4); suite 154/154;
+  `has-pending-model-changes` clean (no migration needed).
+
+**Step 3 — Sales `CustomerInfo` → `CustomerId` + data migration** (2026-11-22)
+
+- `sales."Orders"` now stores a customer **reference + snapshot**: `CustomerId?`
+  (nullable only for legacy rows), `CustomerName` (≤200), `CustomerPhone` (≤32),
+  `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/
+  `TotalAmount` (all `numeric(10,2)`). The `jsonb` `CustomerInfo` column is gone.
+  `OrderConfiguration` adds indexes on `CustomerId` and `CreatedAt`.
+- `CreateOrderDto` is now `{ warehouseId, customerId, redeemPoints, items[] }`;
+  `RedeemPoints` defaults to 0 and is validated `>= 0`, `CustomerId` is required.
+  `OrderDetailsDto` exposes the snapshot + amount breakdown instead of `CustomerInfo`.
+- `ISalesService.GetOrdersAsync(int? customerId = null)` and
+  `GET /api/orders?customerId=` filter for the customer card (additive; paging/status
+  filters unchanged).
+- `SalesService.CreateOrderAsync` computes `Subtotal` from the grouped lines, then calls
+  `ICustomerDirectory.GetForOrderAsync(customerId, subtotal, redeemPoints)` and persists
+  the returned quote verbatim — Sales never prices a customer itself.
+  `OrderStatusChangedCommittedEvent` is published after commit for CRM (failures logged,
+  never surfaced as 500).
+- **Minimal `CustomerDirectory`** (`ERP.Modules.CRM/Services/CustomerDirectory.cs`,
+  registered in `CrmExtension`): resolves the customer (404 → `KeyNotFoundException`),
+  rejects `Blocked`/`Inactive` (400 → `InvalidOperationException`) and returns the plain
+  subtotal with tier only. Discounts and real redemption are Step 4 work — the class body
+  is the replacement target, the Sales contract does not change again.
+- Migration `20261122083632_ReplaceCustomerInfoWithCrm` (hand-written backfill): adds the
+  columns, reads `CustomerInfo` keys `name`/`Name`, `phone`/`Phone` case-insensitively,
+  normalizes phones, reuses an existing CRM customer by normalized phone then lower(name)
+  (so **Down → Up is idempotent**), creates `Клієнт #<orderId>` for empty payloads, inserts
+  `crm."Customers"`/`"CustomerOrders"`/`"LoyaltyAccounts"` + one `Backfill`
+  `LoyaltyTransaction` per earning customer, sets `Subtotal = TotalAmount` with zero
+  discounts/points, then **drops `CustomerInfo`**. `Down` re-adds the column and restores
+  `{"name":…,"phone":…}` from the snapshots without touching CRM data.
+- `InvoiceService`/`OrderCommittedEventHandler` (Finance) now read `CustomerName` and
+  `Subtotal` from the event/snapshot; `CustomerInfo` jsonb is still written on the invoice
+  for backward compatibility with the invoice DTO.
+- Migration order is a hard dependency: **CRM before Sales**. `TestFixture` migrates CRM
+  first; README/AGENTS.md lists were reordered to match.
+- Tests: new `CrmSalesOrderTests` (6 — snapshot persistence, inactive/blocked rejection,
+  unknown customer 404, `customerId` filter, no `customerInfo` in the response) and
+  `TestFixture.CreateCustomerAsync` helper; the 5 existing order/stock test classes moved
+  to `customerId`. New `SalesAuthTests` (3) closes the missing Sales auth coverage and
+  pins the documented policy: anonymous 401 on list/detail/create/status, a
+  `WarehouseWorker` may read **any** order (the list is company-wide by design, Stage 10)
+  but gets 403 on `PATCH /status` without the order moving, and a Manager may transition
+  Pending → Paid. Suite **163/163**; `has-pending-model-changes --context SalesDbContext`
+  clean; dev DB migrated and the legacy order backfilled (`CUS-000001`, phone normalized).
+- The Angular sales UI is intentionally out of sync until Step 9 (`order-create` still
+  posts `customerInfo`, `order-list` still parses it); no compatibility shim was added.
+- **Read policy (decided, documented, tested):** order reads stay company-wide — the
+  controller is `[Authorize]` only, so any authenticated user can list and read any order
+  by id. That is not an IDOR regression because `GET /api/orders` already returns every
+  order; the single-item route adds no reach. `SalesAuthTests` now pins it, so changing the
+  policy later is a deliberate edit. `GET /api/orders` is still **unpaged** and README's
+  "paged + status filter" wording is stale — tracked as a follow-up, not Step 3 work.
+
+**Step 4 — LTV tiers, discount resolution, points ledger and quote** (2026-11-24)
+
+- **No migration.** All six CRM entities/indexes came from `InitialCrm`;
+  `has-pending-model-changes --context CrmDbContext` is clean.
+- `Options/LoyaltyTierCatalog`: Bronze 0/0 %, Silver 10 000/3 %, Gold 50 000/5 %,
+  Platinum 150 000/7 % with `Resolve(ltv)` and `BaseDiscountPercent`/`UkrainianName`.
+  Kept in code (product rule, not deployment config); the UI reads it through the API.
+- `DiscountService.ResolveAsync(customer, subtotal)`: base tier percentage vs the single
+  best active rule. Filters run in SQL (`IsActive`, `ValidFrom`/`ValidTo` window,
+  `AppliesToTier`, `AppliesToSegment` against the **stored** `RfmSegment`, `MinOrderAmount`);
+  `Percent` → `round(subtotal × Value/100, 2)`, `Fixed` → `Value`. Winner by largest
+  amount, then higher `Priority`, then newer `Id`; capped at `subtotal`. A rule that
+  **ties** the tier base wins (explicit campaign, name is snapshotted). Fixed amounts are
+  converted back to a share for `DiscountPercent`.
+- `LoyaltyMath`: `EarnedPoints(total, PointsPerHundred) = floor(total/100) × PointsPerHundred`
+  (used by Step 5, defined once) and `MaxRedeemable(balance, subtotal, discount, maxPercent)`
+  = `min(balance, floor(subtotal × maxPercent/100), floor(subtotal − discount))`. 1 point = 1 UAH.
+- `LoyaltyService.AdjustAsync(customerId, points, reason, actor)`: signed `Points` (negative =
+  debit, reason mandatory), one ledger row + balance in one `SaveChanges`, retried up to 3×
+  on the `xmin` concurrency token by reloading and re-applying the delta. A debit below zero
+  throws `InvalidOperationException` → 400. Creates a Bronze/0 account only if one is missing.
+- **`CustomerDirectory` is now the real quote and stays strictly read-only**: missing
+  `LoyaltyAccount` falls back to Bronze/0 with **no write**; rejects `Blocked`/`Inactive`
+  (400) and unknown ids (404); clamps `redeemPoints` to `MaxRedeemable` and returns the
+  applied count + `MaxRedeemablePoints`. Because the quote writes nothing, the Sales
+  transaction never touches the CRM context; point *reservation* moves to the Step 5
+  post-commit `OrderCommitted` handler (idempotent via `(OrderId, Type)`), which redeems the
+  available balance and logs any shortfall under concurrency.
+- `OrderCustomerQuote` gained `MaxRedeemablePoints` (trailing optional param) so the Sales
+  quote and the CRM preview share one shape.
+- Endpoints: `POST /api/crm/customers/{id}/quote` (authenticated, read-only),
+  `POST /api/crm/customers/{id}/points/adjust` (Admin),
+  `GET/POST/PUT/DELETE /api/crm/discount-rules` (Admin,Manager read / Admin write;
+  delete is a soft `IsActive=false`), `GET /api/crm/loyalty/tiers` (authenticated).
+  `DiscountRuleDto.AppliesToSegment` keeps the per-property string-enum converter;
+  `LoyaltyTier`/`DiscountType` stay numeric.
+- Tests: `CrmDiscountTests` (15), `CrmLoyaltyTests` (7), `CrmDiscountRuleTests` (8);
+  suite **193/193**. Rules are scoped to non-Bronze tiers and the rule table is cleared
+  per test so the shared container cannot leak state between classes.
+- `TestFixture.SeedLoyaltyAsync(customerId, tier, pointsBalance, segment)` seeds the
+  account/RFM that Step 5 metrics would normally assign.
+- Step 4 deliberately leaves event handlers, `CustomerOrder` projection, LTV/RFM
+  recalculation, tier *assignment*, background refresh and reconcile to Step 5.
+
+**Step 5 — order-driven loyalty, metrics and RFM** (2026-11-24)
+
+- **No migration.** Everything Step 5 writes was already in `InitialCrm`;
+  `has-pending-model-changes --context CrmDbContext` is clean.
+- `Services/RfmCalculator` (pure, no DI): R ≤30 d = 5, ≤60 = 4, ≤90 = 3, ≤180 = 2, else 1;
+  F ≥10 = 5, ≥5 = 4, ≥3 = 3, ≥2 = 2, else 1; M ≥100 000 = 5, ≥50 000 = 4, ≥20 000 = 3,
+  ≥5 000 = 2, else 1. Segments are evaluated in priority order so a broad bucket cannot
+  steal a narrower one: New (0 revenue orders) → Champions (R,F,M ≥ 4) → Loyal (R,F ≥ 3) →
+  Potential (R ≥ 4) → AtRisk (R ≤ 2, F ≥ 3) → Lost (R ≤ 2, F ≤ 2) → Regular. A customer
+  without revenue stores `111`/`New`. Thresholds are product rules, so they are constants,
+  not `CrmOptions`.
+- `ICustomerMetricsService`/`CustomerMetricsService`: reads the `CustomerOrders`
+  projection (never Sales), then in one `SaveChanges` writes `OrdersCount`/`TotalSpent`
+  (Paid+Shipped), `PipelineAmount` (Pending), `FirstOrderAt`/`LastOrderAt` (min/max
+  `RevenueAt`), `RfmScore`/`RfmSegment`, and `LoyaltyAccount.Tier` from LTV. Cancelled
+  orders are excluded entirely, so cancelling can downgrade the tier. Creates a missing
+  `LoyaltyAccount` (Bronze/0) rather than failing. `RecalculateAllAsync` pages 200 ids at a
+  time and clears the tracker between batches. `xmin` conflicts retry up to 3× (reload +
+  recompute); a concurrent duplicate account insert is caught on `23505` and retried.
+- `ICustomerOrderProjection`/`CustomerOrderProjection.EnsureAsync`: the shared entry point
+  for both handlers. Creates a `Pending` row when `OrderId` is absent and returns the
+  existing row untouched otherwise, which is what makes replayed/out-of-order events safe.
+- `LoyaltyService` gained the order-driven ledger ops on top of Step 4's `AdjustAsync`:
+  `RedeemForOrderAsync` (clamped to the current balance, 0 writes nothing so a later replay
+  can retry), `RestoreRedeemForOrderAsync`, `EarnForOrderAsync`
+  (`floor(total/100) × PointsPerHundred`), `ReverseEarnForOrderAsync` (clamped to the
+  balance). All are idempotent on the filtered unique `(OrderId, Type)` index; a concurrent
+  duplicate is detected on `23505` and the winner's amount returned. Counters
+  (`TotalEarned`/`TotalRedeemed`) move with the balance in the same save.
+- `OrderCommittedEventHandler`: ignores `CustomerId = null`; opens one CRM transaction,
+  ensures the projection, reserves the points (skipped when the projection is already
+  `Cancelled`, so a late commit cannot debit a cancelled checkout), persists the *applied*
+  `PointsRedeemed` (the quote's number can be clamped further by the real balance), then
+  recalculates metrics. `catch` logs and swallows everything except cancellation — a
+  post-commit CRM failure never becomes a 500 for Sales.
+- `OrderStatusChangedCommittedEventHandler`: same `EnsureAsync` (covers a status event
+  arriving before the committed one); transitions are applied against the projection's
+  stored status, not the event's `OldStatus`. `→ Paid/Shipped` stamps `RevenueAt` once and
+  earns only when the previous status was `Pending` (Paid → Shipped is status-only);
+  `→ Cancelled` stamps `CancelledAt`, restores the reserved points, then reverses the
+  awarded ones (restore first so the undo never has to clamp), and recalculates.
+  Replays are no-ops. `OrderCancelledCommittedEvent` is deliberately **not** handled by CRM
+  (Finance owns it; handling both would double-reverse).
+- `CrmMetricsBackgroundService` (`ERP.API/BackgroundServices`, same shape as
+  `ReorderBackgroundService`): registered unconditionally, exits unless
+  `Crm:SegmentRefreshEnabled=true`, first run after 30 s, then every
+  `Crm:SegmentRefreshHours` (default 24, floored at 1 min). Covers recency ageing with no
+  orders at all. `TestFixture` keeps the flag off.
+- Endpoints (all Admin): `POST /api/crm/customers/recalculate-metrics` →
+  `{ customersUpdated }`, `POST /api/crm/customers/{id}/recalculate-metrics` → 204/404,
+  `POST /api/crm/customers/reconcile`.
+- `ICustomerReconciliationService`/`CustomerReconciliationService`: pages
+  `sales."Orders"` where `CustomerId != null` (read-only on Sales), creates/updates the
+  projection (amount, status, `OrderedAt`, first `RevenueAt`/`CancelledAt`), then
+  recalculates metrics for every touched customer. Missing CRM customers and
+  ledger-vs-`PointsRedeemed` differences are reported in `messages` (max 25, count in
+  `discrepancies`) — the ledger is **never** rewritten; a discrepancy is fixed by a manual
+  `points/adjust`.
+- Design notes: the paid amount is the projection's `TotalAmount` (payable after points,
+  not `Subtotal`); a points redemption lowers `PipelineAmount`/LTV by the discounted
+  amount, which is what the customer actually pays.
+- Tests: `CrmOrderLoyaltyTests` (8 — reserve on create, earn once, Paid → Shipped does not
+  double, cancel-pending restores, cancel-paid restores+reverses, replayed commit is
+  idempotent, tier upgrade, status event without commit), `CrmMetricsTests` (12 — pipeline
+  vs LTV, dates, cancelled ignored, RFM thresholds/segments theory, tier theory,
+  recalculate-all/single, 403 for Manager), `CrmReconciliationTests` (3 — missing projection
+  repaired, ledger untouched + discrepancy reported, Manager 403). Suite **218/218**.
+- One-time ops step done (2026-11-24): `POST /api/crm/customers/recalculate-metrics` was
+  run once on the dev DB, so legacy customers now have real RFM segments and tiers.
+
+### Modified files (step 5)
+
+- `ERP.Modules.CRM/Services/{RfmCalculator,CustomerMetricsService,ICustomerMetricsService}.cs`, new
+- `ERP.Modules.CRM/Services/{CustomerOrderProjection,ICustomerOrderProjection}.cs`, new
+- `ERP.Modules.CRM/Services/{CustomerReconciliationService,ICustomerReconciliationService}.cs`, new
+- `ERP.Modules.CRM/EventHandlers/{OrderCommittedEventHandler,OrderStatusChangedCommittedEventHandler}.cs`, new
+- `ERP.Modules.CRM/Services/{ILoyaltyService,LoyaltyService}.cs` (order-driven ledger ops)
+- `ERP.Modules.CRM/DTOs/ReconcileResultDto.cs`, new
+- `ERP.API/BackgroundServices/CrmMetricsBackgroundService.cs`, new
+- `ERP.API/Extensions/CrmExtension.cs` (projection/metrics/reconcile + hosted service)
+- `ERP.API/Controllers/CustomersController.cs` (recalculate-metrics ×2, reconcile)
+- `ERP.IntegrationTests/TestFixture.cs` (`SeedCustomerOrderAsync`, `SeedSalesOrderAsync`)
+- `ERP.IntegrationTests/{CrmOrderLoyaltyTests,CrmMetricsTests,CrmReconciliationTests}.cs`, new
+- `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+**Step 6 — frontend models, service, routing and navigation** (2026-11-25, uncommitted)
+
+- `features/crm/models/crm.models.ts`: `Customer`, `CustomerDetails`, `CustomerQuery`,
+  `CustomerInteraction`, `LoyaltyAccount`, `LoyaltyLedger`/`LoyaltyTransaction`,
+  `DiscountRule`, `CustomerQuote`, `LoyaltyTierInfo`, adjustment/reconcile results and
+  request payloads — camelCase, `// Mirrors <Dto>` comments. Numeric enums
+  (`CustomerStatus`, `LoyaltyTier`, `InteractionType`, `DiscountType`,
+  `LoyaltyTransactionType`); `RfmSegment` is the string union of the stable backend keys
+  (`New`/`Champions`/…), with `RFM_SEGMENTS` in backend order for filter dropdowns.
+- `features/crm/utils/crm-labels.ts`: Ukrainian labels, icons and badge variants for every
+  CRM enum (status/tier/RFM/interaction/discount/ledger type) plus option arrays, so no
+  page hard-codes the vocabulary.
+- `features/crm/services/crm.ts` (`CrmService`, `inject(ApiService)`): customers
+  (list/card/create/update/status), interactions, loyalty ledger + tier catalog, points
+  adjust, quote, discount rules (list/create/update/deactivate), recalculate-metrics
+  (all/single) and reconcile. `getLoyaltyTiers()` lets the UI read tier thresholds and
+  discounts from the backend instead of duplicating them.
+- `features/crm/crm.routes.ts` (`CRM_ROUTES`): `''` → `CustomerList`, `discounts` →
+  `DiscountList`, `:id` → `CustomerDetails`, with Ukrainian titles; `discounts` is
+  declared before `:id`. `app.routes.ts` lazy-loads it as `crm`.
+- Three page shells at their final paths (`OnPush`, page/heading ids, «Розділ у
+  розробці»); Steps 7–8 replace the bodies.
+- Sidebar: `nav-crm` (`👥 Клієнти`) after «Продажі»; `nav-crm-discounts` (`🎫 Знижки`)
+  only for `role === 'Admin'`. The API is the real guard (same precedent as
+  Purchasing/Finance).
+- `CustomerPicker` (`features/crm/components/customer-picker`): binds a
+  `FormControl<number | null>`, debounced (250 ms) search over `GET /crm/customers`,
+  loads the card on select, shows status/tier/base tier discount/points/LTV, emits
+  `customerSelected`, supports clear, and offers Admin/Manager quick-create with the
+  phone mask; a `409` renders «Клієнт з таким телефоном або email уже існує.». The id
+  prefix is an input so Sales can mount it as `order-customer-*` in Step 9.
+- Specs: `crm-labels.spec.ts` (6), `services/crm.spec.ts` (12 — URLs/verbs/bodies/
+  filters), `crm.routes.spec.ts` (2), `customer-picker.spec.ts` (8 — tier catalog,
+  debounced search, select/emit, preselected id, clear, role-gated quick-create, 409,
+  create+select).
+- Verification: `npx ng build` clean with the `crm` lazy chunk; `npx ng test
+  --watch=false` → 48 files / **351 tests** (was 44/323).
+
+### Modified files (step 6)
+
+- `erp-frontend/src/app/features/crm/models/crm.models.ts`, new
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/services/{crm.ts,crm.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/{crm.routes.ts,crm.routes.spec.ts}`, new
+- `erp-frontend/src/app/features/crm/pages/{customer-list,customer-details,discount-list}/*`, new shells
+- `erp-frontend/src/app/features/crm/components/customer-picker/*`, new (+ spec)
+- `erp-frontend/src/app/app.routes.ts` (lazy `crm`)
+- `erp-frontend/src/app/layout/sidebar/{sidebar.ts,sidebar.html}` (`isAdmin`, two nav links)
+- `README.md`, `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+**Step 7 — frontend customer list and card** (2026-11-25, uncommitted)
+
+- `components/customer-form-modal` (new, shared by both pages): create/edit dialog for
+  name, phone (mask), email, address, notes. Validation mirrors `SaveCustomerValidator`
+  (name ≤200, phone `validateUkrainianPhone` ≤32, email ≤200, address ≤500, notes ≤1000);
+  text controls are trimmed **before** validation so pasted padding does not fail. It
+  re-seeds from the `customer` input on every `isOpen` false→true, so a cancelled edit
+  cannot leak into the next open. `null` = create, a loaded card = edit (the list row
+  lacks address/notes, so the list fetches the card first). A `409` renders the backend
+  ProblemDetails `detail` (duplicate phone/email) and keeps the dialog open.
+- `CustomerList` (replaces the shell): server-side search (`query`) plus status/tier/RFM
+  filters, sortable «Ім'я»/«LTV»/«Останнє замовлення» headers (click flips the direction),
+  20/page paging with an «N–M з total» label, and the metrics table (code, name, phone via
+  `formatPhone`, tier/RFM badges, orders, LTV via `formatMoney`, last order, status).
+  Rows link to `/crm/:id`; edit fetches `getCustomer(id)` then opens the shared modal.
+  «Додати клієнта» and the row edit button are hidden for non-Admin/Manager (the API stays
+  the real guard).
+- `CustomerDetails` (replaces the shell): KPI header (LTV, orders, points balance, tier +
+  tier discount from `getLoyaltyTiers`, RFM segment + score, first/last order, pipeline),
+  contact/notes cards, and an Admin/Manager «Дії» block (status buttons with a confirmation
+  modal — Blocked uses the danger variant — and Admin-only «Скоригувати бали» /
+  «Перерахувати метрики»). The interactions timeline is newest-first with an add modal
+  (type/subject/notes/optional `datetime-local`, future dates rejected client-side); the
+  order-history table reads `GET /api/orders?customerId=` via the new
+  `SalesService.getCustomerOrders`; the loyalty ledger signs each row from the transaction
+  type. Editing updates the card in place.
+- `crm-labels.ts` gained `loyaltyTransactionSignedPoints` (Earn/RestoreRedeem/Backfill
+  credit, Redeem/ReverseEarn debit, Adjust keeps its own sign) and
+  `loyaltyTransactionBadgeClass`, so the ledger never re-derives the direction in a page.
+- `shared/utils/format.ts`: `formatDateTime` (`dd.MM.yyyy, HH:mm` in the browser's local
+  zone; `—` for empty, junk passes through) for the CRM timestamps, with 2 specs.
+- Sales-side support kept deliberately additive so `OrderDetails`/`order-list` stay
+  untouched until Step 9: new `CustomerOrderRow` (the `OrderDetailsDto` totals/loyalty
+  subset) and `SalesService.getCustomerOrders(customerId)`.
+- Specs: `customer-form-modal.spec.ts` (7 — create prefill, edit prefill with a masked
+  phone, invalid blocked, POST/PUT bodies, 409 stays open, reopen resets),
+  `customer-list.spec.ts` (9 — render, empty/error, all filters + search, server sort
+  toggle, paging, role gating, edit prefetch, reload after save),
+  `customer-details.spec.ts` (12 — header, timeline/orders, signed ledger, empty states,
+  404, role gating, status confirm, points adjust + reloads, zero-point rejection,
+  interaction prepend, recalculate), `crm-labels.spec.ts` (+2), `sales.spec.ts` (+1),
+  `format.spec.ts` (+2).
+- Verification: `npx ng build` clean (`crm` lazy chunk); `npx ng test --watch=false` →
+  51 files / **383 tests** (was 48/351); no backend change, so the integration suite is
+  unchanged at 218.
+
+### Modified files (step 7)
+
+- `erp-frontend/src/app/features/crm/components/customer-form-modal/*`, new (+ spec)
+- `erp-frontend/src/app/features/crm/pages/customer-list/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}` (ledger helpers)
+- `erp-frontend/src/app/features/sales/models/sales.models.ts` (`CustomerOrderRow`)
+- `erp-frontend/src/app/features/sales/services/{sales.ts,sales.spec.ts}` (`getCustomerOrders`)
+- `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDateTime`)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+**Step 8 — frontend discount rules** (2026-11-26, uncommitted)
+
+- `DiscountList` (replaces the shell at `/crm/discounts`): the endpoint returns every rule
+  ordered by priority desc then id desc, so the page is an unpaged table (name, type, value,
+  tier, segment, min amount, period, priority, state, actions). Create/edit use the shared
+  `UiModal` + `UiInput` pattern; deactivate asks for confirmation and calls `DELETE` (a soft
+  `IsActive=false`); reactivation is a direct `PUT` with the row's own values and
+  `isActive: true` (DELETE is idempotent, so it cannot be reused to turn a rule back on).
+- One combined «Стан» column instead of a raw «Активне» checkbox value:
+  `discountRuleState(rule)` folds `isActive` with the validity window into
+  `active`/`scheduled`/`expired`/`inactive`, because the backend only filters the window at
+  quote time. Labels/badges live in `crm-labels.ts` (`discountRuleStateLabel`,
+  `discountRuleStateBadgeClass`).
+- Form validation mirrors `SaveDiscountRuleValidator`: name required ≤200, value > 0,
+  value ≤100 when `Percent`, min amount ≥0, priority ≥0, `validTo ≥ validFrom`. The two
+  cross-field rules are **group** validators (`percentOver100`, `validToBeforeFrom`) whose
+  messages render immediately — Save is disabled on `form.invalid`, so a touched-only
+  message would be unreachable. Name is trimmed before validation.
+- `ValidFrom`/`ValidTo` are `DateTime?` (timestamptz), not `DateOnly`. `type="date"` values
+  are sent as the local start of the chosen day for `ValidFrom` and as `23:59:59.999` local
+  for `ValidTo`, so the end day is inclusive; stored timestamps are read back through their
+  local date parts so the input round-trips.
+- Manager read-only: the route has no guard (same precedent as Step 6), the page renders the
+  table with an amber «Керувати правилами знижок може лише адміністратор.» banner and hides
+  create/edit/deactivate/reactivate. The API remains the real guard.
+- `CustomerDetails` gained a «Знижки» card (Admin/Manager only): the tier base percentage
+  from `getLoyaltyTiers` plus the candidate rules filtered client-side by `isActive`, window,
+  tier and segment (mirrors `DiscountService.ResolveAsync`). The subtotal threshold is shown
+  as a column instead of filtered, and the card notes that the final discount is chosen at
+  checkout. Warehouse workers skip the rules request entirely (no 403 noise).
+- `shared/utils/format.ts`: `formatDate` (`dd.MM.yyyy` from a timestamp, local day; `—` for
+  empty) for the rule period — `formatDateOnly` only accepts `yyyy-MM-dd`.
+- Specs: `discount-list.spec.ts` (13 — render, empty/error, Manager read-only, create body
+  with trimmed name + start/end-of-day ISO, edit prefill, percent >100 blocked, fixed >100
+  allowed, reversed window blocked, deactivate, reactivate), `crm-labels.spec.ts` (+4),
+  `customer-details.spec.ts` (+1 discounts card, worker request check), `format.spec.ts` (+2).
+- Verification: `npx ng build` clean (`crm` lazy chunk); `npx ng test --watch=false` →
+  52 files / **402 tests** (was 51/383); no backend change, so the integration suite stays
+  at 218.
+
+### Modified files (step 8)
+
+- `erp-frontend/src/app/features/crm/pages/discount-list/*` (ts/html rewritten, + spec)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (discounts card, + spec)
+- `erp-frontend/src/app/features/crm/utils/{crm-labels.ts,crm-labels.spec.ts}` (rule helpers)
+- `erp-frontend/src/app/shared/utils/{format.ts,format.spec.ts}` (`formatDate`)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+**Step 9 — frontend Sales ↔ CRM integration** (2026-11-27, uncommitted)
+
+- `sales.models.ts`: `OrderDetails` now carries the CRM snapshot (`customerId?`,
+  `customerName`, `customerPhone`) plus `subtotal`/`discountPercent`/`discountAmount`/
+  `pointsRedeemed`/`pointsDiscountAmount`/`totalAmount`; `customerInfo` is gone.
+  `CreateOrderRequest` is `{ customerId, redeemPoints, items, warehouseId }`.
+  `CustomerOrderRow` (the Step 7 stop-gap) is removed; the customer card reads the real
+  `OrderDetails[]`.
+- `SalesService.getOrders(customerId?)` replaces `getCustomerOrders` — `OrderList` calls it
+  bare, `CustomerDetails` passes the customer id.
+- `OrderCreate` was rewritten around CRM pricing:
+  - `customerId` is a required control bound to `CustomerPicker` (mounted as
+    `order-customer-*`), so lookup, tier/base discount/points/LTV and Admin/Manager
+    quick-create all come from the picker; the page only keeps the selected card to gate
+    submit.
+  - `redeemPoints` (min 0) is truncated to whole points before sending; a quote hint shows
+    `maxRedeemablePoints` and the input is clamped to it after each response.
+  - One `valueChanges` pipeline recomputes the catalog subtotal and pushes a debounced
+    (300 ms) `switchMap` quote — `POST /crm/customers/{id}/quote` with
+    `{ subtotal, redeemPoints }`. Switching customer resets the points to 0 and drops the
+    stale quote; `clearSelection` uses `emitEvent:false`, so `onCustomerSelected(null)`
+    resets the same state.
+  - The «Розрахунок» card renders tier, subtotal, discount (+rule name/percent), redeemed
+    points and the amount payable; the footer mirrors `totalAmount` (falls back to the
+    catalog subtotal while no quote exists).
+  - Save is blocked unless the selected customer is `Active` (amber banner otherwise) and
+    posts only ids/quantities/points — the backend re-quotes authoritatively. `409` keeps
+    the stock message; other failures use `readErrorMessage`.
+- `OrderList` dropped `parseCustomer`: the «Клієнт» column shows the snapshot name +
+  `formatPhone(customerPhone)`; the expanded row adds `Проміжна сума`, discount, redeemed
+  points and `До сплати`. Legacy rows (`customerId === null`) render `—` and a
+  «замовлення без привʼязки до CRM» note instead of breaking.
+- Specs: `order-create.spec.ts` (21 — quote body/subtotal, points clamp, blocked-quote
+  message, customer-change reset, picker-clear reset, breakdown render, inactive warning,
+  save body, unpicked-row drop, no-customer/inactive blocks, backend save error),
+  `order-list.spec.ts` (+4 — snapshot name/phone, legacy placeholders, expanded
+  breakdown, legacy note), `sales.spec.ts` (customerId filter, no query when bare),
+  `customer-details.spec.ts` migrated to `OrderDetails`.
+- Note: the project's Vitest setup does **not** load `zone.js/testing`, so the quote tests
+  wait on real timers (400 ms) instead of `fakeAsync`/`tick`.
+- Verification: `npx ng build` clean; `npx ng test --watch=false` → 52 files / **416
+  tests** (was 52/402); no backend change, integration suite stays at 218.
+
+### Modified files (step 9)
+
+- `erp-frontend/src/app/features/sales/models/sales.models.ts` (`OrderDetails`, `CreateOrderRequest`, `CustomerOrderRow` removed)
+- `erp-frontend/src/app/features/sales/services/{sales.ts,sales.spec.ts}` (`getOrders(customerId?)`)
+- `erp-frontend/src/app/features/sales/pages/order-create/*` (ts/html rewritten, spec rewritten)
+- `erp-frontend/src/app/features/sales/pages/order-list/*` (ts/html snapshot + breakdown, spec updated)
+- `erp-frontend/src/app/features/crm/pages/customer-details/*` (`OrderDetails`/`getOrders`, spec migrated)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+**Step 10 — roles, docs and final verification** (2026-11-27, uncommitted)
+
+- The access matrix already matched the plan, so no controller changes were needed:
+  `CustomersController`/`LoyaltyController` are class-level `[Authorize]` (reads open to
+  the Sales picker), customer writes/interactions are `Admin,Manager`,
+  `DiscountRulesController` is `Admin,Manager` with `Admin`-only writes, and
+  points/recalculate/reconcile are `Admin`.
+- New `ERP.IntegrationTests/CrmAuthTests.cs` (4 tests) pins the matrix:
+  - anonymous 401 on 13 CRM routes (reads, writes, quote, rules, maintenance);
+  - `WarehouseWorker` reads customers/card/interactions/loyalty/quote/tiers but gets 403
+    on every customer write, interaction, points/metrics/reconcile and discount rule;
+  - `Manager` creates a customer and reads rules, but 403 on rule writes and every
+    Admin-only maintenance action;
+  - `Admin` creates/deactivates a rule, adjusts points, recalculates one/all and
+    reconciles (the rule is Platinum-scoped and deactivated immediately so it cannot
+    leak into the Bronze order tests on the shared container).
+- `README.md` refreshed for Stage 21: status line, 222/416 test counts, `ConfigureCrm`,
+  `DuplicateResourceException` → 409, CRM controller entry, the `crm` schema row and
+  `sales."Orders"` snapshot columns, the Stage 21 table row, migration order
+  (CRM → Sales), CRM event flow (`OrderCommittedEvent`,
+  `OrderStatusChangedCommittedEvent`, quote clamping, background segment refresh), a
+  CRM smoke flow and "Stages 1–21 implemented".
+- `ERP.API/ERP.API.http`: new CRM section — create/search/card, interaction, live quote,
+  ledger, tier catalog, points adjust, discount rules, order with
+  `customerId`/`redeemPoints`, `GET /orders?customerId=`, recalculate/reconcile.
+- Dark theme/mobile audit (static): every CRM/Sales table sits in `erp-table-wrap`
+  (horizontal scroll), modals are `w-full` inside a `p-4` backdrop with `max-w-lg`
+  defaults, grids use `sm:`/`lg:` breakpoints, and every badge/label comes from
+  `erp-badge--*`/tokens (no raw palettes outside the documented shims).
+- Verification: `dotnet test ERP.IntegrationTests` → **222/222**;
+  `npx ng test --watch=false` → 52 files / **416 tests**; `npx ng build` clean with the
+  `crm-routes` lazy chunk (71.46 kB raw).
+- Manual UI E2E: passed (2026-11-28) against the live frontend — create customer →
+  order from the picker → pay/ship (LTV/RFM/tier/points update) → cancel a paid order
+  (LTV/points/tier roll back, history kept) → discount rule + tier discount + point
+  redemption match the quote → interaction/status change blocks new orders → legacy
+  orders still read after the migration. The same paths are covered by the HTTP
+  integration tests.
+- Readiness criteria (plan) ticked: the dev DB was checked directly —
+  `public."__EFMigrationsHistory"` contains `20261120142153_InitialCrm` before
+  `20261122083632_ReplaceCustomerInfoWithCrm`, `sales."Orders"` has no `CustomerInfo`
+  column, and all 4 existing orders carry `CustomerId` with NOT NULL
+  `CustomerName`/`CustomerPhone` snapshots.
+
+### Modified files (step 10)
+
+- `ERP.IntegrationTests/CrmAuthTests.cs`, new
+- `ERP.API/ERP.API.http` (CRM examples)
+- `README.md` (Stage 21 status, schema/events/config, test counts)
+- `Docs/STATE.md`, `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md`
+
+### Next step (Stage 21)
+
+Stage 21 is complete: all ten steps, the 401/403 matrix, documentation and the manual UI
+E2E are done. The stage can be closed; next is planning Stage 22. No known backend or
+frontend gaps.
+
+## Stage 20 — purchasing / suppliers
 
 ### Completed
 
@@ -417,7 +922,7 @@ build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.
 ### Notes
 
 - Docker Desktop must be running for `dotnet ef database update` and integration tests.
-- All five DbContexts (Core, Inventory, Sales, Finance, Purchasing) are migrated manually; the
+- All six DbContexts (Core, Inventory, Sales, Finance, Purchasing, CRM) are migrated manually; the
   test container migrates itself.
 - GitNexus FTS is unavailable on this host; resource/Cypher/context queries still work.
 - **Binding trap:** naming an action parameter `query` when the bound DTO also has a

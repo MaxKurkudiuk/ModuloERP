@@ -2,10 +2,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
+using ERP.Modules.CRM.Data;
+using ERP.Modules.CRM.Entities;
+using ERP.Modules.CRM.Enums;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Sales.Data;
+using ERP.Modules.Sales.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +53,8 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("JwtSettings:Audience", "ModuloERP.Angular");
             // Keep the reorder background worker out of the test run.
             builder.UseSetting("Purchasing:AutoReorderEnabled", "false");
+            // RFM refresh must only happen through events or explicit calls.
+            builder.UseSetting("Crm:SegmentRefreshEnabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -56,6 +62,8 @@ public class TestFixture : IAsyncLifetime
         var services = scope.ServiceProvider;
         await services.GetRequiredService<CoreDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
+        // CRM goes before Sales: the Sales migration backfills crm tables.
+        await services.GetRequiredService<CrmDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
@@ -142,6 +150,153 @@ public class TestFixture : IAsyncLifetime
 
         var body = await login.Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("token").GetString()!;
+    }
+
+    private static int _customerPhoneCounter = Random.Shared.Next(600_000_000, 900_000_000);
+
+    /// <summary>
+    /// Seeds an Active CRM customer for order tests (Stage 21). Inserted through
+    /// the DbContext rather than HTTP so read-only tests do not need a manager
+    /// token; the phone is unique per call, keeping the shared container clean.
+    /// No loyalty account is created - CustomerDirectory must handle that.
+    /// </summary>
+    public async Task<int> CreateCustomerAsync(
+        string? name = null,
+        CustomerStatus status = CustomerStatus.Active)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var phone = "+380" + (Interlocked.Increment(ref _customerPhoneCounter)
+            % 1_000_000_000).ToString("D9");
+
+        var customer = new Customer
+        {
+            Name = name ?? $"Тестовий клієнт {Guid.NewGuid():N}",
+            Phone = phone,
+            Status = status,
+        };
+
+        db.Customers.Add(customer);
+        await db.SaveChangesAsync();
+        return customer.Id;
+    }
+
+    /// <summary>
+    /// Gives an existing customer a loyalty account (tier + balance) and,
+    /// optionally, an RFM segment (Stage 21, Step 4 tests). The metrics service
+    /// that normally assigns these arrives in Step 5, so tests seed them directly.
+    /// </summary>
+    public async Task SeedLoyaltyAsync(
+        int customerId,
+        LoyaltyTier tier = LoyaltyTier.Bronze,
+        int pointsBalance = 0,
+        RfmSegment? segment = null)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var customer = await db.Customers
+            .Include(c => c.LoyaltyAccount)
+            .SingleAsync(c => c.Id == customerId);
+
+        if (segment.HasValue)
+        {
+            customer.RfmSegment = segment.Value;
+        }
+
+        if (customer.LoyaltyAccount is null)
+        {
+            db.LoyaltyAccounts.Add(new LoyaltyAccount
+            {
+                CustomerId = customerId,
+                Tier = tier,
+                PointsBalance = pointsBalance,
+                UpdatedAt = DateTime.UtcNow,
+            });
+        }
+        else
+        {
+            customer.LoyaltyAccount.Tier = tier;
+            customer.LoyaltyAccount.PointsBalance = pointsBalance;
+            customer.LoyaltyAccount.UpdatedAt = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static int _syntheticOrderIdCounter = 900_000_000;
+
+    /// <summary>
+    /// Seeds a CRM <c>CustomerOrder</c> projection directly (Stage 21, Step 5
+    /// metrics tests). Bypasses the event handlers so LTV/RFM thresholds can be
+    /// pinned without creating real orders; <c>OrderId</c> uses a high synthetic
+    /// range so it never collides with a real sales order.
+    /// </summary>
+    public async Task<int> SeedCustomerOrderAsync(
+        int customerId,
+        decimal totalAmount,
+        OrderStatus status = OrderStatus.Paid,
+        DateTime? revenueAt = null,
+        DateTime? orderedAt = null,
+        int pointsRedeemed = 0)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        var now = DateTime.UtcNow;
+        var order = new CustomerOrder
+        {
+            OrderId = Interlocked.Increment(ref _syntheticOrderIdCounter),
+            CustomerId = customerId,
+            TotalAmount = totalAmount,
+            Status = status,
+            OrderedAt = orderedAt ?? now,
+            RevenueAt = status is OrderStatus.Paid or OrderStatus.Shipped
+                ? revenueAt ?? now
+                : null,
+            CancelledAt = status == OrderStatus.Cancelled ? now : null,
+            PointsRedeemed = pointsRedeemed,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
+        db.CustomerOrders.Add(order);
+        await db.SaveChangesAsync();
+        return order.OrderId;
+    }
+
+    /// <summary>
+    /// Seeds a <c>sales."Orders"</c> row directly, without touching stock or
+    /// publishing events (Stage 21, Step 5 reconcile tests). Use it to simulate
+    /// an order CRM never saw.
+    /// </summary>
+    public async Task<int> SeedSalesOrderAsync(
+        int customerId,
+        decimal totalAmount,
+        OrderStatus status = OrderStatus.Paid,
+        DateTime? createdAt = null,
+        int pointsRedeemed = 0)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+
+        var order = new Order
+        {
+            UserId = 1,
+            CustomerId = customerId,
+            CustomerName = $"Тестовий клієнт {Guid.NewGuid():N}",
+            CustomerPhone = "+380000000000",
+            Subtotal = totalAmount,
+            TotalAmount = totalAmount,
+            Status = status,
+            CreatedAt = createdAt ?? DateTime.UtcNow,
+            PointsRedeemed = pointsRedeemed,
+        };
+
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+        return order.Id;
     }
 
     /// <summary>

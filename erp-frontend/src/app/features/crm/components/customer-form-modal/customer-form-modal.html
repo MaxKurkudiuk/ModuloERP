@@ -1,0 +1,68 @@
+<app-ui-modal
+  id="modal-customer-form"
+  [isOpen]="isOpen"
+  (isOpenChange)="isOpenChange.emit($event)"
+  [title]="isEdit ? 'Редагування клієнта' : 'Новий клієнт'"
+>
+  <form
+    id="form-customer"
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+  >
+    <app-ui-input
+      id="input-customer-name"
+      [control]="form.controls.name"
+      label="ПІБ"
+      placeholder="Напр. Іван Петренко"
+    />
+    <app-ui-input
+      id="input-customer-phone"
+      [control]="form.controls.phone"
+      label="Телефон"
+      type="tel"
+      [phoneMask]="true"
+      placeholder="+38 (067) 123-45-67"
+    />
+    <app-ui-input
+      id="input-customer-email"
+      [control]="form.controls.email"
+      label="Email (необовʼязково)"
+      type="email"
+      placeholder="customer@example.com"
+    />
+    <app-ui-input
+      id="input-customer-address"
+      [control]="form.controls.address"
+      label="Адреса (необовʼязково)"
+      placeholder="Напр. м. Київ, вул. Хрещатик 1"
+    />
+    <div class="sm:col-span-2">
+      <label class="erp-label" for="input-customer-notes">Нотатки (необовʼязково)</label>
+      <textarea
+        id="input-customer-notes"
+        [formControl]="form.controls.notes"
+        rows="3"
+        class="erp-field w-full"
+      ></textarea>
+    </div>
+
+    @if (saveError()) {
+      <p id="error-customer-save" class="erp-field-error sm:col-span-2">{{ saveError() }}</p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button id="btn-cancel-customer" variant="secondary" (click)="close()">
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-customer"
+        type="submit"
+        [isLoading]="isSaving()"
+        [disabled]="isSaving()"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>

@@ -27,6 +27,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
             {
                 InsufficientStockException => (HttpStatusCode.Conflict, "Insufficient stock."),
                 InvalidOrderStatusTransitionException => (HttpStatusCode.Conflict, "Invalid status transition."),
+                DuplicateResourceException => (HttpStatusCode.Conflict, "Duplicate resource."),
                 KeyNotFoundException => (HttpStatusCode.NotFound, "Resource not found."),
                 InvalidOperationException => (HttpStatusCode.BadRequest, "Invalid operation."),
                 _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred."),

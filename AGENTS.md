@@ -38,13 +38,16 @@ dotnet user-secrets set "JwtSettings:Secret" "<32+ random chars>" --project ERP.
 from `DatabaseSettings:Password` and throws at startup if that key is missing. The README
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
 
-Apply all four contexts (migrations are per context; the dev DB is never auto-migrated):
+Apply all six contexts (migrations are per context; the dev DB is never auto-migrated).
+CRM must run before Sales: `ReplaceCustomerInfoWithCrm` backfills `crm` tables.
 
 ```bash
-dotnet ef database update --context CoreDbContext      --project ERP.Core              --startup-project ERP.API
-dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.API
-dotnet ef database update --context SalesDbContext     --project ERP.Modules.Sales     --startup-project ERP.API
-dotnet ef database update --context FinanceDbContext   --project ERP.Modules.Finance   --startup-project ERP.API
+dotnet ef database update --context CoreDbContext       --project ERP.Core               --startup-project ERP.API
+dotnet ef database update --context InventoryDbContext  --project ERP.Modules.Inventory  --startup-project ERP.API
+dotnet ef database update --context CrmDbContext        --project ERP.Modules.CRM        --startup-project ERP.API
+dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
+dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
+dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
 ```
 
 Add migrations with the same project mapping:
@@ -132,6 +135,16 @@ Backend integration tests need Docker running. Frontend tests use Vitest through
 - Go through `ApiService` (`core/services/api.service.ts`), not raw `HttpClient`.
 - Feature routes are lazy and mounted under the `authGuard`ed `AppLayout`; specs are
   colocated as `*.spec.ts`.
+
+## Commits
+
+- **Do not commit without explicit approval.** Prepare the change, summarize exactly what
+  will go into the commit, and wait for the user's go-ahead before running `git commit`.
+  This applies to every commit, including docs-only and "obvious" ones.
+- **Break large changes into small, logical commits — at most 5–10 files per commit.**
+  If a task touches more files, split it by layer or concern (e.g. entity + configuration,
+  service, controller, tests, docs) and land each slice as its own commit so every commit
+  is reviewable and revertable on its own.
 
 ## Session handoff
 - Check `Docs/STATE.md` at the start of a session if continuing an in-progress stage.

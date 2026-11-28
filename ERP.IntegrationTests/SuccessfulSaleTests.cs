@@ -57,10 +57,12 @@ public class SuccessfulSaleTests
         stockResponse.EnsureSuccessStatusCode();
 
         // Act: order 3 units.
+        var customerId = await _fixture.CreateCustomerAsync($"Покупець {Guid.NewGuid():N}");
         var orderResponse = await client.PostAsJsonAsync("/api/orders", new
         {
             warehouseId,
-            customerInfo = new Dictionary<string, string> { ["phone"] = "+380000000001" },
+            customerId,
+            redeemPoints = 0,
             items = new[] { new { itemId, quantity = 3 } },
         });
 

@@ -14,7 +14,20 @@ public sealed record OrderCommittedEvent : INotification
     public int OrderId { get; init; }
     public int UserId { get; init; } // Хто оформив замовлення
     public int WarehouseId { get; init; } // З якого складу клієнт купує товар
-    public string CustomerInfo { get; init; } = string.Empty; // JSONB snapshot { name, phone }
+    // Stage 21: sales no longer stores a jsonb CustomerInfo column. This string
+    // remains a serialized { name, phone } snapshot so Finance keeps working.
+    public string CustomerInfo { get; init; } = string.Empty;
+
+    // CRM projection data (Stage 21). CustomerId is null for legacy orders.
+    public int? CustomerId { get; init; }
+    public string CustomerName { get; init; } = string.Empty;
+    public string CustomerPhone { get; init; } = string.Empty;
+    public decimal Subtotal { get; init; }
+    public decimal DiscountPercent { get; init; }
+    public decimal DiscountAmount { get; init; }
+    public int PointsRedeemed { get; init; }
+    public decimal PointsDiscountAmount { get; init; }
+
     public decimal TotalAmount { get; init; }
     public DateTime CreatedAt { get; init; }
     public List<OrderInvoiceItem> Items { get; init; } = new();

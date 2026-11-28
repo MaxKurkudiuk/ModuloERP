@@ -1,0 +1,524 @@
+<div id="page-customer-details" class="erp-page">
+  <a id="link-back-customers" routerLink="/crm" class="erp-link">← До списку клієнтів</a>
+
+  @if (isLoading()) {
+    <p id="loading-customer" class="erp-muted">Завантаження…</p>
+  } @else if (loadError()) {
+    <p id="error-customer" class="erp-alert erp-alert--error">{{ loadError() }}</p>
+  } @else if (customer(); as c) {
+    <div class="erp-page-header">
+      <div>
+        <h2 id="heading-customer-details" class="erp-page-title">{{ c.name }}</h2>
+        <p class="erp-muted">{{ c.code }} · у базі з {{ dateTime(c.createdAt) }}</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span
+          [id]="'status-customer-' + c.id"
+          class="erp-badge"
+          [class]="statusBadge(c.status)"
+        >
+          {{ statusLabel(c.status) }}
+        </span>
+        @if (canManage()) {
+          <app-ui-button id="btn-edit-customer" variant="secondary" (click)="openEdit()">
+            Редагувати
+          </app-ui-button>
+        }
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div id="kpi-customer-ltv" class="erp-card">
+        <p class="erp-kpi-label">LTV (сплачено)</p>
+        <p class="erp-kpi-value">{{ money(c.totalSpent) }}</p>
+      </div>
+      <div id="kpi-customer-orders" class="erp-card">
+        <p class="erp-kpi-label">Замовлень</p>
+        <p class="erp-kpi-value">{{ c.ordersCount }}</p>
+      </div>
+      <div id="kpi-customer-points" class="erp-card">
+        <p class="erp-kpi-label">Балів на балансі</p>
+        <p class="erp-kpi-value">{{ quantity(c.loyalty?.pointsBalance ?? 0) }}</p>
+      </div>
+      <div id="kpi-customer-tier" class="erp-card">
+        <p class="erp-kpi-label">Рівень лояльності</p>
+        <p class="mt-1 flex flex-wrap items-center gap-2">
+          <span class="erp-badge" [class]="tierBadge(customerTier(c))">
+            {{ tierLabel(customerTier(c)) }}
+          </span>
+          <span class="erp-pill">Знижка {{ baseDiscountPercent() }}%</span>
+        </p>
+      </div>
+      <div id="kpi-customer-rfm" class="erp-card">
+        <p class="erp-kpi-label">RFM-сегмент</p>
+        <p class="mt-1 flex flex-wrap items-center gap-2">
+          <span class="erp-badge" [class]="segmentBadge(c.rfmSegment)">
+            {{ segmentLabel(c.rfmSegment) }}
+          </span>
+          <span class="erp-pill">Оцінка {{ c.rfmScore }}</span>
+        </p>
+      </div>
+      <div id="kpi-customer-last-order" class="erp-card">
+        <p class="erp-kpi-label">Останнє замовлення</p>
+        <p class="erp-kpi-value">{{ dateTime(c.lastOrderAt) }}</p>
+      </div>
+      <div id="kpi-customer-first-order" class="erp-card">
+        <p class="erp-kpi-label">Перше замовлення</p>
+        <p class="erp-kpi-value">{{ dateTime(c.firstOrderAt) }}</p>
+      </div>
+      <div id="kpi-customer-pipeline" class="erp-card">
+        <p class="erp-kpi-label">У процесі</p>
+        <p class="erp-kpi-value">{{ money(c.pipelineAmount) }}</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div id="section-customer-contact" class="erp-card">
+        <h3 class="erp-section-title">Контакти</h3>
+        <dl class="erp-divide">
+          <div class="flex justify-between gap-4 py-2">
+            <dt class="erp-muted">Телефон</dt>
+            <dd class="erp-value">{{ phone(c.phone) }}</dd>
+          </div>
+          <div class="flex justify-between gap-4 py-2">
+            <dt class="erp-muted">Email</dt>
+            <dd class="erp-value">{{ c.email || '—' }}</dd>
+          </div>
+          <div class="flex justify-between gap-4 py-2">
+            <dt class="erp-muted">Адреса</dt>
+            <dd class="erp-value text-right">{{ c.address || '—' }}</dd>
+          </div>
+          <div class="flex justify-between gap-4 py-2">
+            <dt class="erp-muted">Оновлено</dt>
+            <dd class="erp-value">{{ dateTime(c.updatedAt) }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div id="section-customer-notes" class="erp-card">
+        <h3 class="erp-section-title">Нотатки</h3>
+        @if (c.notes) {
+          <p id="customer-notes" class="erp-text whitespace-pre-line">{{ c.notes }}</p>
+        } @else {
+          <p id="empty-customer-notes" class="erp-muted">Нотаток немає.</p>
+        }
+      </div>
+    </div>
+
+    @if (canManage()) {
+      <div id="section-customer-actions" class="erp-card">
+        <h3 class="erp-section-title">Дії</h3>
+        <div class="flex flex-wrap gap-2">
+          @for (status of statuses; track status) {
+            <button
+              type="button"
+              [id]="'btn-customer-status-' + status"
+              class="erp-btn erp-btn--secondary"
+              [disabled]="c.status === status"
+              (click)="askStatus(status)"
+            >
+              {{ statusLabel(status) }}
+            </button>
+          }
+        </div>
+        @if (isAdmin()) {
+          <div class="flex flex-wrap gap-2">
+            <app-ui-button
+              id="btn-customer-adjust-points"
+              variant="secondary"
+              (click)="openAdjust()"
+            >
+              Скоригувати бали
+            </app-ui-button>
+            <app-ui-button
+              id="btn-customer-recalculate"
+              variant="secondary"
+              [isLoading]="isRecalculating()"
+              [disabled]="isRecalculating()"
+              (click)="recalculate()"
+            >
+              Перерахувати метрики
+            </app-ui-button>
+          </div>
+        }
+      </div>
+    }
+
+    <div id="section-customer-interactions" class="erp-card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="erp-section-title">Історія взаємодій</h3>
+        @if (canManage()) {
+          <app-ui-button id="btn-add-interaction" variant="secondary" (click)="openInteraction()">
+            + Додати взаємодію
+          </app-ui-button>
+        }
+      </div>
+
+      @if (interactionsError()) {
+        <p id="error-customer-interactions" class="erp-alert erp-alert--error">
+          {{ interactionsError() }}
+        </p>
+      } @else if (interactionsLoading()) {
+        <p id="loading-customer-interactions" class="erp-muted">Завантаження…</p>
+      } @else {
+        <ul id="timeline-customer-interactions" class="erp-divide">
+          @for (entry of interactions(); track entry.id) {
+            <li [id]="'interaction-' + entry.id" class="flex gap-3 py-3">
+              <span aria-hidden="true">{{ typeIcon(entry.type) }}</span>
+              <div class="flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="erp-value">{{ entry.subject }}</p>
+                  <span class="erp-faint">{{ dateTime(entry.occurredAt) }}</span>
+                </div>
+                <p class="erp-muted">{{ typeLabel(entry.type) }} · {{ entry.createdBy }}</p>
+                @if (entry.notes) {
+                  <p class="erp-text mt-1 whitespace-pre-line">{{ entry.notes }}</p>
+                }
+              </div>
+            </li>
+          } @empty {
+            <li id="empty-customer-interactions" class="erp-empty">
+              Ще немає жодної взаємодії
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    <div id="section-customer-orders" class="erp-card">
+      <h3 class="erp-section-title">Замовлення</h3>
+
+      @if (ordersError()) {
+        <p id="error-customer-orders" class="erp-alert erp-alert--error">{{ ordersError() }}</p>
+      } @else if (ordersLoading()) {
+        <p id="loading-customer-orders" class="erp-muted">Завантаження…</p>
+      } @else {
+        <div class="erp-table-wrap">
+          <table id="table-customer-orders" class="erp-table">
+            <thead class="erp-thead">
+              <tr>
+                <th class="erp-th">№</th>
+                <th class="erp-th">Дата</th>
+                <th class="erp-th erp-th--right">Сума</th>
+                <th class="erp-th erp-th--right">Знижка</th>
+                <th class="erp-th erp-th--right">Бали</th>
+                <th class="erp-th erp-th--right">До сплати</th>
+                <th class="erp-th erp-th--center">Статус</th>
+              </tr>
+            </thead>
+            <tbody class="erp-tbody">
+              @for (order of orders(); track order.id) {
+                <tr class="erp-tr">
+                  <td class="erp-td">#{{ order.id }}</td>
+                  <td class="erp-td">{{ dateTime(order.createdAt) }}</td>
+                  <td class="erp-td erp-td--right">{{ money(order.subtotal) }}</td>
+                  <td class="erp-td erp-td--right">
+                    @if (order.discountAmount > 0) {
+                      {{ money(order.discountAmount) }} ({{ order.discountPercent }}%)
+                    } @else {
+                      —
+                    }
+                  </td>
+                  <td class="erp-td erp-td--right">
+                    @if (order.pointsRedeemed > 0) {
+                      {{ quantity(order.pointsRedeemed) }} · {{ money(order.pointsDiscountAmount) }}
+                    } @else {
+                      —
+                    }
+                  </td>
+                  <td class="erp-td erp-td--right">{{ money(order.totalAmount) }}</td>
+                  <td class="erp-td erp-td--center">
+                    <span class="erp-badge" [class]="orderStatusBadge(order.status)">
+                      {{ orderStatusLabel(order.status) }}
+                    </span>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td id="empty-customer-orders" colspan="7" class="erp-empty">
+                    Замовлень ще немає
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+
+    <div id="section-customer-loyalty" class="erp-card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="erp-section-title">Лояльність</h3>
+        <div class="flex flex-wrap gap-2">
+          <span class="erp-pill">Баланс: {{ quantity(ledger()?.pointsBalance ?? 0) }}</span>
+          <span class="erp-pill">Нараховано: {{ quantity(ledger()?.totalEarned ?? 0) }}</span>
+          <span class="erp-pill">Списано: {{ quantity(ledger()?.totalRedeemed ?? 0) }}</span>
+        </div>
+      </div>
+
+      @if (ledgerError()) {
+        <p id="error-customer-loyalty" class="erp-alert erp-alert--error">{{ ledgerError() }}</p>
+      } @else if (ledgerLoading()) {
+        <p id="loading-customer-loyalty" class="erp-muted">Завантаження…</p>
+      } @else {
+        <div class="erp-table-wrap">
+          <table id="table-customer-ledger" class="erp-table">
+            <thead class="erp-thead">
+              <tr>
+                <th class="erp-th">Дата</th>
+                <th class="erp-th">Тип</th>
+                <th class="erp-th erp-th--right">Бали</th>
+                <th class="erp-th">Причина</th>
+                <th class="erp-th">Замовлення</th>
+              </tr>
+            </thead>
+            <tbody class="erp-tbody">
+              @for (entry of ledger()?.transactions ?? []; track entry.id) {
+                <tr class="erp-tr">
+                  <td class="erp-td">{{ dateTime(entry.createdAt) }}</td>
+                  <td class="erp-td">
+                    <span class="erp-badge" [class]="ledgerBadge(entry.type)">
+                      {{ ledgerTypeLabel(entry.type) }}
+                    </span>
+                  </td>
+                  <td class="erp-td erp-td--right">{{ ledgerPoints(entry) }}</td>
+                  <td class="erp-td erp-td--wrap">{{ entry.reason || '—' }}</td>
+                  <td class="erp-td">{{ entry.orderId === null ? '—' : '#' + entry.orderId }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td id="empty-customer-ledger" colspan="5" class="erp-empty">
+                    Рухів балів ще немає
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+
+    @if (canManage()) {
+      <div id="section-customer-discounts" class="erp-card">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="erp-section-title">Знижки</h3>
+          <span class="erp-pill">Базовий рівень: {{ baseDiscountPercent() }}%</span>
+        </div>
+
+        @if (discountsError()) {
+          <p id="error-customer-discounts" class="erp-alert erp-alert--error">
+            {{ discountsError() }}
+          </p>
+        } @else if (discountsLoading()) {
+          <p id="loading-customer-discounts" class="erp-muted">Завантаження…</p>
+        } @else {
+          <div class="erp-table-wrap">
+            <table id="table-customer-discounts" class="erp-table">
+              <thead class="erp-thead">
+                <tr>
+                  <th class="erp-th">Назва</th>
+                  <th class="erp-th erp-th--right">Знижка</th>
+                  <th class="erp-th erp-th--right">Мін. сума</th>
+                  <th class="erp-th">Період</th>
+                </tr>
+              </thead>
+              <tbody class="erp-tbody">
+                @for (rule of applicableRules(); track rule.id) {
+                  <tr class="erp-tr">
+                    <td class="erp-td erp-td--wrap">{{ rule.name }}</td>
+                    <td class="erp-td erp-td--right">{{ discountValue(rule) }}</td>
+                    <td class="erp-td erp-td--right">{{ discountMinOrder(rule) }}</td>
+                    <td class="erp-td">{{ discountPeriod(rule) }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td id="empty-customer-discounts" colspan="4" class="erp-empty">
+                      Для цього клієнта зараз діє лише базова знижка рівня
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p id="note-customer-discounts" class="erp-faint">
+            Показано правила, що підходять за рівнем, сегментом і періодом. Мінімальна
+            сума перевіряється під час оформлення. Остаточна знижка обирається під час
+            оформлення замовлення.
+          </p>
+        }
+      </div>
+    }
+  }
+</div>
+
+<app-customer-form-modal
+  [isOpen]="showForm()"
+  (isOpenChange)="showForm.set($event)"
+  [customer]="customer()"
+  (saved)="onSaved($event)"
+/>
+
+<app-ui-modal
+  id="modal-customer-status"
+  [isOpen]="showStatusModal()"
+  (isOpenChange)="showStatusModal.set($event)"
+  title="Змінити статус клієнта?"
+>
+  <div class="space-y-4">
+    <p id="customer-status-message" class="erp-text">{{ statusConfirmMessage() }}</p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-customer-status"
+        variant="secondary"
+        (click)="showStatusModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-customer-status"
+        [variant]="statusConfirmVariant()"
+        [isLoading]="isSavingStatus()"
+        [disabled]="isSavingStatus()"
+        (click)="confirmStatus()"
+      >
+        Підтвердити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-customer-adjust"
+  [isOpen]="showAdjustModal()"
+  (isOpenChange)="showAdjustModal.set($event)"
+  title="Коригування балів"
+>
+  <form
+    id="form-customer-adjust"
+    [formGroup]="adjustForm"
+    (ngSubmit)="saveAdjust()"
+    class="space-y-4"
+  >
+    <div>
+      <label class="erp-label" for="input-customer-adjust-points">
+        Бали (додатні — нарахувати, відʼємні — списати)
+      </label>
+      <input
+        id="input-customer-adjust-points"
+        type="number"
+        step="1"
+        [formControl]="adjustForm.controls.points"
+        class="erp-field w-full"
+      />
+      @if (adjustForm.controls.points.touched && adjustForm.controls.points.hasError('nonZeroInteger')) {
+        <p id="error-customer-adjust-points" class="erp-field-error">
+          Введіть ціле число, відмінне від нуля
+        </p>
+      }
+    </div>
+    <app-ui-input
+      id="input-customer-adjust-reason"
+      [control]="adjustForm.controls.reason"
+      label="Причина"
+      placeholder="Напр. компенсація за затримку доставки"
+    />
+
+    @if (adjustError()) {
+      <p id="error-customer-adjust" class="erp-field-error">{{ adjustError() }}</p>
+    }
+
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-customer-adjust"
+        variant="secondary"
+        (click)="showAdjustModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-customer-adjust"
+        type="submit"
+        [isLoading]="isAdjusting()"
+        [disabled]="isAdjusting()"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-customer-interaction"
+  [isOpen]="showInteractionModal()"
+  (isOpenChange)="showInteractionModal.set($event)"
+  title="Нова взаємодія"
+>
+  <form
+    id="form-customer-interaction"
+    [formGroup]="interactionForm"
+    (ngSubmit)="saveInteraction()"
+    class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+  >
+    <div>
+      <label class="erp-label" for="select-customer-interaction-type">Тип</label>
+      <select
+        id="select-customer-interaction-type"
+        [formControl]="interactionForm.controls.type"
+        class="erp-field w-full"
+      >
+        @for (type of interactionTypes; track type) {
+          <option [value]="type">{{ typeLabel(type) }}</option>
+        }
+      </select>
+    </div>
+    <app-ui-input
+      id="input-customer-interaction-occurred"
+      [control]="interactionForm.controls.occurredAt"
+      type="datetime-local"
+      label="Коли (необовʼязково)"
+    />
+    <div class="sm:col-span-2">
+      <app-ui-input
+        id="input-customer-interaction-subject"
+        [control]="interactionForm.controls.subject"
+        label="Тема"
+        placeholder="Напр. Дзвінок щодо повторного замовлення"
+      />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="erp-label" for="input-customer-interaction-notes">
+        Нотатки (необовʼязково)
+      </label>
+      <textarea
+        id="input-customer-interaction-notes"
+        [formControl]="interactionForm.controls.notes"
+        rows="3"
+        class="erp-field w-full"
+      ></textarea>
+    </div>
+
+    @if (interactionError()) {
+      <p id="error-customer-interaction" class="erp-field-error sm:col-span-2">
+        {{ interactionError() }}
+      </p>
+    }
+
+    <div class="erp-modal-footer sm:col-span-2">
+      <app-ui-button
+        id="btn-cancel-customer-interaction"
+        variant="secondary"
+        (click)="showInteractionModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-save-customer-interaction"
+        type="submit"
+        [isLoading]="isSavingInteraction()"
+        [disabled]="isSavingInteraction()"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </form>
+</app-ui-modal>

@@ -219,11 +219,15 @@ public class InvoiceService(
             {
                 Number = number,
                 OrderId = order.Id,
-                CustomerName = ExtractCustomerName(order.CustomerInfo),
-                CustomerInfo = order.CustomerInfo,
+                CustomerName = order.CustomerName,
+                CustomerInfo = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    name = order.CustomerName,
+                    phone = order.CustomerPhone,
+                }),
                 Currency = "UAH",
                 ExchangeRate = 1m,
-                Subtotal = order.TotalAmount,
+                Subtotal = order.Subtotal,
                 TotalAmount = order.TotalAmount,
                 Status = InvoiceStatus.Issued,
                 IssuedAt = order.CreatedAt,
@@ -432,19 +436,4 @@ public class InvoiceService(
         DateTimeKind.Local => value.ToUniversalTime(),
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
-
-    private static string ExtractCustomerName(string customerInfo)
-    {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(customerInfo);
-            if (doc.RootElement.TryGetProperty("name", out var name))
-                return name.GetString() ?? string.Empty;
-        }
-        catch
-        {
-            // Ignore parse errors; fallback to empty.
-        }
-        return string.Empty;
-    }
 }
