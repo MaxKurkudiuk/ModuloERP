@@ -1,11 +1,90 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
+## Current work: Stage 22 — CQRS read models (Step 1 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 10 of 10 done,
-manual UI E2E passed 2026-11-28).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
+E2E passed 2026-11-28).
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 1 of 7 done; Step 2
+was folded into Step 1 because the context/migration cannot compile without it).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 22 — CQRS read models
+
+### Completed
+
+**Step 1 — read-side skeleton of `ERP.Modules.Analytics`** (2026-11-29, uncommitted)
+
+- Packages added to `ERP.Modules.Analytics.csproj`: `Microsoft.EntityFrameworkCore.Design`
+  10.0.12 (`PrivateAssets=all`), `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3,
+  `MediatR` 14.2.0; project references stay `ERP.Core`, `ERP.Modules.Inventory`,
+  `ERP.Modules.Sales`.
+- `AssemblyMarker` added and the Analytics assembly registered in
+  `ConfigureMediatR()` (`ERP.API/Extensions/MediatRExtension.cs`).
+- **Step 2 folded in** — the six read models and their Fluent configurations ship with
+  this step because `AnalyticsDbContext`/the migration cannot compile without them:
+  - `ItemReadModel` (`ItemId` PK, `Code`/`Name`, `BasePrice numeric(14,2)`, `UpdatedAt`),
+    indexes `Code`, `Name`.
+  - `WarehouseReadModel` (`WarehouseId` PK, `Name`, `Location`, `UpdatedAt`), index `Name`.
+  - `StockLevelReadModel` (`Id` identity PK, `WarehouseId`, `ItemId`, denormalized
+    `WarehouseName`/`ItemCode`/`ItemName`, `Quantity`, `UpdatedAt`), unique
+    `(WarehouseId, ItemId)` + indexes `Quantity`, `WarehouseId`, `ItemName`.
+  - `StockMovementReadModel` (`MovementId` PK = source movement id, `Type` stored as
+    string, `Quantity`, `CreatedBy`, `CreatedAt`, item/warehouse snapshots,
+    `TargetWarehouseId?`, `Reference?`, `ProjectedAt`), indexes `CreatedAt`, `Type`,
+    `SourceWarehouseId`, `TargetWarehouseId`.
+  - `OrderReadModel` (`OrderId` PK, `UserId`, `CustomerId?`, customer snapshot,
+    `Status` as string, `WarehouseId`, `WarehouseName`, `TotalAmount numeric(14,2)`,
+    `ItemsCount`, `CreatedAt`, `UpdatedAt`), indexes `(Status, CreatedAt)`, `CreatedAt`,
+    `CustomerId`.
+  - `ProjectionCheckpoint` (`Name` PK, `LastSourceId?`, `LastSourceAt?`,
+    `LastSuccessAt?`, `LastError?`, `IsInitialized`, `UpdatedAt`); `ProjectionNames`
+    constants (`Items`/`Warehouses`/`StockLevels`/`StockMovements`/`Orders`) and seeded
+    rows with `IsInitialized = false`.
+  - All dates are `timestamp with time zone`; no cross-schema FKs.
+- `Data/AnalyticsDbContext.cs` on schema `analytics` with the six DbSets,
+  `HasDefaultSchema("analytics")`, `ApplyConfigurationsFromAssembly`.
+- `Options/AnalyticsOptions.cs` (`ProjectionMode`, `QueueCapacity`,
+  `MovementPollSeconds`, `RebuildBatchSize`, `AutoBackfill`) bound from the new
+  `Analytics` section in `ERP.API/appsettings.json` (`Background`, 10000, 30, 500,
+  false).
+- `AnalyticsDbContext` registered in `DbContextExtension` with the shared connection
+  string; `ConfigureAnalytics()` now binds `AnalyticsOptions` and keeps the existing
+  scoped `IAnalyticsService` (the read-join implementation still serves the dashboard
+  until Step 5). Queue/projector/rebuild/reconcile/status and the two hosted workers are
+  deliberately deferred to Steps 4 and 6, where those types exist.
+- `TestFixture`: `AnalyticsDbContext` migrated **last** (source schemas already exist);
+  settings `Analytics:ProjectionMode=Inline`, `Analytics:MovementPollSeconds=0`,
+  `Analytics:AutoBackfill=false`.
+- Migration `20261129092940_InitialAnalyticsReadModels` generated and applied to the dev
+  DB. Verified directly: `analytics` schema has the six tables, five
+  `ProjectionCheckpoints` rows all `IsInitialized=false`, and the migration row is in
+  `public."__EFMigrationsHistory"`.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **222/222**; `npx ng test --watch=false` → 52 files / **416 tests**; `npx ng build`
+  clean. No frontend code changed in this step.
+
+### Modified files (Stage 22, step 1)
+
+- `ERP.Modules.Analytics/ERP.Modules.Analytics.csproj` (packages)
+- `ERP.Modules.Analytics/AssemblyMarker.cs`, `ProjectionNames.cs`, new
+- `ERP.Modules.Analytics/Options/AnalyticsOptions.cs`, new
+- `ERP.Modules.Analytics/Entities/{ItemReadModel,WarehouseReadModel,StockLevelReadModel,StockMovementReadModel,OrderReadModel,ProjectionCheckpoint}.cs`, new
+- `ERP.Modules.Analytics/Data/Configurations/*.cs` (six configurations), new
+- `ERP.Modules.Analytics/Data/AnalyticsDbContext.cs`, new
+- `ERP.Modules.Analytics/Data/Migrations/*InitialAnalyticsReadModels*` (+ snapshot), new
+- `ERP.API/Extensions/{DbContextExtension,MediatRExtension,AnalyticsExtension}.cs`
+- `ERP.API/appsettings.json` (`Analytics` section)
+- `ERP.IntegrationTests/TestFixture.cs` (Analytics migration + inline settings)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
+### Next step (Stage 22)
+
+Step 3 — write-side invalidation events in `ERP.Core/Events`, followed by Step 4
+(queue/projector/workers). Before Step 4, re-run impact analysis on `AnalyticsService`
+and the Inventory/Sales event handlers.
+
+## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
 ### Completed (Stage 21)
 

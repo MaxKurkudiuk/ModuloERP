@@ -27,10 +27,10 @@
 
 ## 🏗 Крок 1. Каркас read-side модуля `ERP.Modules.Analytics`
 
-* [ ] Додати в `ERP.Modules.Analytics.csproj` пакети `Microsoft.EntityFrameworkCore.Design` 10.0.12 (PrivateAssets), `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `MediatR` 14.2.0; залишити посилання на `ERP.Core`, `ERP.Modules.Inventory`, `ERP.Modules.Sales`.
-* [ ] Додати `ERP.Modules.Analytics.AssemblyMarker` і зареєструвати його в `ConfigureMediatR()` разом з іншими модулями.
-* [ ] Створити `Data/AnalyticsDbContext.cs`: `DbSet<ItemReadModel>`, `WarehouseReadModel`, `StockLevelReadModel`, `StockMovementReadModel`, `OrderReadModel`, `ProjectionCheckpoint`; `HasDefaultSchema("analytics")`; `ApplyConfigurationsFromAssembly`.
-* [ ] Додати `AnalyticsOptions` (`Analytics` у `appsettings.json`):
+* [x] Додати в `ERP.Modules.Analytics.csproj` пакети `Microsoft.EntityFrameworkCore.Design` 10.0.12 (PrivateAssets), `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `MediatR` 14.2.0; залишити посилання на `ERP.Core`, `ERP.Modules.Inventory`, `ERP.Modules.Sales`.
+* [x] Додати `ERP.Modules.Analytics.AssemblyMarker` і зареєструвати його в `ConfigureMediatR()` разом з іншими модулями.
+* [x] Створити `Data/AnalyticsDbContext.cs`: `DbSet<ItemReadModel>`, `WarehouseReadModel`, `StockLevelReadModel`, `StockMovementReadModel`, `OrderReadModel`, `ProjectionCheckpoint`; `HasDefaultSchema("analytics")`; `ApplyConfigurationsFromAssembly`.
+* [x] Додати `AnalyticsOptions` (`Analytics` у `appsettings.json`):
   ```json
   {
     "Analytics": {
@@ -43,27 +43,27 @@
   }
   ```
   `ProjectionMode` — `Background` або `Inline`; `MovementPollSeconds <= 0` вимикає періодичний sweep.
-* [ ] Зареєструвати `AnalyticsDbContext` у `DbContextExtension` (той самий connection string + `DatabaseSettings:Password`).
-* [ ] Переписати `AnalyticsExtension.ConfigureAnalytics()`: `Configure<AnalyticsOptions>`, singleton `IReadModelQueue`, scoped `ReadModelProjector`/`ReadModelRebuildService`/`ReadModelReconciliationService`/`ReadModelStatusService`, hosted `ReadModelProjectionWorker` і `StockMovementProjectionWorker`.
-* [ ] Згенерувати міграцію:
+* [x] Зареєструвати `AnalyticsDbContext` у `DbContextExtension` (той самий connection string + `DatabaseSettings:Password`).
+* [x] Переписати `AnalyticsExtension.ConfigureAnalytics()`: `Configure<AnalyticsOptions>` і наявний scoped `IAnalyticsService`; реєстрації `IReadModelQueue`, `ReadModelProjector`/`ReadModelRebuildService`/`ReadModelReconciliationService`/`ReadModelStatusService`, hosted `ReadModelProjectionWorker` і `StockMovementProjectionWorker` **відкладено** до кроків 4 і 6, де ці типи з'являються (їх не можна зареєструвати раніше без заглушок).
+* [x] Згенерувати міграцію:
   ```bash
   dotnet ef migrations add InitialAnalyticsReadModels --context AnalyticsDbContext --project ERP.Modules.Analytics --startup-project ERP.API --output-dir Data/Migrations
   dotnet ef database update --context AnalyticsDbContext --project ERP.Modules.Analytics --startup-project ERP.API
   ```
-* [ ] `TestFixture`: міграції `CoreDbContext`, `InventoryDbContext`, **`CrmDbContext`**, `SalesDbContext`, `FinanceDbContext`, `PurchasingDbContext`, **`AnalyticsDbContext`** (Analytics — останньою, щоб source-схеми вже існували); виставити `Analytics:ProjectionMode=Inline`, `Analytics:MovementPollSeconds=0`, `Analytics:AutoBackfill=false`.
+* [x] `TestFixture`: міграції `CoreDbContext`, `InventoryDbContext`, **`CrmDbContext`**, `SalesDbContext`, `FinanceDbContext`, `PurchasingDbContext`, **`AnalyticsDbContext`** (Analytics — останньою, щоб source-схеми вже існували); виставити `Analytics:ProjectionMode=Inline`, `Analytics:MovementPollSeconds=0`, `Analytics:AutoBackfill=false`.
 
 ---
 
 ## 🧱 Крок 2. Read-model сутності та конфігурації
 
-* [ ] `ItemReadModel`: `ItemId` (PK), `Code` (≤64), `Name` (≤200), `BasePrice` (`numeric(14,2)`), `UpdatedAt` (UTC). Індекси: `Code`, `Name`.
-* [ ] `WarehouseReadModel`: `WarehouseId` (PK), `Name` (≤200), `Location` (≤200), `UpdatedAt`. Індекси: `Name`.
-* [ ] `StockLevelReadModel`: `Id` (PK), `WarehouseId`, `ItemId`, `WarehouseName` (≤200), `ItemCode` (≤64), `ItemName` (≤200), `Quantity` (int), `UpdatedAt`. Унікальний `(WarehouseId, ItemId)`, індекси `Quantity`, `WarehouseId`, `ItemName`.
-* [ ] `StockMovementReadModel`: `MovementId` (PK, = `inventory."StockMovements"."Id"`), `Type` (string), `Quantity`, `CreatedBy` (≤256), `CreatedAt`, `ItemId`, `ItemCode`, `ItemName`, `SourceWarehouseId`, `SourceWarehouseName`, `TargetWarehouseId?`, `TargetWarehouseName?`, `Reference?` (≤100, зі Stage 20), `ProjectedAt`. Індекси `CreatedAt`, `Type`, `SourceWarehouseId`, `TargetWarehouseId`.
-* [ ] `OrderReadModel`: `OrderId` (PK), `UserId`, `CustomerId?`, `CustomerName` (≤200), `CustomerPhone` (≤32), `Status` (string), `WarehouseId`, `WarehouseName` (≤200), `TotalAmount` (`numeric(14,2)`), `ItemsCount`, `CreatedAt`, `UpdatedAt`. Індекси `(Status, CreatedAt)`, `CreatedAt`, `CustomerId`.
-* [ ] `ProjectionCheckpoint`: `Name` (PK), `LastSourceId?`, `LastSourceAt?`, `LastSuccessAt?`, `LastError?` (≤2000), `IsInitialized` (bool), `UpdatedAt`. Один рядок на проєкцію: `Items`, `Warehouses`, `StockLevels`, `StockMovements`, `Orders`.
-* [ ] Fluent-конфігурації: `numeric(14,2)` для грошей, `HasConversion<string>()` для `StockMovementType` і `OrderStatus`, `timestamptz` для дат; без cross-schema FK; назви/коди зберігаються як снапшоти на момент проєкції.
-* [ ] У міграції створити схему `analytics`, таблиці, індекси та стартові `ProjectionCheckpoints` з `IsInitialized = false`.
+* [x] `ItemReadModel`: `ItemId` (PK), `Code` (≤64), `Name` (≤200), `BasePrice` (`numeric(14,2)`), `UpdatedAt` (UTC). Індекси: `Code`, `Name`.
+* [x] `WarehouseReadModel`: `WarehouseId` (PK), `Name` (≤200), `Location` (≤200), `UpdatedAt`. Індекси: `Name`.
+* [x] `StockLevelReadModel`: `Id` (PK), `WarehouseId`, `ItemId`, `WarehouseName` (≤200), `ItemCode` (≤64), `ItemName` (≤200), `Quantity` (int), `UpdatedAt`. Унікальний `(WarehouseId, ItemId)`, індекси `Quantity`, `WarehouseId`, `ItemName`.
+* [x] `StockMovementReadModel`: `MovementId` (PK, = `inventory."StockMovements"."Id"`), `Type` (string), `Quantity`, `CreatedBy` (≤256), `CreatedAt`, `ItemId`, `ItemCode`, `ItemName`, `SourceWarehouseId`, `SourceWarehouseName`, `TargetWarehouseId?`, `TargetWarehouseName?`, `Reference?` (≤100, зі Stage 20), `ProjectedAt`. Індекси `CreatedAt`, `Type`, `SourceWarehouseId`, `TargetWarehouseId`.
+* [x] `OrderReadModel`: `OrderId` (PK), `UserId`, `CustomerId?`, `CustomerName` (≤200), `CustomerPhone` (≤32), `Status` (string), `WarehouseId`, `WarehouseName` (≤200), `TotalAmount` (`numeric(14,2)`), `ItemsCount`, `CreatedAt`, `UpdatedAt`. Індекси `(Status, CreatedAt)`, `CreatedAt`, `CustomerId`.
+* [x] `ProjectionCheckpoint`: `Name` (PK), `LastSourceId?`, `LastSourceAt?`, `LastSuccessAt?`, `LastError?` (≤2000), `IsInitialized` (bool), `UpdatedAt`. Один рядок на проєкцію: `Items`, `Warehouses`, `StockLevels`, `StockMovements`, `Orders`.
+* [x] Fluent-конфігурації: `numeric(14,2)` для грошей, `HasConversion<string>()` для `StockMovementType` і `OrderStatus`, `timestamptz` для дат; без cross-schema FK; назви/коди зберігаються як снапшоти на момент проєкції.
+* [x] У міграції створити схему `analytics`, таблиці, індекси та стартові `ProjectionCheckpoints` з `IsInitialized = false`.
 
 ---
 
@@ -216,6 +216,7 @@
 * [ ] `OrderCreate`/`OrderList` не змінювати: `/api/orders` лишається на Sales, контракти Stage 21 збережені.
 * [ ] Оновити `stock-management.spec.ts`: після adjust/transfer локальний рядок оновлюється з POST-відповіді; інші спеки не мають зламатися.
 * [ ] Перевірити темну тему для таблиць залишків/рухів/дашборду; нових кольорів/селекторів не додавати.
+* [ ] Оновити Gitnexus ARCHITECTURE.md
 
 ---
 
