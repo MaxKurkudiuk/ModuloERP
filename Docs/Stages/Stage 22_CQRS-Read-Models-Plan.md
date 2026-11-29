@@ -141,7 +141,7 @@
   * читає чергу, на кожен job створює scope;
   * до 3 спроб із невеликим backoff; після невдачі логує, пише `ProjectionCheckpoint.LastError`, продовжує роботу;
   * `ProjectionMode=Inline` → worker нічого не робить (події викликають проєктор напряму).
-* [ ] `StockMovementProjectionWorker : BackgroundService`:
+* [x] `StockMovementProjectionWorker : BackgroundService`:
   * `PeriodicTimer` з `MovementPollSeconds` як safety net для пропущених подій;
   * викликає `ProjectPendingMovementsAsync`; `<= 0` — вимкнений у тестах.
 * [ ] Обробники подій у `ERP.Modules.Analytics/EventHandlers`:

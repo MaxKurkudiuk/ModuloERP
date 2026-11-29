@@ -1,15 +1,15 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types + ReadModelProjector + ReadModelProjectionWorker done)
+## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types + ReadModelProjector + ReadModelProjectionWorker + StockMovementProjectionWorker done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
 Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–3 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it;
-Step 4's queue, job types, `ReadModelProjector`, and `ReadModelProjectionWorker`
-checkboxes done — the remaining Step 4 checkboxes are
-`StockMovementProjectionWorker` and the event handlers).
+Step 4's queue, job types, `ReadModelProjector`, `ReadModelProjectionWorker` and
+`StockMovementProjectionWorker` checkboxes done — the remaining Step 4 checkboxes are
+the event handlers).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -120,9 +120,11 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.Modules.Inventory/Services/InventoryService.cs` (mediator/logger, warehouse/stock events)
 - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
 
-**Step 4 — projection queue + job types + ReadModelProjector + ReadModelProjectionWorker (checkboxes 1–4)**
-(2026-11-29; queue part committed as `5daa934`, job types as `f3493cc`,
-`ReadModelProjector` as `9fe83e8`; the `ReadModelProjectionWorker` is uncommitted,
+**Step 4 — projection queue + job types + ReadModelProjector + ReadModelProjectionWorker + StockMovementProjectionWorker (checkboxes 1–5)**
+(2026-11-29; committed as `eba7d6d` (queue), `3bbee0e` (job types), `494ba26`
+(`ReadModelProjector`), `94783ad` (`ReadModelProjectionWorker`) — the commit titles are
+shifted one position relative to their content (e.g. `3bbee0e` carries the queue title),
+but the user approved them as-is; the `StockMovementProjectionWorker` is uncommitted,
 pending approval)
 
 - `Projections/ReadModelJob.cs` — abstract record with an abstract
@@ -192,7 +194,7 @@ pending approval)
 - `detect-changes --scope all` → low risk, 1 symbol (`AnalyticsExtension`),
   0 affected processes.
 
-**ReadModelProjectionWorker (checkbox 4, spec lines 140–143)** — implemented, uncommitted.
+**ReadModelProjectionWorker (checkbox 4, spec lines 140–143)** — committed as `94783ad`.
 
 - `ERP.API/BackgroundServices/ReadModelProjectionWorker.cs` (new) — `BackgroundService`
   (same location/pattern as `ReorderBackgroundService`); drains `IReadModelQueue` and
@@ -215,28 +217,59 @@ pending approval)
   No frontend code changed.
 - `detect-changes --scope all` → low risk, 3 files / 5 symbols, 0 affected processes.
 
+**StockMovementProjectionWorker (checkbox 5, spec lines 144–146)** — implemented, uncommitted.
+
+- `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new) — `BackgroundService`
+  (same location/pattern as `ReorderBackgroundService`); a `PeriodicTimer` fires every
+  `Analytics:MovementPollSeconds` (safety net for missed events) and each tick drains
+  pending stock movements via `IReadModelProjector.ProjectPendingMovementsAsync()` in
+  its own DI scope through the scoped projector.
+- `MovementPollSeconds <= 0` → logs "disabled" and returns immediately (the
+  integration-test configuration); registered unconditionally so the interval can be
+  flipped without code changes. It runs in both projection modes: in Inline mode the
+  events project directly and this sweep only covers the missed movements.
+- A failed sweep logs a warning and is retried on the next tick (no retry loop);
+  `OperationCanceledException` during shutdown is swallowed so the host stops cleanly.
+- **BCL note (important for future `PeriodicTimer` usage):** this .NET 10.0.12
+  installation ships a non-standard `PeriodicTimer` — the async wait is named
+  `WaitForNextTickAsync(CancellationToken)` and returns `ValueTask<bool>` (the standard
+  name is `WaitForNextTimerAsync`); the constructor and `Dispose` work. Verified in a
+  temp console project against the runtime.
+- Registered in `AnalyticsExtension` with `AddHostedService<StockMovementProjectionWorker>()`.
+- Verification: `dotnet build ERP.API` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **222/222** (the fixture runs
+  `Analytics:MovementPollSeconds=0`, so the worker logs "disabled" and the test host
+  verifies registration via startup only). No frontend code changed.
+
 ### Modified files (Stage 22, step 4)
 
-- Committed as `5daa934`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
+- Committed as `eba7d6d`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
   `ERP.API/Extensions/AnalyticsExtension.cs` (singleton registration, comment)
-- Committed as `f3493cc`: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new),
+- Committed as `3bbee0e`: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new),
   `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (job-types checkbox)
-- Committed as `9fe83e8`: `ERP.Modules.Analytics/Projections/{IReadModelProjector,ReadModelProjector}.cs` (new),
+- Committed as `494ba26`: `ERP.Modules.Analytics/Projections/{IReadModelProjector,ReadModelProjector}.cs` (new),
   `ERP.API/Extensions/AnalyticsExtension.cs` (scoped registration),
   `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (ReadModelProjector checkbox)
+- Committed as `94783ad`: `ERP.API/BackgroundServices/ReadModelProjectionWorker.cs` (new),
+  `ERP.Modules.Analytics/Projections/{IReadModelQueue,ReadModelQueue}.cs` (`ReadAsync` for the worker),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<ReadModelProjectionWorker>`),
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (worker checkbox)
 - Uncommitted (pending commit approval):
-  - `ERP.API/BackgroundServices/ReadModelProjectionWorker.cs` (new)
-  - `ERP.Modules.Analytics/Projections/{IReadModelQueue,ReadModelQueue}.cs` (`ReadAsync` for the worker)
-  - `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<ReadModelProjectionWorker>`)
-  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (worker checkbox)
+  - `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new)
+  - `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<StockMovementProjectionWorker>`)
+  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (StockMovementProjectionWorker checkbox)
 
 ### Next step (Stage 22)
 
-1. Commit the `ReadModelProjectionWorker` files above once the user approves the summary.
-2. Step 4 — remaining checkboxes: `StockMovementProjectionWorker` (PeriodicTimer with
-   `MovementPollSeconds`) and the event handlers (Items, Warehouses, StockLevels,
-   Orders, PurchaseOrderReceived). Before editing, re-run impact analysis on the
-   Inventory/Sales service methods and the existing event handlers.
+1. Commit the `StockMovementProjectionWorker` files above (new worker + `AnalyticsExtension`
+   registration + this docs update) once the user approves the summary — commit message
+   `22.4 Add StockMovementProjectionWorker safety-net sweep`.
+2. Step 4 — remaining checkbox: event handlers in `ERP.Modules.Analytics/EventHandlers`
+   (Items, Warehouses, StockLevels, Orders, PurchaseOrderReceived, inline vs Background).
+   Before editing, re-run impact analysis on the Inventory/Sales service methods and the
+   existing event handlers.
+3. Step 4, last checkbox: after-commit movements projection for adjust/transfer/order/
+   purchase (spec line 156).
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 

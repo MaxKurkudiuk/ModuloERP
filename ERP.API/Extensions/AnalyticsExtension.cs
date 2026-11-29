@@ -24,5 +24,9 @@ public static class AnalyticsExtension
         builder.Services.AddSingleton<IReadModelQueue, ReadModelQueue>();
 
         builder.Services.AddHostedService<ReadModelProjectionWorker>();
+
+        // Safety-net sweep of the stock-movement journal (Step 4); disabled in
+        // tests via Analytics:MovementPollSeconds=0.
+        builder.Services.AddHostedService<StockMovementProjectionWorker>();
     }
 }
