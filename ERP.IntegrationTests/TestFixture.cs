@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
+using ERP.Modules.Analytics.Data;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
@@ -55,6 +56,11 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("Purchasing:AutoReorderEnabled", "false");
             // RFM refresh must only happen through events or explicit calls.
             builder.UseSetting("Crm:SegmentRefreshEnabled", "false");
+            // Stage 22: project inline so a GET after a POST sees the read model,
+            // and keep the movement safety-net sweep/backfill out of the run.
+            builder.UseSetting("Analytics:ProjectionMode", "Inline");
+            builder.UseSetting("Analytics:MovementPollSeconds", "0");
+            builder.UseSetting("Analytics:AutoBackfill", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -67,6 +73,8 @@ public class TestFixture : IAsyncLifetime
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
+        // Analytics goes last: its read models project the source schemas.
+        await services.GetRequiredService<AnalyticsDbContext>().Database.MigrateAsync();
 
         Client = Factory.CreateClient();
     }
