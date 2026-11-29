@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace ERP.Modules.Analytics.Projections;
 
 /// <summary>
@@ -16,4 +18,11 @@ public interface IReadModelQueue
 
     /// <summary>Number of jobs currently waiting to be projected.</summary>
     int PendingCount { get; }
+
+    /// <summary>
+    /// Waits for and returns the next job. The worker is the single consumer
+    /// of the queue; throws <see cref="OperationCanceledException"/> when the
+    /// <paramref name="cancellationToken"/> is cancelled.
+    /// </summary>
+    ValueTask<ReadModelJob> ReadAsync(CancellationToken cancellationToken);
 }

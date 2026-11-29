@@ -77,6 +77,15 @@ public sealed class ReadModelQueue : IReadModelQueue
     /// <summary>Number of jobs currently waiting to be projected.</summary>
     public int PendingCount => _channel.Reader.Count;
 
+    /// <summary>
+    /// Waits for and returns the next job. The worker is the single consumer
+    /// of the queue (the underlying channel is created with
+    /// <c>SingleReader = true</c>); throws <see cref="OperationCanceledException"/>
+    /// when the token is cancelled.
+    /// </summary>
+    public ValueTask<ReadModelJob> ReadAsync(CancellationToken cancellationToken)
+        => _channel.Reader.ReadAsync(cancellationToken);
+
     private async Task MarkDegradedAsync(string projectionName)
     {
         try

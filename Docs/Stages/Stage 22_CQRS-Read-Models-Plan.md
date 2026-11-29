@@ -137,7 +137,7 @@
   * `ProjectOrderAsync(OrderId)`: read-only читає `sales.Orders` + `OrderItems`; upsert `OrderReadModels` (`CustomerName`/`Phone` зі Stage 21, fallback `—`, `ItemsCount`, `WarehouseName` з read-model складу); додатково оновлює `StockLevelReadModels` для складу/товарів замовлення (бо замовлення вже commit-нуло списання/повернення).
   * `ProjectPendingMovementsAsync()`: читає `ProjectionCheckpoints["StockMovements"]`, потім `inventory.StockMovements` з `Id > LastSourceId` батчами; підтягує назви товарів/складів; upsert `StockMovementReadModels` за `MovementId`; оновлює checkpoint до максимального `Id`.
   * Усі операції — `AsNoTracking` для source, upsert — у `AnalyticsDbContext`; duplicates не створюють дублів.
-* [ ] `ReadModelProjectionWorker : BackgroundService`:
+* [x] `ReadModelProjectionWorker : BackgroundService`:
   * читає чергу, на кожен job створює scope;
   * до 3 спроб із невеликим backoff; після невдачі логує, пише `ProjectionCheckpoint.LastError`, продовжує роботу;
   * `ProjectionMode=Inline` → worker нічого не робить (події викликають проєктор напряму).
