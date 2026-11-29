@@ -1,11 +1,11 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Step 1 done)
+## Current work: Stage 22 — CQRS read models (Steps 1–3 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
-Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 1 of 7 done; Step 2
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–3 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
@@ -78,11 +78,50 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.IntegrationTests/TestFixture.cs` (Analytics migration + inline settings)
 - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
 
+**Step 3 — write-side invalidation events** (2026-11-29, uncommitted)
+
+- New Core notifications:
+  - `ItemChangedEvent` (+ `ItemChangeType.Created/Updated`) — id, code, name,
+    base price, change type, `OccurredAt`.
+  - `WarehouseChangedEvent` (+ `WarehouseChangeType.Created/Updated/Deleted`) — id,
+    name, location, change type, `OccurredAt`.
+  - `StockLevelChangedEvent` — only `WarehouseId`/`ItemId`/`OccurredAt`; projectors
+    re-read the source row, so a replay cannot resurrect an old quantity.
+- `CatalogService` now injects `IMediator` + `ILogger<CatalogService>` and publishes
+  `ItemChangedEvent(Created)` after `SaveChangesAsync`.
+- `InventoryService` now injects `IMediator` + `ILogger<InventoryService>`:
+  - warehouse create/update/delete publish `WarehouseChangedEvent` with the matching
+    `ChangeType` (delete carries the pre-delete snapshot);
+  - `AdjustStockAsync` publishes one `StockLevelChangedEvent` after `SaveChangesAsync`;
+  - `TransferStockAsync` publishes both legs only **after** `CommitAsync`, so a
+    rolled-back transfer invalidates nothing.
+- Every publish goes through a small helper that catches and logs. This is required
+  because `AuditNotificationPublisher` rethrows handler failures; a projection problem
+  must never turn a committed write into a 500. The same rule applies to the Analytics
+  handlers added in Steps 5–6.
+- Order/purchase events are **not** duplicated: Analytics will consume the existing
+  post-commit `OrderCommittedEvent`, `OrderStatusChangedCommittedEvent`,
+  `OrderCancelledCommittedEvent` and `PurchaseOrderReceivedEvent`.
+- Added the `ERP.Core/CQRS/IQuery<out TResponse> : IRequest<TResponse>` marker for the
+  read-side queries introduced in Step 5.
+- No migration. Verification: `dotnet build ModuloERP.slnx` clean;
+  `dotnet test ERP.IntegrationTests` → **222/222**. No new tests in this step because
+  the events have no consumers until Steps 4–5; those steps assert the end-to-end
+  projection behavior.
+
+### Modified files (Stage 22, step 3)
+
+- `ERP.Core/Events/{ItemChangedEvent,WarehouseChangedEvent,StockLevelChangedEvent}.cs`, new
+- `ERP.Core/CQRS/IQuery.cs`, new
+- `ERP.Core/Services/CatalogService.cs` (mediator/logger, post-commit publish)
+- `ERP.Modules.Inventory/Services/InventoryService.cs` (mediator/logger, warehouse/stock events)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
 ### Next step (Stage 22)
 
-Step 3 — write-side invalidation events in `ERP.Core/Events`, followed by Step 4
-(queue/projector/workers). Before Step 4, re-run impact analysis on `AnalyticsService`
-and the Inventory/Sales event handlers.
+Step 4 — the asynchronous projection pipeline (`IReadModelQueue`, `ReadModelProjector`,
+the two hosted workers and the DI registrations deferred from Step 1). Before editing,
+re-run impact analysis on `AnalyticsService` and the Inventory/Sales event handlers.
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 

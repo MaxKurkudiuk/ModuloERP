@@ -1,15 +1,24 @@
 using ERP.Core.Data;
+using ERP.Core.Events;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Inventory.DTOs;
 using ERP.Modules.Inventory.Entities;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Inventory.Services;
 
-public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext coreDb) : IInventoryService
+public class InventoryService(
+    InventoryDbContext inventoryDb,
+    CoreDbContext coreDb,
+    IMediator mediator,
+    ILogger<InventoryService> logger) : IInventoryService
 {
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
     private readonly CoreDbContext _coreDb = coreDb;
+    private readonly IMediator _mediator = mediator;
+    private readonly ILogger<InventoryService> _logger = logger;
 
     public async Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync() 
         => await _inventoryDb.Warehouses
@@ -37,6 +46,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         await EnsureNameUniqueAsync(warehouse.Name.Trim(), null);
         _inventoryDb.Warehouses.Add(warehouse);
         await _inventoryDb.SaveChangesAsync();
+        await PublishWarehouseChangedAsync(warehouse, WarehouseChangeType.Created);
         return ToDto(warehouse);
     }
 
@@ -52,6 +62,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         warehouse.Name = name;
         warehouse.Location = dto.Location.Trim();
         await _inventoryDb.SaveChangesAsync();
+        await PublishWarehouseChangedAsync(warehouse, WarehouseChangeType.Updated);
         return ToDto(warehouse);
     }
 
@@ -70,6 +81,9 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
 
         _inventoryDb.Warehouses.Remove(warehouse);
         await _inventoryDb.SaveChangesAsync();
+        // The entity still carries the pre-delete snapshot, which is exactly what
+        // the read model needs to remove the row and its denormalized names.
+        await PublishWarehouseChangedAsync(warehouse, WarehouseChangeType.Deleted);
     }
 
     private async Task EnsureNameUniqueAsync(string name, int? excludeId)
@@ -247,6 +261,7 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         });
 
         await _inventoryDb.SaveChangesAsync();
+        await PublishStockLevelChangedAsync(dto.WarehouseId, dto.ItemId);
 
         var item = await _coreDb.Items
             .AsNoTracking()
@@ -324,6 +339,11 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
             await _inventoryDb.SaveChangesAsync();
             await transaction.CommitAsync();
 
+            // Post-commit only: a rolled-back transfer must not invalidate
+            // anything, so both legs are published after the commit.
+            await PublishStockLevelChangedAsync(dto.FromWarehouseId, dto.ItemId);
+            await PublishStockLevelChangedAsync(dto.ToWarehouseId, dto.ItemId);
+
             var item = await _coreDb.Items
                 .AsNoTracking()
                 .FirstOrDefaultAsync(i => i.Id == dto.ItemId);
@@ -351,6 +371,53 @@ public class InventoryService(InventoryDbContext inventoryDb, CoreDbContext core
         Name = warehouse.Name,
         Location = warehouse.Location,
     };
+
+    // Stage 22: projections are eventual and must never break the write path.
+    // AuditNotificationPublisher rethrows handler failures, so every publish is
+    // wrapped here; a lost invalidation is repaired by the rebuild/reconcile step.
+    private async Task PublishWarehouseChangedAsync(Warehouse warehouse, WarehouseChangeType changeType)
+    {
+        try
+        {
+            await _mediator.Publish(new WarehouseChangedEvent
+            {
+                WarehouseId = warehouse.Id,
+                Name = warehouse.Name,
+                Location = warehouse.Location,
+                ChangeType = changeType,
+                OccurredAt = DateTime.UtcNow,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish WarehouseChangedEvent ({ChangeType}) for warehouse {WarehouseId}.",
+                changeType,
+                warehouse.Id);
+        }
+    }
+
+    private async Task PublishStockLevelChangedAsync(int warehouseId, int itemId)
+    {
+        try
+        {
+            await _mediator.Publish(new StockLevelChangedEvent
+            {
+                WarehouseId = warehouseId,
+                ItemId = itemId,
+                OccurredAt = DateTime.UtcNow,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish StockLevelChangedEvent for warehouse {WarehouseId}, item {ItemId}.",
+                warehouseId,
+                itemId);
+        }
+    }
 
     private static string NormalizeActor(string createdBy)
         => string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim();

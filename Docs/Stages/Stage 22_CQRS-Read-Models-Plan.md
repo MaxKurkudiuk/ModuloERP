@@ -69,7 +69,7 @@
 
 ## 🔔 Крок 3. Події write-side для інвалідації read models
 
-* [ ] Додати в `ERP.Core/Events`:
+* [x] Додати в `ERP.Core/Events`:
   ```csharp
   public enum ItemChangeType { Created, Updated }
   public enum WarehouseChangeType { Created, Updated, Deleted }
@@ -100,17 +100,17 @@
       public DateTime OccurredAt { get; init; }
   }
   ```
-* [ ] `CatalogService.CreateItemAsync`: після `SaveChangesAsync` публікувати `ItemChangedEvent` (`Created`). Публікацію обгорнути в `try/catch` + `ILogger`; товар уже створений, тому збій проєкції не повертає 500.
-* [ ] `InventoryService.CreateWarehouseAsync`/`UpdateWarehouseAsync`/`DeleteWarehouseAsync`: після `SaveChangesAsync` публікувати `WarehouseChangedEvent` з фактичним `ChangeType`; для delete — дані складу до видалення.
-* [ ] `InventoryService.AdjustStockAsync`: після `SaveChangesAsync` публікувати один `StockLevelChangedEvent` для `(WarehouseId, ItemId)`.
-* [ ] `InventoryService.TransferStockAsync`: після `CommitAsync` публікувати два `StockLevelChangedEvent` — для source і target. До commit події не публікувати.
-* [ ] Події `OrderCommittedEvent`, `OrderStatusChangedCommittedEvent`, `OrderCancelledCommittedEvent` і `PurchaseOrderReceivedEvent` не дублювати в Inventory: Analytics слухає наявні post-commit події. Якщо Stage 19/20/21 ще не реалізовано на момент старту — створити відповідні події в Core і публікувати їх саме після commit.
-* [ ] Додати в `ERP.Core/CQRS/IQuery.cs` маркер:
+* [x] `CatalogService.CreateItemAsync`: після `SaveChangesAsync` публікувати `ItemChangedEvent` (`Created`). Публікацію обгорнути в `try/catch` + `ILogger`; товар уже створений, тому збій проєкції не повертає 500.
+* [x] `InventoryService.CreateWarehouseAsync`/`UpdateWarehouseAsync`/`DeleteWarehouseAsync`: після `SaveChangesAsync` публікувати `WarehouseChangedEvent` з фактичним `ChangeType`; для delete — дані складу до видалення.
+* [x] `InventoryService.AdjustStockAsync`: після `SaveChangesAsync` публікувати один `StockLevelChangedEvent` для `(WarehouseId, ItemId)`.
+* [x] `InventoryService.TransferStockAsync`: після `CommitAsync` публікувати два `StockLevelChangedEvent` — для source і target. До commit події не публікувати.
+* [x] Події `OrderCommittedEvent`, `OrderStatusChangedCommittedEvent`, `OrderCancelledCommittedEvent` і `PurchaseOrderReceivedEvent` не дублювати в Inventory: Analytics слухає наявні post-commit події. Якщо Stage 19/20/21 ще не реалізовано на момент старту — створити відповідні події в Core і публікувати їх саме після commit.
+* [x] Додати в `ERP.Core/CQRS/IQuery.cs` маркер:
   ```csharp
   public interface IQuery<out TResponse> : IRequest<TResponse>;
   ```
   Query-запити реалізують `IQuery<T>`, обробники — `IRequestHandler<TQuery, TResponse>`; `LoggingBehavior` уже логує `Send`.
-* [ ] Перевірити, що `AuditNotificationPublisher` не ламає API: обробники Analytics ніколи не кидають виняток назовні, а лише логують і ставлять/оновлюють job.
+* [x] Перевірити, що `AuditNotificationPublisher` не ламає API: обробники Analytics ніколи не кидають виняток назовні, а лише логують і ставлять/оновлюють job.
 
 ---
 
