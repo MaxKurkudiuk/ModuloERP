@@ -1,15 +1,14 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types + ReadModelProjector + ReadModelProjectionWorker + StockMovementProjectionWorker done)
+## Current work: Stage 22 — CQRS read models (Steps 1–4 done; Step 5 — MediatR queries + controller switch-over — next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
-Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–3 done; Step 2
-was folded into Step 1 because the context/migration cannot compile without it;
-Step 4's queue, job types, `ReadModelProjector`, `ReadModelProjectionWorker` and
-`StockMovementProjectionWorker` checkboxes done — the remaining Step 4 checkboxes are
-the event handlers).
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–4 done; Step 2
+was folded into Step 1 because the context/migration cannot compile without it; all
+Step 4 checkboxes done — the event handlers and the `ReadModelProjectionTests` backend
+test plan).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -122,10 +121,10 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 
 **Step 4 — projection queue + job types + ReadModelProjector + ReadModelProjectionWorker + StockMovementProjectionWorker (checkboxes 1–5)**
 (2026-11-29; committed as `eba7d6d` (queue), `3bbee0e` (job types), `494ba26`
-(`ReadModelProjector`), `94783ad` (`ReadModelProjectionWorker`) — the commit titles are
-shifted one position relative to their content (e.g. `3bbee0e` carries the queue title),
-but the user approved them as-is; the `StockMovementProjectionWorker` is uncommitted,
-pending approval)
+(`ReadModelProjector`), `94783ad` (`ReadModelProjectionWorker`), `edf11bc`
+(`StockMovementProjectionWorker`) — the commit titles are shifted one position relative
+to their content (e.g. `3bbee0e` carries the queue title), but the user approved them
+as-is)
 
 - `Projections/ReadModelJob.cs` — abstract record with an abstract
   `ProjectionName` (identifies which checkpoint owns the job, so the queue can mark
@@ -217,7 +216,47 @@ pending approval)
   No frontend code changed.
 - `detect-changes --scope all` → low risk, 3 files / 5 symbols, 0 affected processes.
 
-**StockMovementProjectionWorker (checkbox 5, spec lines 144–146)** — implemented, uncommitted.
+**StockMovementProjectionWorker (checkbox 5, spec lines 144–146)** — committed as
+`edf11bc`.
+
+**Step 4 — event handlers (checkboxes 6–7, spec lines 147–156)** — implemented, uncommitted.
+
+- Seven handlers in `ERP.Modules.Analytics/EventHandlers/`, all with primary-constructor
+  injection of `IReadModelProjector` (scoped), `IReadModelQueue` (singleton),
+  `IOptions<AnalyticsOptions>`, `ILogger<T>`; each wraps the projection in `try/catch`
+  that logs and swallows so a projection failure never becomes an HTTP 500. `Inline` mode
+  (`options.Value.IsInline`) awaits the projector directly; `Background` uses
+  `TryEnqueue`.
+  - `ItemChangedEventHandler` → `ProjectItemJob` (`ItemChangedEvent`).
+  - `WarehouseChangedEventHandler` → `ProjectWarehouseJob` (`WarehouseChangedEvent`).
+  - `StockLevelChangedEventHandler` → `ProjectStockLevelJob` + `ProjectMovementsJob`
+    (`StockLevelChangedEvent`).
+  - `OrderCommittedEventHandler` → `ProjectOrderJob` + `ProjectMovementsJob`
+    (`OrderCommittedEvent`).
+  - `OrderStatusChangedCommittedEventHandler` → `ProjectOrderJob`; `ProjectMovementsJob`
+    only when `NewStatus == OrderStatus.Cancelled.ToString()`
+    (`OrderStatusChangedCommittedEvent`).
+  - `OrderCancelledCommittedEventHandler` → `ProjectOrderJob` + `ProjectMovementsJob`
+    (idempotent with the status handler — `ProjectOrderAsync` is an upsert and the
+    movements drain is checkpoint-based) (`OrderCancelledCommittedEvent`).
+  - `PurchaseOrderReceivedEventHandler` → one `ProjectStockLevelJob` per line +
+    `ProjectMovementsJob` (`PurchaseOrderReceivedEvent`).
+- Spec line 156 (movements projection after commit) is satisfied by existing write paths:
+  `InventoryService` publishes `StockLevelChangedEvent` only after
+  `SaveChangesAsync`/`CommitAsync`, and the Sales/Purchasing committed events are published
+  post-commit — no write-side change needed.
+- `ReadModelProjectionTests` (`ERP.IntegrationTests/ReadModelProjectionTests.cs`, new) —
+  8 tests covering the spec's test plan (line 227): item/warehouse create →
+  `ItemReadModels`/`WarehouseReadModels`; adjust → stock level + inbound movement;
+  transfer → both stock levels + transfer movement; order create →
+  `OrderReadModels` (`Pending`, total, customer) + stock level; cancel → `Cancelled`
+  status + stock restored + inbound movement; purchase receipt → stock level + inbound
+  movement with `Reference = "PO-{id}"`; warehouse rename → names updated per the snapshot
+  policy (stock-level names refreshed, movement names kept).
+- Verification: `dotnet build ERP.API` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **230/230** (222 existing + 8 new).
+  `detect-changes --scope all` (with the new files staged) → low risk, 8 files, 0
+  affected processes. No frontend code changed.
 
 - `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new) — `BackgroundService`
   (same location/pattern as `ReorderBackgroundService`); a `PeriodicTimer` fires every
@@ -255,21 +294,25 @@ pending approval)
   `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<ReadModelProjectionWorker>`),
   `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (worker checkbox)
 - Uncommitted (pending commit approval):
-  - `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new)
-  - `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<StockMovementProjectionWorker>`)
-  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (StockMovementProjectionWorker checkbox)
+  - `ERP.Modules.Analytics/EventHandlers/` — 7 new handler files
+    (`ItemChangedEventHandler`, `WarehouseChangedEventHandler`,
+    `StockLevelChangedEventHandler`, `OrderCommittedEventHandler`,
+    `OrderStatusChangedCommittedEventHandler`, `OrderCancelledCommittedEventHandler`,
+    `PurchaseOrderReceivedEventHandler`)
+  - `ERP.IntegrationTests/ReadModelProjectionTests.cs` (new, 8 tests)
+  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (handler +
+    test-plan checkboxes)
 
 ### Next step (Stage 22)
 
-1. Commit the `StockMovementProjectionWorker` files above (new worker + `AnalyticsExtension`
-   registration + this docs update) once the user approves the summary — commit message
-   `22.4 Add StockMovementProjectionWorker safety-net sweep`.
-2. Step 4 — remaining checkbox: event handlers in `ERP.Modules.Analytics/EventHandlers`
-   (Items, Warehouses, StockLevels, Orders, PurchaseOrderReceived, inline vs Background).
-   Before editing, re-run impact analysis on the Inventory/Sales service methods and the
-   existing event handlers.
-3. Step 4, last checkbox: after-commit movements projection for adjust/transfer/order/
-   purchase (spec line 156).
+1. Commit the uncommitted Step 4 files above once the user approves the summary —
+   proposed commits (each ≤5–10 files):
+   - `22.4 Add read-model event handlers` (7 handlers + spec + STATE.md)
+   - `22.4 Add ReadModelProjectionTests` (`ReadModelProjectionTests.cs` + spec + STATE.md)
+2. Step 5 — MediatR queries and controller switch-over (spec lines 160–176):
+   `GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetStockLevelsQuery`,
+   `GetStockMovementsQuery` over the read models, `AnalyticsController` switch-over,
+   `ReadModelQueryTests` (line 233).
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 

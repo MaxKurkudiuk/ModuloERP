@@ -144,7 +144,7 @@
 * [x] `StockMovementProjectionWorker : BackgroundService`:
   * `PeriodicTimer` з `MovementPollSeconds` як safety net для пропущених подій;
   * викликає `ProjectPendingMovementsAsync`; `<= 0` — вимкнений у тестах.
-* [ ] Обробники подій у `ERP.Modules.Analytics/EventHandlers`:
+* [x] Обробники подій у `ERP.Modules.Analytics/EventHandlers`:
   * `ItemChangedEventHandler` → `ProjectItemJob`;
   * `WarehouseChangedEventHandler` → `ProjectWarehouseJob`;
   * `StockLevelChangedEventHandler` → `ProjectStockLevelJob` + `ProjectMovementsJob`;
@@ -153,7 +153,7 @@
   * `OrderCancelledCommittedEventHandler` → `ProjectOrderJob` + `ProjectMovementsJob` (ідемпотентно з попереднім);
   * `PurchaseOrderReceivedEventHandler` → `ProjectStockLevelJob` для кожної позиції + `ProjectMovementsJob`.
   * Кожен handler: `try/catch` + `ILogger`; в `Inline` — `await` відповідного проєктора; в `Background` — `TryEnqueue`. Виняток проєкції не повинен ламати Sales/Inventory/Purchasing HTTP-відповідь.
-* [ ] Після `adjust`/`transfer`/order/purchase проєкція рухів запускається після commit; це виключає фантомні `StockMovementReadModels` при rollback.
+* [x] Після `adjust`/`transfer`/order/purchase проєкція рухів запускається після commit; це виключає фантомні `StockMovementReadModels` при rollback.
 
 ---
 
@@ -224,7 +224,7 @@
 
 ### Backend
 
-* [ ] `ReadModelProjectionTests`:
+* [x] `ReadModelProjectionTests`:
   * створення item/warehouse через API → `ItemReadModels`/`WarehouseReadModels` оновлені (inline);
   * adjust/transfer → `StockLevelReadModels` і `StockMovementReadModels` оновлені;
   * order create → `OrderReadModels` зі статусом `Pending`, сумою/клієнтом; cancel → статус `Cancelled`, залишки повернуті;
