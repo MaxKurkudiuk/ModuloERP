@@ -116,7 +116,7 @@
 
 ## ⚙️ Крок 4. Асинхронний конвеєр проєкцій
 
-* [ ] `IReadModelQueue` (singleton) на базі `Channel<ReadModelJob>`:
+* [x] `IReadModelQueue` (singleton) на базі `Channel<ReadModelJob>`:
   * `bool TryEnqueue(ReadModelJob job)`;
   * `int PendingCount`;
   * bounded capacity з `Analytics:QueueCapacity`, `FullMode = DropWrite`, `SingleReader = true`.
