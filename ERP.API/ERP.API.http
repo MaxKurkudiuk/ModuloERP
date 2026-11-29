@@ -45,16 +45,6 @@ Content-Type: application/json
   "password": "Worker123!"
 }
 
-### WeatherForecast (any authenticated user, 401 without token)
-GET {{ERP.API_HostAddress}}/user-test/
-Accept: application/json
-Authorization: Bearer {{token}}
-
-### Admin-only (Admin role required, 403 for Worker)
-GET {{ERP.API_HostAddress}}/admin-only/
-Accept: application/json
-Authorization: Bearer {{token}}
-
 ### --- Purchasing (Stage 20) ---
 # Purchasing is Admin/Manager only: use the Admin token from "Login Admin"
 # above (@token). The same calls return 403 with a WarehouseWorker token and
