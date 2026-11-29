@@ -1,13 +1,13 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue done)
+## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
 Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–3 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it;
-Step 4's queue checkbox done, the rest of Step 4 pending).
+Step 4's queue + job-types checkboxes done, the rest of Step 4 pending).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -118,7 +118,8 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.Modules.Inventory/Services/InventoryService.cs` (mediator/logger, warehouse/stock events)
 - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
 
-**Step 4 — projection queue (first checkbox only)** (2026-11-29, uncommitted)
+**Step 4 — projection queue + job types (checkboxes 1–2)** (2026-11-29; queue part
+committed as `5daa934`)
 
 - `Projections/ReadModelJob.cs` — abstract record with an abstract
   `ProjectionName` (identifies which checkpoint owns the job, so the queue can mark
@@ -136,6 +137,11 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   `ProjectionCheckpoint.LastError` + `UpdatedAt`; failures are logged, never thrown.
 - Registered in `AnalyticsExtension` as `AddSingleton<IReadModelQueue, ReadModelQueue>`;
   the stale "Steps 4 and 6" comment was updated.
+- `Projections/ReadModelJobs.cs` (new, uncommitted) — the five concrete job types
+  from the spec (`ProjectItemJob`, `ProjectWarehouseJob`, `ProjectStockLevelJob`,
+  `ProjectOrderJob`, `ProjectMovementsJob`); each implements `ProjectionName` with
+  the matching `ProjectionNames.*` constant so a dropped job marks the right
+  checkpoint as degraded.
 - **Environment note (important for future Channels usage):** this .NET 10.0.12
   installation ships a non-standard `System.Threading.Channels` — the enum is
   `BoundedChannelFullMode` (`Wait`/`DropNewest`/`DropOldest`/`DropWrite`; there is no
@@ -143,8 +149,8 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   (`Writer.TryWrite(item)`, `Reader.Count`); the standard `Channel<T>.TryWrite`/`Count`
   do not exist. The runtime assembly matches the reference pack, so the custom API
   works at runtime.
-- Out of scope (per the spec): the job types (lines 124–132), `ReadModelProjector`,
-  the two hosted workers, and the event handlers.
+- Out of scope (per the spec): `ReadModelProjector`, the two hosted workers,
+  and the event handlers.
 - Verification: `dotnet build ERP.API` clean; `dotnet test ERP.IntegrationTests`
   → **222/222** (full rebuild, so the new singleton is registered at host startup).
   No frontend code changed.
@@ -153,13 +159,14 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Modified files (Stage 22, step 4)
 
-- `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs`, new
-- `ERP.API/Extensions/AnalyticsExtension.cs` (singleton registration, comment)
-- `Docs/STATE.md`
+- Committed as `5daa934`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (singleton registration, comment)
+- Uncommitted: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new), `Docs/STATE.md`,
+  `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (job-types checkbox)
 
 ### Next step (Stage 22)
 
-Step 4 — remaining checkboxes: the job types, `ReadModelProjector`, the two hosted
+Step 4 — remaining checkboxes: `ReadModelProjector`, the two hosted
 workers (`ReadModelProjectionWorker`, `StockMovementProjectionWorker`) and the event
 handlers (Items, Warehouses, StockLevels, Orders, PurchaseOrderReceived). Before
 editing, re-run impact analysis on `AnalyticsService` and the Inventory/Sales event

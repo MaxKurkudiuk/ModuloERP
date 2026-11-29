@@ -121,7 +121,7 @@
   * `int PendingCount`;
   * bounded capacity з `Analytics:QueueCapacity`, `FullMode = DropWrite`, `SingleReader = true`.
   * Якщо черга переповнена — `ILogger.LogWarning`, позначити проєкцію як degraded; не блокувати HTTP-запит.
-* [ ] Типи job:
+* [x] Типи job:
   ```csharp
   public abstract record ReadModelJob;
   public sealed record ProjectItemJob(int ItemId, bool Deleted = false) : ReadModelJob;
