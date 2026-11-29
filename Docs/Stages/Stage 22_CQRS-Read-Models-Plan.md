@@ -130,7 +130,7 @@
   public sealed record ProjectOrderJob(int OrderId) : ReadModelJob;
   public sealed record ProjectMovementsJob : ReadModelJob;
   ```
-* [ ] `ReadModelProjector` (scoped):
+* [x] `ReadModelProjector` (scoped):
   * `ProjectItemAsync(ItemId)`: читає `CoreDbContext.Items`; upsert `ItemReadModels`; оновлює `ItemCode`/`ItemName` у `StockLevelReadModels`; `Deleted` — видаляє read-row (item delete у системі поки немає).
   * `ProjectWarehouseAsync(WarehouseId)`: читає `InventoryDbContext.Warehouses`; upsert/delete `WarehouseReadModels`; для delete — видаляє `StockLevelReadModels` цього складу (рухи лишаються).
   * `ProjectStockLevelAsync(WarehouseId, ItemId)`: читає `inventory.Stocks` абсолютне значення; якщо рядка немає — видаляє read-row; підтягує актуальні `ItemCode`/`ItemName`/`WarehouseName`. Upsert за `(WarehouseId, ItemId)`.

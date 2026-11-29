@@ -1,13 +1,14 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types done)
+## Current work: Stage 22 — CQRS read models (Steps 1–3 done; Step 4 queue + job types + ReadModelProjector done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
 Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–3 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it;
-Step 4's queue + job-types checkboxes done, the rest of Step 4 pending).
+Step 4's queue, job types, and `ReadModelProjector` checkboxes done — the remaining
+Step 4 checkboxes are the two hosted workers and the event handlers).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -118,8 +119,9 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.Modules.Inventory/Services/InventoryService.cs` (mediator/logger, warehouse/stock events)
 - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
 
-**Step 4 — projection queue + job types (checkboxes 1–2)** (2026-11-29; queue part
-committed as `5daa934`)
+**Step 4 — projection queue + job types + ReadModelProjector (checkboxes 1–3)**
+(2026-11-29; queue part committed as `5daa934`, job types as `f3493cc`; the
+`ReadModelProjector` itself is uncommitted, pending approval)
 
 - `Projections/ReadModelJob.cs` — abstract record with an abstract
   `ProjectionName` (identifies which checkpoint owns the job, so the queue can mark
@@ -137,8 +139,8 @@ committed as `5daa934`)
   `ProjectionCheckpoint.LastError` + `UpdatedAt`; failures are logged, never thrown.
 - Registered in `AnalyticsExtension` as `AddSingleton<IReadModelQueue, ReadModelQueue>`;
   the stale "Steps 4 and 6" comment was updated.
-- `Projections/ReadModelJobs.cs` (new, uncommitted) — the five concrete job types
-  from the spec (`ProjectItemJob`, `ProjectWarehouseJob`, `ProjectStockLevelJob`,
+- `Projections/ReadModelJobs.cs` (committed as `f3493cc`) — the five concrete job
+  types from the spec (`ProjectItemJob`, `ProjectWarehouseJob`, `ProjectStockLevelJob`,
   `ProjectOrderJob`, `ProjectMovementsJob`); each implements `ProjectionName` with
   the matching `ProjectionNames.*` constant so a dropped job marks the right
   checkpoint as degraded.
@@ -149,11 +151,42 @@ committed as `5daa934`)
   (`Writer.TryWrite(item)`, `Reader.Count`); the standard `Channel<T>.TryWrite`/`Count`
   do not exist. The runtime assembly matches the reference pack, so the custom API
   works at runtime.
-- Out of scope (per the spec): `ReadModelProjector`, the two hosted workers,
-  and the event handlers.
-- Verification: `dotnet build ERP.API` clean; `dotnet test ERP.IntegrationTests`
-  → **222/222** (full rebuild, so the new singleton is registered at host startup).
-  No frontend code changed.
+**ReadModelProjector (checkbox 3, spec lines 133–139)** — implemented, uncommitted.
+
+- `Projections/IReadModelProjector.cs` (new) — interface with the five project
+  methods; `Projections/ReadModelProjector.cs` (new) — scoped implementation,
+  injects `CoreDbContext`, `InventoryDbContext`, `SalesDbContext`,
+  `AnalyticsDbContext`, `IOptions<AnalyticsOptions>`,
+  `ILogger<ReadModelProjector>` (same pattern as `AnalyticsService`):
+  - `ProjectItemAsync(itemId, deleted = false)` — upserts `ItemReadModel`, refreshes
+    `ItemCode`/`ItemName` on affected `StockLevelReadModels`; when deleted, removes
+    the item read row.
+  - `ProjectWarehouseAsync(warehouseId, deleted = false)` — upserts/deletes
+    `WarehouseReadModel`; on delete also removes that warehouse's
+    `StockLevelReadModels` (movements are left untouched).
+  - `ProjectStockLevelAsync(warehouseId, itemId)` — reads the absolute
+    `inventory.Stocks` value; missing source row → delete read row; otherwise upsert
+    by `(WarehouseId, ItemId)` pulling current `ItemCode`/`ItemName`/`WarehouseName`.
+  - `ProjectOrderAsync(orderId)` — upserts `OrderReadModel` (`CustomerName`/`Phone`
+    from the Stage 21 snapshots with `—` fallback, `ItemsCount`, `WarehouseName` from
+    the warehouse read model), then refreshes stock levels for the order's
+    warehouse/items. Orders without a warehouse project with placeholder warehouse
+    `NoWarehouseId` (0) and `—` name, and skip the stock-level refresh.
+  - `ProjectPendingMovementsAsync()` — reads checkpoint `LastSourceId`, batches
+    `StockMovements` with `Id > LastSourceId` (`Analytics:RebuildBatchSize`, default
+    500), upserts `StockMovementReadModels` by `MovementId`, and advances the
+    checkpoint to the max processed `Id` in the same transaction.
+- All source reads use `AsNoTracking`; upserts are EF find-by-key + update (no raw
+  SQL / `ON CONFLICT` — no precedent in the codebase); deletions use the
+  `ExecuteDeleteAsync(query)` extension (this trimmed EF Core build has no
+  `RemoveAll` or `ExecuteDeleteAsync(predicate)`).
+- Registered in `AnalyticsExtension` as `AddScoped<IReadModelProjector, ReadModelProjector>()`.
+- Out of scope (per the spec): the two hosted workers and the event handlers.
+- Verification: `dotnet build ModuloERP.slnx` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **222/222**. Note: the test fixture runs
+  `Analytics:ProjectionMode=Inline`, so the queue/projector paths are not exercised
+  by the existing tests — registration is verified via host startup. No frontend code
+  changed.
 - `detect-changes --scope all` → low risk, 1 symbol (`AnalyticsExtension`),
   0 affected processes.
 
@@ -161,16 +194,21 @@ committed as `5daa934`)
 
 - Committed as `5daa934`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
   `ERP.API/Extensions/AnalyticsExtension.cs` (singleton registration, comment)
-- Uncommitted: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new), `Docs/STATE.md`,
-  `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (job-types checkbox)
+- Committed as `f3493cc`: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new),
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (job-types checkbox)
+- Uncommitted (pending commit approval):
+  - `ERP.Modules.Analytics/Projections/{IReadModelProjector,ReadModelProjector}.cs` (new)
+  - `ERP.API/Extensions/AnalyticsExtension.cs` (scoped registration)
+  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (ReadModelProjector checkbox)
 
 ### Next step (Stage 22)
 
-Step 4 — remaining checkboxes: `ReadModelProjector`, the two hosted
-workers (`ReadModelProjectionWorker`, `StockMovementProjectionWorker`) and the event
-handlers (Items, Warehouses, StockLevels, Orders, PurchaseOrderReceived). Before
-editing, re-run impact analysis on `AnalyticsService` and the Inventory/Sales event
-handlers.
+1. Commit the three Step 4-3 files above once the user approves the summary.
+2. Step 4 — remaining checkboxes: the two hosted workers
+   (`ReadModelProjectionWorker`, `StockMovementProjectionWorker`) and the event
+   handlers (Items, Warehouses, StockLevels, Orders, PurchaseOrderReceived). Before
+   editing, re-run impact analysis on `AnalyticsService` and the Inventory/Sales event
+   handlers.
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
