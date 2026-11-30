@@ -1,14 +1,14 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–4 done; Step 5 — MediatR queries + controller switch-over — next)
+## Current work: Stage 22 — CQRS read models (Steps 1–5 done; Step 6 — backfill/rebuild/reconcile — next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
-Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–4 done; Step 2
-was folded into Step 1 because the context/migration cannot compile without it; all
-Step 4 checkboxes done — the event handlers and the `ReadModelProjectionTests` backend
-test plan).
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–5 done; Step 2
+was folded into Step 1 because the context/migration cannot compile without it; Step 4
+shipped the projection pipeline and its tests; Step 5 moved every read endpoint onto the
+read models and retired the cross-schema read services).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -302,6 +302,42 @@ as-is)
   `Analytics:MovementPollSeconds=0`, so the worker logs "disabled" and the test host
   verifies registration via startup only). No frontend code changed.
 
+**Step 5 — MediatR read queries and controller switch-over** (2026-11-30, uncommitted)
+
+- `Queries/GetDashboardSummaryQuery.cs` — `ItemsCount`/`WarehousesCount`/`ActiveOrdersThisMonth`
+  from `ItemReadModels`/`WarehouseReadModels`/`OrderReadModels`; `monthStart` is built as
+  `DateTimeKind.Utc` (Npgsql rejects Unspecified against `timestamptz`).
+- `Queries/GetLowStockQuery.cs` — `StockLevelReadModels` filtered by threshold (default 5),
+  ordered by `Quantity` then read-row `Id`; names come from the denormalized snapshot.
+- `Queries/GetStockLevelsQuery.cs` — 404 gate on `WarehouseReadModels` (`KeyNotFoundException`
+  → middleware 404), then the warehouse's `StockLevelReadModels` ordered by `Id` mapped to
+  the existing `StockDto`. `StockDto.Id` is now the read-row id (opaque: the Angular
+  `StockRow` only uses `itemId`/names/quantity).
+- `Queries/GetStockMovementsQuery.cs` — reuses `StockMovementQuery` as the filter model
+  (same query-string contract), filters warehouse on either leg, type, from/to (with a
+  local `EnsureUtc`), clamps paging to 1..100, newest first by `CreatedAt`/`MovementId`;
+  `StockMovementDto.Id` maps to the source `MovementId`.
+- `Queries/GetReadModelStatusQuery.cs` + `DTOs/ReadModelStatusDto.cs` — counts, checkpoint
+  flags/timestamps, `LastError`, `IsHealthy` and movement lag (max source movement id
+  minus checkpoint — the only query that reads a source context, by design).
+- `AnalyticsController` → `IMediator` (`GetDashboardSummaryQuery`, `GetLowStockQuery`);
+  `StocksController` GETs → `GetStockLevelsQuery`/`GetStockMovementsQuery`, POSTs unchanged;
+  new `ReadModelsController` (`api/analytics/read-models`, `[Authorize(Roles="Admin")]`)
+  exposes `GET /status`. Rebuild/reconcile commands stay in Step 6.
+- Deleted `Services/IAnalyticsService.cs`, `Services/AnalyticsService.cs`, their DI
+  registration and the Inventory read methods `IInventoryService.GetStocksByWarehouseAsync`/
+  `GetMovementsAsync` (+ the now-unused `EnsureUtc`); `InventoryService._coreDb` stays for
+  the adjust/transfer responses.
+- Tests: `ReadModelQueryTests` (5 tests: projected stock rows + names, 404 for an unknown
+  warehouse, movement id mapping + type filter, paging + date filters incl. bare local
+  bounds, status 401/403/200 with all five projections); `AnalyticsSummaryTests` now seeds
+  source rows and projects them through `IReadModelProjector` before asserting deltas.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **238/238** (233 + 5 new). No frontend code changed (frontend switch-over is Step 7).
+- GitNexus: `detect-changes --scope all` → low risk, 0 affected processes (after the index
+  refresh the detector again over-matched shared symbol names; real surface is the four
+  switched endpoints, all covered by tests).
+
 ### Modified files (Stage 22, step 4)
 
 - Committed as `eba7d6d`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
@@ -316,34 +352,29 @@ as-is)
   `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<ReadModelProjectionWorker>`),
   `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (worker checkbox)
 - Uncommitted (pending commit approval):
-  - `ERP.Modules.Analytics/EventHandlers/` — 7 new handler files
-    (`ItemChangedEventHandler`, `WarehouseChangedEventHandler`,
-    `StockLevelChangedEventHandler`, `OrderCommittedEventHandler`,
-    `OrderStatusChangedCommittedEventHandler`, `OrderCancelledCommittedEventHandler`,
-    `PurchaseOrderReceivedEventHandler`)
-  - `ERP.IntegrationTests/ReadModelProjectionTests.cs` (new, 8 tests)
-  - `ERP.Modules.Analytics/Projections/{ReadModelQueue,ReadModelProjector,ReadModelJobs}.cs`,
-    `ERP.API/Extensions/AnalyticsExtension.cs`,
-    `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (review fixes: overflow
-    detection, movement gate, comments)
-  - `ERP.Modules.Analytics/Projections/MovementProjectionGate.cs` (new),
-    `ERP.IntegrationTests/ReadModelQueueTests.cs` (new, 3 tests)
-  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (handler +
-    test-plan checkboxes, queue/gate notes)
+  - `ERP.Modules.Analytics/Queries/{GetDashboardSummaryQuery,GetLowStockQuery,GetStockLevelsQuery,
+    GetStockMovementsQuery,GetReadModelStatusQuery}.cs` (new)
+  - `ERP.Modules.Analytics/DTOs/ReadModelStatusDto.cs` (new)
+  - `ERP.API/Controllers/{AnalyticsController,StocksController,ReadModelsController}.cs`
+  - `ERP.Modules.Inventory/Services/{IInventoryService,InventoryService}.cs` (read methods removed)
+  - `ERP.API/Extensions/AnalyticsExtension.cs` (`IAnalyticsService` registration removed)
+  - `ERP.Modules.Analytics/Services/{IAnalyticsService,AnalyticsService}.cs` (deleted)
+  - `ERP.IntegrationTests/{ReadModelQueryTests,AnalyticsSummaryTests}.cs`
+  - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 5 checkboxes)
 
 ### Next step (Stage 22)
 
-1. Commit the uncommitted Step 4 files above once the user approves the summary —
-   proposed commits (each ≤5–10 files):
-   - `22.4 Add read-model event handlers` (7 handlers + spec + STATE.md)
-   - `22.4 Add ReadModelProjectionTests` (`ReadModelProjectionTests.cs` + spec + STATE.md)
-   - `22.4 Detect queue overflow and serialize the movement drain` (queue, gate, projector,
-     extension, worker, job-file comment, spec + STATE.md)
-   - `22.4 Add ReadModelQueueTests` (`ReadModelQueueTests.cs` + STATE.md)
-2. Step 5 — MediatR queries and controller switch-over (spec lines 160–176):
-   `GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetStockLevelsQuery`,
-   `GetStockMovementsQuery` over the read models, `AnalyticsController` switch-over,
-   `ReadModelQueryTests` (line 233).
+1. Commit the uncommitted Step 5 files once the user approves the summary — proposed
+   slices (each ≤5–10 files):
+   - `22.5 Add read-model MediatR queries` (`Queries/*` + `ReadModelStatusDto` + spec + STATE.md)
+   - `22.5 Switch controllers to the read side` (`AnalyticsController`, `StocksController`,
+     `ReadModelsController`, `AnalyticsExtension`, deleted services, Inventory read methods)
+   - `22.5 Add ReadModelQueryTests` (`ReadModelQueryTests`, `AnalyticsSummaryTests` + STATE.md)
+2. Step 6 — backfill, rebuild, reconciliation and status (spec lines 184–203):
+   `ReadModelRebuildService`, `ReadModelReconciliationService`, rebuild/reconcile MediatR
+   commands + `ReadModelsController` actions, `AnalyticsBackfillHostedService`, then the
+   Step 6 tests.
+3. Step 7 — frontend switch-over (spec lines 206–219).
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
