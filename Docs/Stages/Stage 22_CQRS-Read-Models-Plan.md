@@ -159,25 +159,25 @@
 
 ## 🔎 Крок 5. MediatR-запити та перемикання контролерів
 
-* [ ] Створити `Queries/GetDashboardSummaryQuery.cs`:
+* [x] Створити `Queries/GetDashboardSummaryQuery.cs`:
   * `ItemsCount` — `ItemReadModels.CountAsync()`;
   * `WarehousesCount` — `WarehouseReadModels.CountAsync()`;
   * `ActiveOrdersThisMonth` — `OrderReadModels.CountAsync(o => o.Status != OrderStatus.Cancelled && o.CreatedAt >= monthStart)`.
   * Повертає наявний `AnalyticsSummaryDto` без зміни контракту.
-* [ ] `Queries/GetLowStockQuery.cs`: `StockLevelReadModels.Where(s => s.Quantity <= threshold).OrderBy(s => s.Quantity).ThenBy(s => s.Id)` → `LowStockItemDto`; threshold за замовчуванням 5.
-* [ ] `Queries/GetStockLevelsQuery.cs`: перевіряє наявність складу в `WarehouseReadModels` (інакше `KeyNotFoundException` → 404), повертає `StockDto` у тому самому порядку/формі, що й старий Inventory-метод.
-* [ ] `Queries/GetStockMovementsQuery.cs`: фільтри `warehouseId` (source або target), `type`, `from/to`, пагінація; повертає `PagedResult<StockMovementDto>`; `DateTime` нормалізувати в UTC, як у Stage 15.
-* [ ] `Queries/GetReadModelStatusQuery.cs`: повертає counts, `LastSuccessAt`, `LastError`, `IsInitialized`, lag для кожної проєкції.
-* [ ] Команди `/api/analytics/read-models/rebuild` і `/reconcile` реалізувати через MediatR `IRequest` (це команди, не query).
-* [ ] `AnalyticsController` замінити `IAnalyticsService` на `IMediator`; маршрути `GET /api/analytics/summary` і `GET /api/analytics/low-stock` лишити без змін.
-* [ ] `StocksController`:
+* [x] `Queries/GetLowStockQuery.cs`: `StockLevelReadModels.Where(s => s.Quantity <= threshold).OrderBy(s => s.Quantity).ThenBy(s => s.Id)` → `LowStockItemDto`; threshold за замовчуванням 5.
+* [x] `Queries/GetStockLevelsQuery.cs`: перевіряє наявність складу в `WarehouseReadModels` (інакше `KeyNotFoundException` → 404), повертає `StockDto` у тому самому порядку/формі, що й старий Inventory-метод (`StockDto.Id` — id read-row, непрозорий ключ).
+* [x] `Queries/GetStockMovementsQuery.cs`: фільтри `warehouseId` (source або target), `type`, `from/to`, пагінація; повертає `PagedResult<StockMovementDto>`; `DateTime` нормалізувати в UTC, як у Stage 15.
+* [x] `Queries/GetReadModelStatusQuery.cs`: повертає counts, `LastSuccessAt`, `LastError`, `IsInitialized`, lag для кожної проєкції; `GET /api/analytics/read-models/status` (Admin) уже віддає його.
+* [ ] Команди `/api/analytics/read-models/rebuild` і `/reconcile` реалізувати через MediatR `IRequest` (це команди, не query). — перенесено в Крок 6 разом із `ReadModelRebuildService`/`ReadModelReconciliationService`.
+* [x] `AnalyticsController` замінити `IAnalyticsService` на `IMediator`; маршрути `GET /api/analytics/summary` і `GET /api/analytics/low-stock` лишити без змін.
+* [x] `StocksController`:
   * `GET /api/stocks/{warehouseId}` → `GetStockLevelsQuery`;
   * `GET /api/stocks/movements` → `GetStockMovementsQuery`;
   * `POST /adjust`, `POST /transfer` — без змін, через `IInventoryService`.
-* [ ] Видалити `IAnalyticsService`/`AnalyticsService` і read-методи `IInventoryService.GetStocksByWarehouseAsync`/`GetMovementsAsync`, щоб ніхто не обходив read-side. Write-side `InventoryService` залишає `_coreDb` лише для відповідей adjust/transfer.
-* [ ] `OrdersController` не переводити на read model: `GET /api/orders` і `GET /api/orders/{id}` лишаються на `ISalesService` (read-your-writes після створення/зміни статусу).
-* [ ] `WarehousesController`/`ItemsController` не переводити: вони читають лише власний контекст і не роблять крос-контекстних join-ів.
-* [ ] Усі query handlers — `AsNoTracking`, без Include у циклі, без клієнтських join-ів; пагінація/фільтри транслюються в SQL.
+* [x] Видалити `IAnalyticsService`/`AnalyticsService` і read-методи `IInventoryService.GetStocksByWarehouseAsync`/`GetMovementsAsync`, щоб ніхто не обходив read-side. Write-side `InventoryService` залишає `_coreDb` лише для відповідей adjust/transfer.
+* [x] `OrdersController` не переводити на read model: `GET /api/orders` і `GET /api/orders/{id}` лишаються на `ISalesService` (read-your-writes після створення/зміни статусу).
+* [x] `WarehousesController`/`ItemsController` не переводити: вони читають лише власний контекст і не роблять крос-контекстних join-ів.
+* [x] Усі query handlers — `AsNoTracking`, без Include у циклі, без клієнтських join-ів; пагінація/фільтри транслюються в SQL.
 
 ---
 
@@ -230,17 +230,17 @@
   * order create → `OrderReadModels` зі статусом `Pending`, сумою/клієнтом; cancel → статус `Cancelled`, залишки повернуті;
   * purchase receipt (Stage 20) → залишки/рухи оновлені;
   * перейменування складу/товару → назви в stock/movement read models оновлені згідно з політикою снапшотів.
-* [ ] `ReadModelQueryTests`:
+* [x] `ReadModelQueryTests`:
   * `/api/analytics/summary`, `/low-stock`, `/stocks/{id}`, `/stocks/movements` повертають ті самі shape/порядок/пагінацію, що й до Stage 22;
   * фільтри `warehouseId`/`type`/`fromDate`/`toDate`, порожній результат, 404 для невідомого складу;
-  * запити не залежать від `core`/`inventory`/`sales` у request path (перевірити через окремі read-model сіди/логи SQL).
+  * запити не залежать від `core`/`inventory`/`sales` у request path (перевірити через окремі read-model сіди/логи SQL). — контролери більше не бачать source-контекстів; status-запит читає `inventory.StockMovements` лише для lag.
 * [ ] `ReadModelIdempotencyTests`: повторна публікація order/stock event, повторний `ProjectPendingMovementsAsync`, повторний rebuild не створюють дублів; `MovementId`/`(WarehouseId, ItemId)`/`OrderId` унікальні.
 * [ ] `ReadModelRebuildTests`: source-сіди (items, warehouses, stocks, movements, orders) → `RebuildAllAsync` → counts/sums збігаються; checkpoint `IsInitialized=true`; повторний rebuild ідемпотентний.
 * [ ] `ReadModelReconciliationTests`: видалити/зіпсувати read-row → `POST /reconcile` ремонтує; status показує `IsHealthy=true`; source не змінюється.
 * [ ] `ReadModelStatusTests`: `GET /status` повертає counts/lag/errors; після помилки проєкції `LastError` заповнений, worker не падає.
 * [ ] `ReadModelAuthTests`: анонім → 401 на читання; `WarehouseWorker` бачить stocks/movements, але не rebuild/reconcile; `Manager` не має доступу до Admin-операцій; `Admin` має.
-* [ ] Оновити `AnalyticsSummaryTests`: прямі сіди в DbContext більше не оновлюють read model; або сіяти через API/події, або викликати `ReadModelRebuildService`/rebuild-ендпоінт перед перевіркою.
-* [ ] Оновити `AnalyticsLowStockTests`, `StockMovementTests`, `StockTransferTests`, `SuccessfulSaleTests` за потреби: у `TestFixture` має бути `ProjectionMode=Inline`, щоб GET після POST бачив проєкцію.
+* [x] Оновити `AnalyticsSummaryTests`: прямі сіди в DbContext більше не оновлюють read model; тест сіє source-рядки і проєктує їх через `IReadModelProjector` перед перевіркою.
+* [x] Оновити `AnalyticsLowStockTests`, `StockMovementTests`, `StockTransferTests`, `SuccessfulSaleTests` за потреби: у `TestFixture` має бути `ProjectionMode=Inline`, щоб GET після POST бачив проєкцію. — змін не знадобилося, Inline уже стоїть.
 * [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`SKU-RM-`, `WH-rm-`), без абсолютних COUNT; не покладатися на порядок тестів.
 
 ### Frontend
