@@ -258,6 +258,29 @@ as-is)
   `detect-changes --scope all` (with the new files staged) → low risk, 8 files, 0
   affected processes. No frontend code changed.
 
+**Step 4 review (2026-11-30) — fixes applied before the commit**
+
+- **Queue overflow was undetectable (real bug, fixed).** `BoundedChannelFullMode.DropWrite`
+  drops the item but `TryWrite` still returns `true` (verified in a scratch console app
+  against this runtime), so `TryEnqueue` never returned `false`, the "queue full" warning
+  never fired, and no projection was ever marked degraded. Switched to `FullMode = Wait`
+  + `TryWrite`: still non-blocking, but an honest `false` when the queue is full. Spec
+  line 122 updated with the reason.
+- **Movement drain race (fixed).** The queue worker (`ProjectMovementsJob`) and the
+  safety-net sweep both call `ProjectPendingMovementsAsync`; with two scopes they could
+  read the same `ProjectionCheckpoints["StockMovements"].LastSourceId` and race on the
+  `StockMovementReadModels.MovementId` primary key. New `MovementProjectionGate`
+  (singleton `SemaphoreSlim`) serializes the drain; registered in `AnalyticsExtension`.
+- Projector: a missing checkpoint row is now saved immediately instead of being created
+  lazily inside a batch; the drain logs the projected batch at `Debug`.
+- `ReadModelQueueTests` (new, 3 tests) pins the overflow contract, FIFO order and the
+  non-positive-capacity guard. It needs no database and is not in the `integration`
+  collection.
+- Comment fixes: the earlier "non-standard `PeriodicTimer`" note was wrong (the standard
+  .NET name *is* `WaitForNextTickAsync`) and the queue XML doc no longer claims `DropWrite`.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **233/233** (230 + 3 queue tests).
+
 - `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new) — `BackgroundService`
   (same location/pattern as `ReorderBackgroundService`); a `PeriodicTimer` fires every
   `Analytics:MovementPollSeconds` (safety net for missed events) and each tick drains
@@ -269,11 +292,10 @@ as-is)
   events project directly and this sweep only covers the missed movements.
 - A failed sweep logs a warning and is retried on the next tick (no retry loop);
   `OperationCanceledException` during shutdown is swallowed so the host stops cleanly.
-- **BCL note (important for future `PeriodicTimer` usage):** this .NET 10.0.12
-  installation ships a non-standard `PeriodicTimer` — the async wait is named
-  `WaitForNextTickAsync(CancellationToken)` and returns `ValueTask<bool>` (the standard
-  name is `WaitForNextTimerAsync`); the constructor and `Dispose` work. Verified in a
-  temp console project against the runtime.
+- **`PeriodicTimer` note:** `WaitForNextTickAsync(CancellationToken)` is the standard
+  .NET API (returns `ValueTask<bool>`, `false` only when the timer is stopped);
+  cancellation surfaces as `OperationCanceledException`. An earlier STATE entry claiming
+  a non-standard BCL name was wrong — corrected 2026-11-30.
 - Registered in `AnalyticsExtension` with `AddHostedService<StockMovementProjectionWorker>()`.
 - Verification: `dotnet build ERP.API` clean (0 warnings, 0 errors);
   `dotnet test ERP.IntegrationTests` → **222/222** (the fixture runs
@@ -300,8 +322,14 @@ as-is)
     `OrderStatusChangedCommittedEventHandler`, `OrderCancelledCommittedEventHandler`,
     `PurchaseOrderReceivedEventHandler`)
   - `ERP.IntegrationTests/ReadModelProjectionTests.cs` (new, 8 tests)
+  - `ERP.Modules.Analytics/Projections/{ReadModelQueue,ReadModelProjector,ReadModelJobs}.cs`,
+    `ERP.API/Extensions/AnalyticsExtension.cs`,
+    `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (review fixes: overflow
+    detection, movement gate, comments)
+  - `ERP.Modules.Analytics/Projections/MovementProjectionGate.cs` (new),
+    `ERP.IntegrationTests/ReadModelQueueTests.cs` (new, 3 tests)
   - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (handler +
-    test-plan checkboxes)
+    test-plan checkboxes, queue/gate notes)
 
 ### Next step (Stage 22)
 
@@ -309,6 +337,9 @@ as-is)
    proposed commits (each ≤5–10 files):
    - `22.4 Add read-model event handlers` (7 handlers + spec + STATE.md)
    - `22.4 Add ReadModelProjectionTests` (`ReadModelProjectionTests.cs` + spec + STATE.md)
+   - `22.4 Detect queue overflow and serialize the movement drain` (queue, gate, projector,
+     extension, worker, job-file comment, spec + STATE.md)
+   - `22.4 Add ReadModelQueueTests` (`ReadModelQueueTests.cs` + STATE.md)
 2. Step 5 — MediatR queries and controller switch-over (spec lines 160–176):
    `GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetStockLevelsQuery`,
    `GetStockMovementsQuery` over the read models, `AnalyticsController` switch-over,
