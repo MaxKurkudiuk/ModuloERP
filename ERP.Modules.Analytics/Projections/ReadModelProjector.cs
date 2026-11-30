@@ -28,6 +28,7 @@ public sealed class ReadModelProjector : IReadModelProjector
     private readonly AnalyticsDbContext _analyticsDb;
     private readonly IOptions<AnalyticsOptions> _options;
     private readonly ILogger<ReadModelProjector> _logger;
+    private readonly MovementProjectionGate _movementGate;
 
     public ReadModelProjector(
         CoreDbContext coreDb,
@@ -35,7 +36,8 @@ public sealed class ReadModelProjector : IReadModelProjector
         SalesDbContext salesDb,
         AnalyticsDbContext analyticsDb,
         IOptions<AnalyticsOptions> options,
-        ILogger<ReadModelProjector> logger)
+        ILogger<ReadModelProjector> logger,
+        MovementProjectionGate movementGate)
     {
         _coreDb = coreDb;
         _inventoryDb = inventoryDb;
@@ -43,6 +45,7 @@ public sealed class ReadModelProjector : IReadModelProjector
         _analyticsDb = analyticsDb;
         _options = options;
         _logger = logger;
+        _movementGate = movementGate;
     }
 
     /// <inheritdoc/>
@@ -292,6 +295,21 @@ public sealed class ReadModelProjector : IReadModelProjector
     /// <inheritdoc/>
     public async Task ProjectPendingMovementsAsync()
     {
+        // The queue worker and the safety-net sweep must not drain the same
+        // checkpoint concurrently; the gate is process-wide (singleton).
+        await _movementGate.WaitAsync();
+        try
+        {
+            await ProjectPendingMovementsCoreAsync();
+        }
+        finally
+        {
+            _movementGate.Release();
+        }
+    }
+
+    private async Task ProjectPendingMovementsCoreAsync()
+    {
         var checkpoint = await _analyticsDb.ProjectionCheckpoints
             .FirstOrDefaultAsync(c => c.Name == ProjectionNames.StockMovements);
 
@@ -301,6 +319,7 @@ public sealed class ReadModelProjector : IReadModelProjector
             // recreate it so the projection can still run.
             checkpoint = new ProjectionCheckpoint { Name = ProjectionNames.StockMovements };
             _analyticsDb.ProjectionCheckpoints.Add(checkpoint);
+            await _analyticsDb.SaveChangesAsync();
         }
 
         var lastSourceId = checkpoint.LastSourceId ?? 0;
@@ -404,6 +423,10 @@ public sealed class ReadModelProjector : IReadModelProjector
             checkpoint.UpdatedAt = DateTime.UtcNow;
 
             await _analyticsDb.SaveChangesAsync();
+            _logger.LogDebug(
+                "Projected {Count} stock movements up to id {LastId}.",
+                movements.Count,
+                batchMaxId);
             lastSourceId = batchMaxId;
         }
     }

@@ -13,9 +13,8 @@ namespace ERP.Modules.Analytics.Projections;
 /// <para>
 /// Jobs are enqueued from the request thread and consumed by the projection
 /// worker. The queue is bounded by <c>Analytics:QueueCapacity</c>; when it is
-/// full, incoming jobs are dropped (<see cref="BoundedChannelFullMode.DropWrite"/>),
-/// the owning projection is marked degraded, and the HTTP request is never
-/// blocked.
+/// full, <see cref="TryEnqueue"/> refuses the job without blocking, the owning
+/// projection is marked degraded, and the HTTP request keeps its normal latency.
 /// </para>
 /// </summary>
 public sealed class ReadModelQueue : IReadModelQueue
@@ -37,12 +36,16 @@ public sealed class ReadModelQueue : IReadModelQueue
         if (capacity <= 0)
         {
             throw new InvalidOperationException(
-                $"Analytics:{AnalyticsOptions.SectionName} QueueCapacity must be positive, but was {capacity}.");
+                $"Analytics:QueueCapacity must be positive, but was {capacity}.");
         }
 
         _channel = Channel.CreateBounded<ReadModelJob>(new BoundedChannelOptions(capacity)
         {
-            FullMode = BoundedChannelFullMode.DropWrite,
+            // Wait + TryWrite gives a non-blocking enqueue *and* an honest false
+            // when the queue is full. BoundedChannelFullMode.DropWrite drops the
+            // item but still returns true from TryWrite, so an overflow could
+            // never be detected (and the checkpoint never marked degraded).
+            FullMode = BoundedChannelFullMode.Wait,
             SingleReader = true,
         });
         _scopeFactory = scopeFactory;

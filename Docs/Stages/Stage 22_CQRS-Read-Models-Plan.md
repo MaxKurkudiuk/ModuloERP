@@ -119,7 +119,7 @@
 * [x] `IReadModelQueue` (singleton) на базі `Channel<ReadModelJob>`:
   * `bool TryEnqueue(ReadModelJob job)`;
   * `int PendingCount`;
-  * bounded capacity з `Analytics:QueueCapacity`, `FullMode = DropWrite`, `SingleReader = true`.
+  * bounded capacity з `Analytics:QueueCapacity`, `FullMode = Wait` + `TryWrite` (не `DropWrite`: він ковтає елемент, але `TryWrite` повертає `true`, тому переповнення неможливо виявити), `SingleReader = true`.
   * Якщо черга переповнена — `ILogger.LogWarning`, позначити проєкцію як degraded; не блокувати HTTP-запит.
 * [x] Типи job:
   ```csharp
@@ -135,7 +135,7 @@
   * `ProjectWarehouseAsync(WarehouseId)`: читає `InventoryDbContext.Warehouses`; upsert/delete `WarehouseReadModels`; для delete — видаляє `StockLevelReadModels` цього складу (рухи лишаються).
   * `ProjectStockLevelAsync(WarehouseId, ItemId)`: читає `inventory.Stocks` абсолютне значення; якщо рядка немає — видаляє read-row; підтягує актуальні `ItemCode`/`ItemName`/`WarehouseName`. Upsert за `(WarehouseId, ItemId)`.
   * `ProjectOrderAsync(OrderId)`: read-only читає `sales.Orders` + `OrderItems`; upsert `OrderReadModels` (`CustomerName`/`Phone` зі Stage 21, fallback `—`, `ItemsCount`, `WarehouseName` з read-model складу); додатково оновлює `StockLevelReadModels` для складу/товарів замовлення (бо замовлення вже commit-нуло списання/повернення).
-  * `ProjectPendingMovementsAsync()`: читає `ProjectionCheckpoints["StockMovements"]`, потім `inventory.StockMovements` з `Id > LastSourceId` батчами; підтягує назви товарів/складів; upsert `StockMovementReadModels` за `MovementId`; оновлює checkpoint до максимального `Id`.
+  * `ProjectPendingMovementsAsync()`: читає `ProjectionCheckpoints["StockMovements"]`, потім `inventory.StockMovements` з `Id > LastSourceId` батчами; підтягує назви товарів/складів; upsert `StockMovementReadModels` за `MovementId`; оновлює checkpoint до максимального `Id`. Drained серіалізується singleton-гейтом, щоб queue worker і safety-net sweep не гоняли один checkpoint.
   * Усі операції — `AsNoTracking` для source, upsert — у `AnalyticsDbContext`; duplicates не створюють дублів.
 * [x] `ReadModelProjectionWorker : BackgroundService`:
   * читає чергу, на кожен job створює scope;

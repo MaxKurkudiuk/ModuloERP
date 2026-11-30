@@ -52,9 +52,8 @@ public class StockMovementProjectionWorker(
             bool fired;
             try
             {
-                // This BCL's PeriodicTimer names the async wait
-                // WaitForNextTickAsync (returning ValueTask&lt;bool&gt;) rather
-                // than the standard WaitForNextTimerAsync.
+                // WaitForNextTickAsync returns false only when the timer is
+                // stopped; cancellation surfaces as OperationCanceledException.
                 fired = await timer.WaitForNextTickAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -9,9 +9,10 @@ public static class AnalyticsExtension
 {
     public static void ConfigureAnalytics(this WebApplicationBuilder builder)
     {
-        // Stage 22, Step 1: the read-side skeleton. The in-process projection
-        // queue is a singleton (Step 4); the projector is scoped, the hosted
-        // worker consumes the queue in Background mode. Until the read queries
+        // Stage 22: read-side skeleton + Step 4 projection pipeline. The queue
+        // is a singleton; the projector is scoped, and the movement drain is
+        // serialized by a singleton gate so the queue worker and the safety-net
+        // sweep cannot race on the same checkpoint. Until the read queries
         // switch to the read models (Step 5) the existing read-join service
         // stays.
         builder.Services.Configure<AnalyticsOptions>(
@@ -19,6 +20,7 @@ public static class AnalyticsExtension
 
         builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 
+        builder.Services.AddSingleton<MovementProjectionGate>();
         builder.Services.AddScoped<IReadModelProjector, ReadModelProjector>();
 
         builder.Services.AddSingleton<IReadModelQueue, ReadModelQueue>();

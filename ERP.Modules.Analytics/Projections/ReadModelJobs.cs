@@ -1,13 +1,4 @@
-using ERP.Modules.Analytics;
-
 namespace ERP.Modules.Analytics.Projections;
-
-/// <summary>
-/// Concrete job types for the read-model projection pipeline (Stage 22, Step 4).
-/// Each job refreshes exactly one projection; <see cref="ReadModelJob.ProjectionName"/>
-/// maps the job to its checkpoint, so the queue can mark that projection as
-/// degraded when the job is dropped.
-/// </summary>
 
 /// <summary>Rebuilds the item read model (upsert; <c>Deleted</c> removes the read row).</summary>
 public sealed record ProjectItemJob(int ItemId, bool Deleted = false) : ReadModelJob
