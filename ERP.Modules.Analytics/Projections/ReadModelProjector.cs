@@ -3,6 +3,7 @@ using ERP.Modules.Analytics.Data;
 using ERP.Modules.Analytics.Entities;
 using ERP.Modules.Analytics.Options;
 using ERP.Modules.Inventory.Data;
+using ERP.Modules.Inventory.Entities;
 using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -293,14 +294,14 @@ public sealed class ReadModelProjector : IReadModelProjector
     }
 
     /// <inheritdoc/>
-    public async Task ProjectPendingMovementsAsync()
+    public async Task ProjectPendingMovementsAsync(CancellationToken cancellationToken = default)
     {
         // The queue worker and the safety-net sweep must not drain the same
         // checkpoint concurrently; the gate is process-wide (singleton).
-        await _movementGate.WaitAsync();
+        await _movementGate.WaitAsync(cancellationToken);
         try
         {
-            await ProjectPendingMovementsCoreAsync();
+            await ProjectPendingMovementsCoreAsync(cancellationToken);
         }
         finally
         {
@@ -308,20 +309,64 @@ public sealed class ReadModelProjector : IReadModelProjector
         }
     }
 
-    private async Task ProjectPendingMovementsCoreAsync()
+    /// <inheritdoc/>
+    public async Task ProjectMovementAsync(
+        int movementId, CancellationToken cancellationToken = default)
     {
-        var checkpoint = await _analyticsDb.ProjectionCheckpoints
-            .FirstOrDefaultAsync(c => c.Name == ProjectionNames.StockMovements);
-
-        if (checkpoint is null)
+        // Serialize with the journal drain: both may try to insert the same
+        // MovementId when reconciliation runs while the worker is draining.
+        await _movementGate.WaitAsync(cancellationToken);
+        try
         {
-            // The migration seeds the rows; a missing row is a data error —
-            // recreate it so the projection can still run.
-            checkpoint = new ProjectionCheckpoint { Name = ProjectionNames.StockMovements };
-            _analyticsDb.ProjectionCheckpoints.Add(checkpoint);
-            await _analyticsDb.SaveChangesAsync();
-        }
+            var movement = await _inventoryDb.StockMovements
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == movementId, cancellationToken);
 
+            if (movement is null)
+            {
+                await _analyticsDb.StockMovementReadModels
+                    .Where(r => r.MovementId == movementId)
+                    .ExecuteDeleteAsync(cancellationToken);
+                return;
+            }
+
+            await UpsertMovementsAsync([movement], saveChanges: true, cancellationToken);
+        }
+        finally
+        {
+            _movementGate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task RebuildMovementsAsync(CancellationToken cancellationToken = default)
+    {
+        // Delete + checkpoint reset + drain is one serialized operation: a
+        // concurrent drain would advance the checkpoint between the delete and
+        // the reset and leave the read model empty.
+        await _movementGate.WaitAsync(cancellationToken);
+        try
+        {
+            await _analyticsDb.StockMovementReadModels.ExecuteDeleteAsync(cancellationToken);
+
+            var checkpoint = await GetOrCreateCheckpointAsync(cancellationToken);
+            checkpoint.LastSourceId = null;
+            checkpoint.LastSourceAt = null;
+            checkpoint.IsInitialized = false;
+            checkpoint.UpdatedAt = DateTime.UtcNow;
+            await _analyticsDb.SaveChangesAsync(cancellationToken);
+
+            await ProjectPendingMovementsCoreAsync(cancellationToken);
+        }
+        finally
+        {
+            _movementGate.Release();
+        }
+    }
+
+    private async Task ProjectPendingMovementsCoreAsync(CancellationToken cancellationToken)
+    {
+        var checkpoint = await GetOrCreateCheckpointAsync(cancellationToken);
         var lastSourceId = checkpoint.LastSourceId ?? 0;
         var batchSize = Math.Max(_options.Value.RebuildBatchSize, 1);
 
@@ -332,85 +377,14 @@ public sealed class ReadModelProjector : IReadModelProjector
                 .Where(m => m.Id > lastSourceId)
                 .OrderBy(m => m.Id)
                 .Take(batchSize)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             if (movements.Count == 0)
             {
                 break;
             }
 
-            // Resolve the item and warehouse name snapshots for the batch.
-            var itemIds = movements.Select(m => m.ItemId).Distinct().ToList();
-            var items = await _coreDb.Items
-                .AsNoTracking()
-                .Where(i => itemIds.Contains(i.Id))
-                .ToDictionaryAsync(i => i.Id);
-
-            var warehouseIds = new HashSet<int>();
-            foreach (var m in movements)
-            {
-                warehouseIds.Add(m.SourceWarehouseId);
-                if (m.TargetWarehouseId is not null)
-                {
-                    warehouseIds.Add(m.TargetWarehouseId.Value);
-                }
-            }
-
-            var warehouses = await _inventoryDb.Warehouses
-                .AsNoTracking()
-                .Where(w => warehouseIds.Contains(w.Id))
-                .ToDictionaryAsync(w => w.Id);
-
-            var movementIds = movements.Select(m => m.Id).ToList();
-            var existing = await _analyticsDb.StockMovementReadModels
-                .Where(r => movementIds.Contains(r.MovementId))
-                .ToDictionaryAsync(r => r.MovementId);
-
-            foreach (var m in movements)
-            {
-                var item = items.TryGetValue(m.ItemId, out var itemValue) ? itemValue : null;
-                var sourceWarehouse = warehouses.TryGetValue(m.SourceWarehouseId, out var sourceWarehouseValue) ? sourceWarehouseValue : null;
-                var targetWarehouse = m.TargetWarehouseId is not null
-                    && warehouses.TryGetValue(m.TargetWarehouseId.Value, out var targetWarehouseValue)
-                    ? targetWarehouseValue
-                    : null;
-
-                var readModel = existing.TryGetValue(m.Id, out var existingModel) ? existingModel : null;
-
-                if (readModel is null)
-                {
-                    _analyticsDb.StockMovementReadModels.Add(new StockMovementReadModel
-                    {
-                        MovementId = m.Id,
-                        Type = m.Type,
-                        Quantity = m.Quantity,
-                        CreatedBy = m.CreatedBy,
-                        CreatedAt = m.CreatedAt,
-                        ItemId = m.ItemId,
-                        ItemCode = item?.Code ?? MissingName,
-                        ItemName = item?.Name ?? MissingName,
-                        SourceWarehouseId = m.SourceWarehouseId,
-                        SourceWarehouseName = sourceWarehouse?.Name ?? MissingName,
-                        TargetWarehouseId = m.TargetWarehouseId,
-                        TargetWarehouseName = targetWarehouse?.Name,
-                        Reference = m.Reference,
-                        ProjectedAt = DateTime.UtcNow,
-                    });
-                }
-                else
-                {
-                    // Replay: refresh the row in place (names stay as they
-                    // were at first projection, per the read model contract).
-                    readModel.Type = m.Type;
-                    readModel.Quantity = m.Quantity;
-                    readModel.CreatedBy = m.CreatedBy;
-                    readModel.CreatedAt = m.CreatedAt;
-                    readModel.ItemId = m.ItemId;
-                    readModel.SourceWarehouseId = m.SourceWarehouseId;
-                    readModel.TargetWarehouseId = m.TargetWarehouseId;
-                    readModel.Reference = m.Reference;
-                }
-            }
+            await UpsertMovementsAsync(movements, saveChanges: false, cancellationToken);
 
             var batchMaxId = movements.Max(m => m.Id);
             var batchMaxCreatedAt = movements.Max(m => m.CreatedAt);
@@ -422,12 +396,119 @@ public sealed class ReadModelProjector : IReadModelProjector
             checkpoint.LastSuccessAt = DateTime.UtcNow;
             checkpoint.UpdatedAt = DateTime.UtcNow;
 
-            await _analyticsDb.SaveChangesAsync();
+            await _analyticsDb.SaveChangesAsync(cancellationToken);
             _logger.LogDebug(
                 "Projected {Count} stock movements up to id {LastId}.",
                 movements.Count,
                 batchMaxId);
             lastSourceId = batchMaxId;
         }
+    }
+
+    // Shared by the journal drain, the single-movement repair and the rebuild.
+    // Rows already present are refreshed in place; the name snapshots are kept
+    // as first projected (the read-model snapshot policy).
+    private async Task UpsertMovementsAsync(
+        IReadOnlyList<StockMovement> movements,
+        bool saveChanges,
+        CancellationToken cancellationToken)
+    {
+        var itemIds = movements.Select(m => m.ItemId).Distinct().ToList();
+        var items = await _coreDb.Items
+            .AsNoTracking()
+            .Where(i => itemIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, cancellationToken);
+
+        var warehouseIds = new HashSet<int>();
+        foreach (var m in movements)
+        {
+            warehouseIds.Add(m.SourceWarehouseId);
+            if (m.TargetWarehouseId is not null)
+            {
+                warehouseIds.Add(m.TargetWarehouseId.Value);
+            }
+        }
+
+        var warehouses = await _inventoryDb.Warehouses
+            .AsNoTracking()
+            .Where(w => warehouseIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id, cancellationToken);
+
+        var movementIds = movements.Select(m => m.Id).ToList();
+        var existing = await _analyticsDb.StockMovementReadModels
+            .Where(r => movementIds.Contains(r.MovementId))
+            .ToDictionaryAsync(r => r.MovementId, cancellationToken);
+
+        foreach (var m in movements)
+        {
+            var item = items.TryGetValue(m.ItemId, out var itemValue) ? itemValue : null;
+            var sourceWarehouse = warehouses.TryGetValue(m.SourceWarehouseId, out var sourceWarehouseValue)
+                ? sourceWarehouseValue
+                : null;
+            var targetWarehouse = m.TargetWarehouseId is not null
+                && warehouses.TryGetValue(m.TargetWarehouseId.Value, out var targetWarehouseValue)
+                ? targetWarehouseValue
+                : null;
+
+            var readModel = existing.TryGetValue(m.Id, out var existingModel) ? existingModel : null;
+
+            if (readModel is null)
+            {
+                _analyticsDb.StockMovementReadModels.Add(new StockMovementReadModel
+                {
+                    MovementId = m.Id,
+                    Type = m.Type,
+                    Quantity = m.Quantity,
+                    CreatedBy = m.CreatedBy,
+                    CreatedAt = m.CreatedAt,
+                    ItemId = m.ItemId,
+                    ItemCode = item?.Code ?? MissingName,
+                    ItemName = item?.Name ?? MissingName,
+                    SourceWarehouseId = m.SourceWarehouseId,
+                    SourceWarehouseName = sourceWarehouse?.Name ?? MissingName,
+                    TargetWarehouseId = m.TargetWarehouseId,
+                    TargetWarehouseName = targetWarehouse?.Name,
+                    Reference = m.Reference,
+                    ProjectedAt = DateTime.UtcNow,
+                });
+            }
+            else
+            {
+                // Replay: refresh the row in place (names stay as they
+                // were at first projection, per the read model contract).
+                readModel.Type = m.Type;
+                readModel.Quantity = m.Quantity;
+                readModel.CreatedBy = m.CreatedBy;
+                readModel.CreatedAt = m.CreatedAt;
+                readModel.ItemId = m.ItemId;
+                readModel.SourceWarehouseId = m.SourceWarehouseId;
+                readModel.TargetWarehouseId = m.TargetWarehouseId;
+                readModel.Reference = m.Reference;
+            }
+        }
+
+        if (saveChanges)
+        {
+            await _analyticsDb.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task<ProjectionCheckpoint> GetOrCreateCheckpointAsync(
+        CancellationToken cancellationToken)
+    {
+        var checkpoint = await _analyticsDb.ProjectionCheckpoints
+            .FirstOrDefaultAsync(c => c.Name == ProjectionNames.StockMovements, cancellationToken);
+
+        if (checkpoint is not null)
+        {
+            return checkpoint;
+        }
+
+        // The migration seeds the rows; a missing row is a data error -
+        // recreate it so the projection can still run.
+        checkpoint = new ProjectionCheckpoint { Name = ProjectionNames.StockMovements };
+        _analyticsDb.ProjectionCheckpoints.Add(checkpoint);
+        await _analyticsDb.SaveChangesAsync(cancellationToken);
+        return checkpoint;
     }
 }
