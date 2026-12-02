@@ -168,7 +168,7 @@
 * [x] `Queries/GetStockLevelsQuery.cs`: перевіряє наявність складу в `WarehouseReadModels` (інакше `KeyNotFoundException` → 404), повертає `StockDto` у тому самому порядку/формі, що й старий Inventory-метод (`StockDto.Id` — id read-row, непрозорий ключ).
 * [x] `Queries/GetStockMovementsQuery.cs`: фільтри `warehouseId` (source або target), `type`, `from/to`, пагінація; повертає `PagedResult<StockMovementDto>`; `DateTime` нормалізувати в UTC, як у Stage 15.
 * [x] `Queries/GetReadModelStatusQuery.cs`: повертає counts, `LastSuccessAt`, `LastError`, `IsInitialized`, lag для кожної проєкції; `GET /api/analytics/read-models/status` (Admin) уже віддає його.
-* [ ] Команди `/api/analytics/read-models/rebuild` і `/reconcile` реалізувати через MediatR `IRequest` (це команди, не query). — перенесено в Крок 6 разом із `ReadModelRebuildService`/`ReadModelReconciliationService`.
+* [x] Команди `/api/analytics/read-models/rebuild` і `/reconcile` реалізувати через MediatR `IRequest` (це команди, не query). — виконано разом із Кроком 6: `RebuildReadModelsCommand`/`ReconcileReadModelsCommand` — записи, тому, на відміну від `IQuery`, вони реалізують новий маркер `ICommand<T> : IRequest<T>` із `ERP.Core/CQRS`.
 * [x] `AnalyticsController` замінити `IAnalyticsService` на `IMediator`; маршрути `GET /api/analytics/summary` і `GET /api/analytics/low-stock` лишити без змін.
 * [x] `StocksController`:
   * `GET /api/stocks/{warehouseId}` → `GetStockLevelsQuery`;
@@ -183,23 +183,24 @@
 
 ## 🧰 Крок 6. Backfill, rebuild, reconciliation і статус
 
-* [ ] `ReadModelRebuildService` (scoped, `SemaphoreSlim` для захисту від паралельних запусків):
+* [x] `ReadModelRebuildService` (scoped, `SemaphoreSlim` для захисту від паралельних запусків):
   * `RebuildAllAsync()` — порядок: items → warehouses → stock levels → movements → orders;
   * `RebuildAsync(IReadOnlyCollection<string> projections)` — вибірковий rebuild;
   * очищення/заповнення батчами (`Analytics:RebuildBatchSize`), `ExecuteDeleteAsync`/`AddRange`, скидання checkpoint;
   * після успіху `IsInitialized=true`, `LastSuccessAt=UtcNow`, `LastError=null`.
-* [ ] `ReadModelReconciliationService`:
+  * Реалізація: захист від паралельних запусків — singleton `ReadModelRebuildGate`, а не scoped `SemaphoreSlim` (scoped семафор не серіалізує запити з різних scope); другий запуск → `OperationInProgressException` → HTTP 409.
+* [x] `ReadModelReconciliationService`:
   * порівнює source і read model за counts, сумами залишків/продажів і max `MovementId`;
   * ремонтує відсутні/застарілі ключі через проєктори, не переписуючи source;
   * повертає `ReadModelReconciliationDto` з `SourceCount`, `ReadModelCount`, `Repaired`, `Missing`, `Errors`;
   * не змінює ledger/бізнес-дані; лише read-side.
-* [ ] `ReadModelStatusService`: per-projection row count, `LastSuccessAt`, `LastError`, `IsInitialized`, `MovementLag` (max source id − checkpoint), `IsHealthy`.
-* [ ] `ReadModelsController` (`/api/analytics/read-models`, `[Authorize(Roles = "Admin")]`):
+* [x] `ReadModelStatusService`: per-projection row count, `LastSuccessAt`, `LastError`, `IsInitialized`, `MovementLag` (max source id − checkpoint), `IsHealthy`.
+* [x] `ReadModelsController` (`/api/analytics/read-models`, `[Authorize(Roles = "Admin")]`):
   * `GET /status` — стан проєкцій;
   * `POST /rebuild` — body `{ "projections": ["StockLevels", "StockMovements"] }` або `null` для всіх;
   * `POST /reconcile` — звірка й ремонт.
 * [ ] Після застосування міграції на dev-БД один раз виконати `POST /api/analytics/read-models/rebuild` (Admin), інакше read-ендпоінти віддадуть порожні/неповні дані.
-* [ ] Опційно додати `AnalyticsBackfillHostedService`, який запускає `RebuildAllAsync`, якщо `Analytics:AutoBackfill=true` і якась проєкція `IsInitialized=false`; у тестах вимкнено. Для великих БД — `false` і ручний rebuild.
+* [x] Опційно додати `AnalyticsBackfillHostedService`, який запускає `RebuildAllAsync`, якщо `Analytics:AutoBackfill=true` і якась проєкція `IsInitialized=false`; у тестах вимкнено. Для великих БД — `false` і ручний rebuild.
 * [ ] Перевірити міграційний порядок у README: `AnalyticsDbContext` — після `Core`, `Inventory`, `CRM`, `Sales`, `Finance`, `Purchasing`; у `TestFixture` — так само.
 
 ---
@@ -234,14 +235,14 @@
   * `/api/analytics/summary`, `/low-stock`, `/stocks/{id}`, `/stocks/movements` повертають ті самі shape/порядок/пагінацію, що й до Stage 22;
   * фільтри `warehouseId`/`type`/`fromDate`/`toDate`, порожній результат, 404 для невідомого складу;
   * запити не залежать від `core`/`inventory`/`sales` у request path (перевірити через окремі read-model сіди/логи SQL). — контролери більше не бачать source-контекстів; status-запит читає `inventory.StockMovements` лише для lag.
-* [ ] `ReadModelIdempotencyTests`: повторна публікація order/stock event, повторний `ProjectPendingMovementsAsync`, повторний rebuild не створюють дублів; `MovementId`/`(WarehouseId, ItemId)`/`OrderId` унікальні.
-* [ ] `ReadModelRebuildTests`: source-сіди (items, warehouses, stocks, movements, orders) → `RebuildAllAsync` → counts/sums збігаються; checkpoint `IsInitialized=true`; повторний rebuild ідемпотентний.
-* [ ] `ReadModelReconciliationTests`: видалити/зіпсувати read-row → `POST /reconcile` ремонтує; status показує `IsHealthy=true`; source не змінюється.
-* [ ] `ReadModelStatusTests`: `GET /status` повертає counts/lag/errors; після помилки проєкції `LastError` заповнений, worker не падає.
-* [ ] `ReadModelAuthTests`: анонім → 401 на читання; `WarehouseWorker` бачить stocks/movements, але не rebuild/reconcile; `Manager` не має доступу до Admin-операцій; `Admin` має.
+* [x] `ReadModelIdempotencyTests`: повторна публікація order/stock event, повторний `ProjectPendingMovementsAsync`, повторний rebuild не створюють дублів; `MovementId`/`(WarehouseId, ItemId)`/`OrderId` унікальні.
+* [x] `ReadModelRebuildTests`: source-сіди (items, warehouses, stocks, movements, orders) → `RebuildAllAsync` → counts/sums збігаються; checkpoint `IsInitialized=true`; повторний rebuild ідемпотентний.
+* [x] `ReadModelReconciliationTests`: видалити/зіпсувати read-row → `POST /reconcile` ремонтує; status показує `IsHealthy=true`; source не змінюється.
+* [x] `ReadModelStatusTests`: `GET /status` повертає counts/lag/errors; після помилки проєкції `LastError` заповнений, worker не падає.
+* [x] `ReadModelAuthTests`: анонім → 401 на читання; `WarehouseWorker` бачить stocks/movements, але не rebuild/reconcile; `Manager` не має доступу до Admin-операцій; `Admin` має.
 * [x] Оновити `AnalyticsSummaryTests`: прямі сіди в DbContext більше не оновлюють read model; тест сіє source-рядки і проєктує їх через `IReadModelProjector` перед перевіркою.
 * [x] Оновити `AnalyticsLowStockTests`, `StockMovementTests`, `StockTransferTests`, `SuccessfulSaleTests` за потреби: у `TestFixture` має бути `ProjectionMode=Inline`, щоб GET після POST бачив проєкцію. — змін не знадобилося, Inline уже стоїть.
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`SKU-RM-`, `WH-rm-`), без абсолютних COUNT; не покладатися на порядок тестів.
+* [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`SKU-RM-`, `WH-rm-`), без абсолютних COUNT; не покладатися на порядок тестів. (Суми/порівняння з source — у межах однієї перевірки, не абсолютні константи.)
 
 ### Frontend
 
