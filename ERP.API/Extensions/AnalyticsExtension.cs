@@ -22,7 +22,9 @@ public static class AnalyticsExtension
         builder.Services.AddSingleton<ReadModelRebuildGate>();
         builder.Services.AddScoped<IReadModelProjector, ReadModelProjector>();
 
+        builder.Services.AddScoped<ReadModelStatusService>();
         builder.Services.AddScoped<IReadModelRebuildService, ReadModelRebuildService>();
+        builder.Services.AddScoped<IReadModelReconciliationService, ReadModelReconciliationService>();
 
         builder.Services.AddSingleton<IReadModelQueue, ReadModelQueue>();
 
@@ -31,5 +33,9 @@ public static class AnalyticsExtension
         // Safety-net sweep of the stock-movement journal (Step 4); disabled in
         // tests via Analytics:MovementPollSeconds=0.
         builder.Services.AddHostedService<StockMovementProjectionWorker>();
+
+        // One-shot startup backfill (Step 6); disabled unless
+        // Analytics:AutoBackfill=true and a projection is uninitialized.
+        builder.Services.AddHostedService<AnalyticsBackfillHostedService>();
     }
 }
