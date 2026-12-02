@@ -1,15 +1,16 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–6 done; Step 7 — frontend switch-over — next)
+## Current work: Stage 22 — CQRS read models (Steps 1–7 done; Step 8 — docs — next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
-Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–6 done; Step 2
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–7 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it; Step 4
 shipped the projection pipeline and its tests; Step 5 moved every read endpoint onto the
 read models and retired the cross-schema read services; Step 6 added rebuild, reconcile,
-the status service and the optional startup backfill).
+the status service and the optional startup backfill; Step 7 updated `StockManagement` to
+apply the POST response locally and refreshed `ARCHITECTURE.md`).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -482,12 +483,43 @@ as-is)
   passed the full suite. The new `ICommand.cs` was added in `0b5e9cf` to close the one
   Step 5 checkbox.
 
+### Step 7 — frontend switch-over (2026-12-02, uncommitted)
+
+- `StockManagement.save()` passes the adjust/transfer POST response to
+  `onSaved(row)` and upserts it into the local `stocks` signal instead of calling
+  `loadStocks()`. Existing rows keep their read-model `id`; a newly created stock row is
+  appended. Transfer updates only the source row (the target warehouse is not on screen).
+- Failure paths leave the row untouched and keep the inline error; the ceiling validator
+  and `availableHint()` read the updated signal immediately.
+- No contract changes: `dashboard.models.ts`, `inventory.models.ts`, dashboard/list URLs
+  and `/api/orders` stay as they were. `WarehouseList` needed no change (its accordion
+  cache holds stock rows; the warehouse title comes from the reloaded list).
+- `stock-management.spec.ts` gained four cases: adjust updates in place, adjust appends a
+  new row, transfer updates the source row, and a failed operation leaves the row alone —
+  each asserting no extra `getStocks` call.
+- `ARCHITECTURE.md` refreshed for Stage 22: seven schemas, the Analytics read models and
+  projection pipeline, the new read flow, 409 for `OperationInProgressException`,
+  rebuild/reconcile/status and the Analytics migration order.
+
+### Verification (Stage 22, step 7)
+
+- `npx ng test --watch=false --include .../stock-management.spec.ts` → 18/18.
+- Full frontend suite → 419/420. The single failure is the pre-existing
+  `discount-list.spec.ts > loads and renders` (CRM), reproduced with the Step 7 changes
+  stashed.
+- `npx ng build` → succeeded (`dist/erp-frontend`).
+- Backend untouched in this step.
+
+### Modified files (Stage 22, step 7)
+
+- `erp-frontend/src/app/features/inventory/pages/stock-management/stock-management.ts`
+- `erp-frontend/src/app/features/inventory/pages/stock-management/stock-management.spec.ts`
+- `ARCHITECTURE.md`
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 7 checkboxes)
+
 ### Next step (Stage 22)
 
-1. Step 7 — frontend switch-over (spec lines 206–219): `StockManagement` updates the local
-   row from the adjust/transfer POST response instead of an immediate reload; dashboard and
-   inventory lists keep their contracts; then `ARCHITECTURE.md`.
-2. Step 8 — docs: `README.md` (errors, `analytics` schema, rebuild/reconcile/status,
+1. Step 8 — docs: `README.md` (errors, `analytics` schema, rebuild/reconcile/status,
    eventual consistency), `ERP.API.http`, manual E2E.
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)

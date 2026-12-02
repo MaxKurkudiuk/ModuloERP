@@ -5,8 +5,8 @@ with an Angular 21 SPA. Business capabilities are split into module class librar
 share a small kernel but own their data, while a thin shared API host exposes them.
 
 This document is generated from the GitNexus knowledge graph for **ModuloERP** (indexed
-at commit `9a8b9a5`, 2026-11-28): 647 files, 7,270 nodes, 15,667 edges, 417 clusters, and
-310 execution flows. Graph traces are supplemented with source inspection where static
+at HEAD on 2026-12-02): 713 files, 7,875 nodes, 22,738 edges, 228 clusters, and 345
+execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary.
 
 ## System at a glance
@@ -23,15 +23,15 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         ├── ERP.Modules.CRM         customers, interactions, loyalty, discounts, RFM
         ├── ERP.Modules.Purchasing  suppliers, purchase orders, receipts, reorder
         ├── ERP.Modules.Finance     invoices, transactions, NBU currency rates
-        └── ERP.Modules.Analytics   read-only KPIs over the other contexts
+        └── ERP.Modules.Analytics   analytics schema: read models + projections
         │
         ▼
-PostgreSQL 17 — one database, six module schemas
+PostgreSQL 17 — one database, six source schemas + analytics
 ```
 
 ## Functional areas
 
-GitNexus reports 417 Leiden clusters. They mostly separate implementation layers and
+GitNexus reports 228 Leiden clusters. They mostly separate implementation layers and
 individual Angular pages (`Services`, `Controllers`, `DTOs`, `Order-list`,
 `Stock-management`, `Invoice-list`, `Transactions`, `Customer-details`, etc.), so the
 module/project boundaries below are the reliable architectural unit.
@@ -45,7 +45,7 @@ module/project boundaries below are the reliable architectural unit.
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
 | Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
 | Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`; invoice sync, payment-status propagation, NBU rates, profit summary |
-| Analytics | `ERP.Modules.Analytics/` | No DbContext of its own; read-only cross-context KPIs and low-stock queries |
+| Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, …), auth/guest guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
 
@@ -64,19 +64,23 @@ Sales         → ERP.Core
 `CRM`, `Finance`, and `Analytics` are the intentional exceptions to event-only coupling:
 `CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService` reads
 Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`, and
-`AnalyticsService` reads Core/Inventory/Sales contexts directly. `Purchasing` reads
-Core/Inventory to validate items, warehouses and stock for reorder suggestions. All are
-deliberately narrow cross-context integrations, not a license for arbitrary joins.
+Analytics' rebuild/reconcile/status services read Core/Inventory/Sales only to backfill
+or verify its own read models. Normal request-path reads never touch source schemas.
+`Purchasing` reads Core/Inventory to validate items, warehouses and stock for reorder
+suggestions. All are deliberately narrow cross-context integrations, not a license for
+arbitrary joins.
 
 ## Data ownership
 
-- One PostgreSQL database, six schemas: `core`, `inventory`, `sales`, `crm`,
-  `purchasing`, `finance`.
-- Core, Inventory, Sales, CRM, Purchasing, and Finance each own a `DbContext`, entity
-  configurations, and migrations; Analytics intentionally has none.
+- One PostgreSQL database, seven schemas: `core`, `inventory`, `sales`, `crm`,
+  `purchasing`, `finance`, and `analytics`.
+- Core, Inventory, Sales, CRM, Purchasing, Finance, and Analytics each own a `DbContext`,
+  entity configurations, and migrations. `analytics` holds only derived read models and
+  projection checkpoints; no other module writes to it.
 - Migration order matters: CRM must run before Sales, because
   `ReplaceCustomerInfoWithCrm` backfills `crm."Customers"`/`"CustomerOrders"` from the
-  legacy `sales."Orders"."CustomerInfo"` column.
+  legacy `sales."Orders"."CustomerInfo"` column. `AnalyticsDbContext` runs last, after
+  every source schema.
 - `sales."Orders"` stores a CRM reference plus a snapshot: `CustomerId?` (null only for
   legacy rows), `CustomerName`/`CustomerPhone`, and the price breakdown
   (`Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`,
@@ -207,15 +211,40 @@ does not follow.
 4. A filtered unique index on `(Reference, ItemId)` makes the handler idempotent;
    `POST /api/purchasing/orders/{id}/repost` (Admin) re-publishes the event for repair.
 
+### 8. Serve a read from the Analytics read models
+
+**Graph trace:** `GetSummary` (`AnalyticsController`) → `GetAnalyticsSummaryQuery` →
+`GetAnalyticsSummaryQueryHandler` → `analytics` read models.
+
+1. Dashboard, low-stock, warehouse-stock and stock-movement GETs are MediatR queries
+   handled by `ERP.Modules.Analytics`; controllers no longer inject a read service over
+   source contexts.
+2. Writes stay on their module service and transaction. After commit, domain events
+   (`OrderCommittedEvent`, stock and catalog changes, purchase receipts) are projected by
+   event handlers, or appended to the stock-movement journal and drained by the
+   projector.
+3. Reads are eventually consistent: a GET immediately after a write may briefly return
+   the previous projection. Stock adjust/transfer responses carry the committed
+   `StockDto`, so `StockManagement` updates the affected row from the POST response
+   instead of reloading and racing the projection.
+4. Integration tests configure `Analytics:ProjectionMode=Inline`, which projects inside
+   the write path so POST→GET assertions are deterministic. Production uses the queue
+   plus a safety-net sweep of the movement journal.
+5. `POST /api/analytics/read-models/rebuild` (Admin) rebuilds all or selected projections
+   from source in dependency order; `POST /reconcile` repairs drift, and `GET /status`
+   reports counts, movement lag and the last error. A singleton gate returns 409
+   (`OperationInProgressException`) while a rebuild is already running.
+
 Related graph-visible flows: `UpdateStatus` (`OrdersController`) →
 `UpdateOrderStatusAsync` → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto` covers
 the order lifecycle and publishes `OrderStatusChangedCommittedEvent`, which CRM uses to
 stamp revenue / earn points once (`Pending → Paid/Shipped`) or restore and reverse them
 (`→ Cancelled`); `GetSummary → AnalyticsSummaryDto` and
-`GetLowStock → LowStockItemDto` cover the read-only dashboard; purchasing adds
-`CreateOrder`/`Receive`/`Generate` (`ReorderService`) → `PurchaseOrder` flows. Cancelling
-a paid order restores stock inside the Sales transaction and publishes the post-commit
-cancellation event for Finance; Finance does **not** auto-void the invoice.
+`GetLowStock → LowStockItemDto` are MediatR queries over the `analytics` read models;
+purchasing adds `CreateOrder`/`Receive`/`Generate` (`ReorderService`) → `PurchaseOrder`
+flows. Cancelling a paid order restores stock inside the Sales transaction and publishes
+the post-commit cancellation event for Finance; Finance does **not** auto-void the
+invoice.
 
 ## Architecture diagram
 
@@ -229,7 +258,7 @@ flowchart TB
 
   subgraph Host["ERP.API — .NET 10 host"]
     MW["ExceptionHandlingMiddleware<br/>domain exception to HTTP status"]
-    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · Finance · CRM · Purchasing · Profile"]
+    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Finance · CRM · Purchasing · Profile"]
     MED["MediatR<br/>integration events + audit behavior"]
     MW --> CTRL
     CTRL --> MED
@@ -281,11 +310,19 @@ flowchart TB
   end
 
   subgraph Analytics["ERP.Modules.Analytics"]
-    AN_SVC["AnalyticsService<br/>read-only KPIs + low stock"]
+    AN_Q["Queries<br/>summary · low stock · stocks · movements"]
+    AN_H["Projection handlers<br/>items · warehouses · stock levels<br/>movements · orders"]
+    AN_OP["Rebuild / reconcile / status<br/>Admin operations"]
+    AN_W["ReadModelQueue + workers<br/>projector · safety-net sweep"]
+    AN_DB[("AnalyticsDbContext<br/>analytics schema<br/>Item · Warehouse · StockLevel<br/>StockMovement · Order read models<br/>ProjectionCheckpoints")]
+    AN_Q --> AN_DB
+    AN_H --> AN_DB
+    AN_OP --> AN_DB
+    AN_W --> AN_DB
   end
 
   subgraph Data["PostgreSQL 17"]
-    PG[("modulo_erp_db<br/>one database · six module schemas")]
+    PG[("modulo_erp_db<br/>one database · six source schemas + analytics")]
   end
 
   NBU["NBU public API<br/>currency rates"]
@@ -296,7 +333,8 @@ flowchart TB
   CTRL --> CRM_SVC
   CTRL --> PUR_SVC
   CTRL --> FIN_SVC
-  CTRL --> AN_SVC
+  CTRL --> AN_Q
+  CTRL --> AN_OP
   CTRL --> JWT
   CTRL -.->|"users, catalog"| CORE_DB
 
@@ -308,6 +346,7 @@ flowchart TB
   MED --> INV_H
   MED --> FIN_H
   MED --> CRM_H
+  MED --> AN_H
 
   CRM_SVC -.->|"read-only reconcile"| SALES_DB
   PUR_SVC -.->|"catalog checks"| CORE_DB
@@ -316,9 +355,9 @@ flowchart TB
   INV_SVC -.->|"catalog joins<br/>logical ItemId"| CORE_DB
   FIN_SVC -->|"ISalesService<br/>payment status"| SALES_SVC
   FIN_SVC -.->|"invoice sync read"| SALES_DB
-  AN_SVC -.->|"read-only"| CORE_DB
-  AN_SVC -.->|"read-only"| INV_DB
-  AN_SVC -.->|"read-only"| SALES_DB
+  AN_OP -.->|"rebuild / reconcile reads"| CORE_DB
+  AN_OP -.->|"rebuild / reconcile reads"| INV_DB
+  AN_OP -.->|"rebuild / reconcile reads"| SALES_DB
   RATE -->|"HTTP"| NBU
 
   CORE_DB --> PG
@@ -327,6 +366,7 @@ flowchart TB
   CRM_DB --> PG
   PUR_DB --> PG
   FIN_DB --> PG
+  AN_DB --> PG
 ```
 
 ## Cross-cutting concerns
@@ -339,7 +379,9 @@ flowchart TB
   mirrors route protection with `authGuard`/`guestGuard`. CRM customer reads
   (list/card/interactions/loyalty/quote/tiers) are `[Authorize]` only because the Sales
   picker needs them for every role; customer writes are `Admin,Manager`, discount-rule
-  writes and points/metrics/reconcile are `Admin`.
+  writes and points/metrics/reconcile are `Admin`. The Analytics dashboard/stock/movement
+  GETs are authenticated for every role, while `/api/analytics/read-models`
+  (`status`, `rebuild`, `reconcile`) is `Admin` only.
 - Registration creates a `PendingApproval` user and does not return a token. Login is
   blocked with 403 until the account is activated.
 - There is no global `JsonStringEnumConverter`; registration uses numeric roles
@@ -352,8 +394,9 @@ flowchart TB
   failures become `ValidationProblem` responses.
 - Domain exceptions cross a single middleware boundary
   (`ERP.API/Middleware/ExceptionHandlingMiddleware.cs`):
-  `InsufficientStockException`, `InvalidOrderStatusTransitionException` and
-  `DuplicateResourceException` → 409, `KeyNotFoundException` → 404,
+  `InsufficientStockException`, `InvalidOrderStatusTransitionException`,
+  `DuplicateResourceException` and `OperationInProgressException` (a read-model rebuild
+  is already running) → 409, `KeyNotFoundException` → 404,
   `InvalidOperationException` → 400, otherwise 500.
 - New exception types need a switch arm in that middleware; otherwise they degrade to
   the generic 500 response.
@@ -372,6 +415,10 @@ flowchart TB
 - `PurchaseOrderReceivedEvent` is published **after** a receipt commits; Inventory posts
   the stock and journal idempotently on `Reference = "PO-{id}"`, and Admin `repost` is
   the repair path.
+- Analytics projection handlers and the stock-movement journal drain run after commit. A
+  projection failure is logged and recorded on the checkpoint's `LastError`; the
+  `read-models` status endpoint exposes it and `reconcile`/`rebuild` are the repair paths.
+  Rebuild never writes a source schema.
 - MediatR notification handlers are discovered only from assemblies registered in
   `ERP.API/Extensions/MediatRExtension.cs`. A new module needs an `AssemblyMarker` and
   registration there.
@@ -390,11 +437,13 @@ flowchart TB
 ## Development constraints
 
 - The solution file is `ModuloERP.slnx`, not a `.sln`.
-- Migrations are per DbContext (six contexts) and must be applied manually to the dev
+- Migrations are per DbContext (seven contexts) and must be applied manually to the dev
   database; CRM must run before Sales (`ReplaceCustomerInfoWithCrm` backfills CRM from
-  the legacy `CustomerInfo` column). The integration-test container migrates itself, so
-  a missing dev migration is not caught by tests (symptom: HTTP 500 `42703: column ...
-  does not exist`).
+  the legacy `CustomerInfo` column), and Analytics runs last. After the first Analytics
+  migration, run `POST /api/analytics/read-models/rebuild` (Admin) or set
+  `Analytics:AutoBackfill=true`; otherwise the read endpoints serve empty projections.
+  The integration-test container migrates itself, so a missing dev migration is not
+  caught by tests (symptom: HTTP 500 `42703: column ... does not exist`).
 - The SPA hard-codes `https://localhost:7001/api`, and CORS allows only
   `http://localhost:4200`; run the backend’s `https` launch profile.
 - Integration tests share one PostgreSQL container and one API factory. Isolate rows by
@@ -409,9 +458,10 @@ flowchart TB
   business-critical subset. Step counts come from the graph, while MediatR handler
   behavior was confirmed in source because static process tracing stops at
   `IPublisher.Publish`.
-- `ERP.Modules.Analytics` has no process entry points of its own beyond
-  `GetSummary`/`GetLowStock`; it is intentionally a read-only consumer of the other
-  contexts.
+- `ERP.Modules.Analytics` now has its own context and process entry points: query
+  handlers for the dashboard/stock/movement GETs, projection notification handlers, and
+  the Admin rebuild/reconcile/status operations. Static tracing stops at MediatR
+  `Publish`/`Send`, so the handler wiring was confirmed in source.
 - For the current index, GitNexus’s full-text search extension is unavailable on this
   Windows host (missing VC++/OpenSSL runtime); the resource documents and Cypher/context
   tools remain usable.

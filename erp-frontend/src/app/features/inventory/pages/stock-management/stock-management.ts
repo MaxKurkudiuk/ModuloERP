@@ -323,7 +323,7 @@ export class StockManagement implements OnInit {
         quantity: amount,
       };
       this.inventory.transferStock(request).subscribe({
-        next: () => this.onSaved(),
+        next: (row) => this.onSaved(row),
         error: () => this.onSaveFailed(),
       });
       return;
@@ -336,15 +336,34 @@ export class StockManagement implements OnInit {
       quantity: this.operation() === 'receive' ? amount : -amount,
     };
     this.inventory.adjustStock(request).subscribe({
-      next: () => this.onSaved(),
+      next: (row) => this.onSaved(row),
       error: () => this.onSaveFailed(),
     });
   }
 
-  private onSaved(): void {
+  // The POST already returns the committed row, so the table updates from it.
+  // Do not reload here: a reload can outrun the read-model projection and show
+  // the pre-operation quantity again. The next full load happens on reopening
+  // the page (or a manual navigation), by which time the projection has caught up.
+  private onSaved(row: StockRow): void {
     this.isSaving.set(false);
     this.showModal.set(false);
-    this.loadStocks();
+    this.upsertStock(row);
+  }
+
+  private upsertStock(row: StockRow): void {
+    this.stocks.update((stocks) => {
+      const index = stocks.findIndex((s) => s.itemId === row.itemId);
+      if (index === -1) {
+        return [...stocks, row];
+      }
+      const next = stocks.slice();
+      // Keep the local read-model id: it is an opaque key and must not switch
+      // to the write-side stock id carried by the POST response.
+      next[index] = { ...row, id: stocks[index].id };
+      return next;
+    });
+    this.form.updateValueAndValidity();
   }
 
   private onSaveFailed(): void {
