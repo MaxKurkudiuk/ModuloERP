@@ -453,12 +453,13 @@ as-is)
 - Verification: `dotnet build ModuloERP.slnx` clean (0 errors; the only warning is the
   pre-existing `QuickItemReceiveTests.cs:55` CS8602); `dotnet test ERP.IntegrationTests`
   → **252/252** (238 + 14).
-- **Open ops step** (plan line 201): the dev database still needs one
-  `POST /api/analytics/read-models/rebuild` with an Admin token after the new code is
-  running (`Analytics:AutoBackfill` is false). Not done here because the dev API/DB were
-  not running. `README.md` migration order (plan line 203) is part of the documentation
-  step: README still says "`ERP.Modules.Analytics` has no context of its own", which the
-  docs step rewrites; `TestFixture` already migrates Analytics last.
+- Dev-DB backfill (plan line 201): the one-off
+  `POST /api/analytics/read-models/rebuild` (Admin) was executed against the dev database
+  on 2026-12-02, so the read endpoints serve populated data.
+- `README.md` migration order (plan line 204): the migration list now ends with
+  `AnalyticsDbContext` and the verify paragraph names the `analytics` tables instead of
+  claiming the module has no context; `TestFixture` already migrates Analytics last. The
+  broader README/`.http` rewrite remains the documentation step.
 
 ### Modified files (Stage 22, step 6)
 
@@ -486,10 +487,8 @@ as-is)
 1. Step 7 — frontend switch-over (spec lines 206–219): `StockManagement` updates the local
    row from the adjust/transfer POST response instead of an immediate reload; dashboard and
    inventory lists keep their contracts; then `ARCHITECTURE.md`.
-2. Run the one-off dev-DB rebuild (plan line 201) when the stack is up:
-   `POST https://localhost:7001/api/analytics/read-models/rebuild` with an Admin token.
-3. Step 8 — docs: `README.md` (errors, `analytics` schema, migration order, rebuild/
-   reconcile/status, eventual consistency), `ERP.API.http`, manual E2E.
+2. Step 8 — docs: `README.md` (errors, `analytics` schema, rebuild/reconcile/status,
+   eventual consistency), `ERP.API.http`, manual E2E.
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 

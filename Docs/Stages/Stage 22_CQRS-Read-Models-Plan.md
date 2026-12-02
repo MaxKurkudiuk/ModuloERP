@@ -199,9 +199,9 @@
   * `GET /status` — стан проєкцій;
   * `POST /rebuild` — body `{ "projections": ["StockLevels", "StockMovements"] }` або `null` для всіх;
   * `POST /reconcile` — звірка й ремонт.
-* [ ] Після застосування міграції на dev-БД один раз виконати `POST /api/analytics/read-models/rebuild` (Admin), інакше read-ендпоінти віддадуть порожні/неповні дані.
+* [x] Після застосування міграції на dev-БД один раз виконати `POST /api/analytics/read-models/rebuild` (Admin), інакше read-ендпоінти віддадуть порожні/неповні дані.
 * [x] Опційно додати `AnalyticsBackfillHostedService`, який запускає `RebuildAllAsync`, якщо `Analytics:AutoBackfill=true` і якась проєкція `IsInitialized=false`; у тестах вимкнено. Для великих БД — `false` і ручний rebuild.
-* [ ] Перевірити міграційний порядок у README: `AnalyticsDbContext` — після `Core`, `Inventory`, `CRM`, `Sales`, `Finance`, `Purchasing`; у `TestFixture` — так само.
+* [x] Перевірити міграційний порядок у README: `AnalyticsDbContext` — після `Core`, `Inventory`, `CRM`, `Sales`, `Finance`, `Purchasing`; у `TestFixture` — так само. — `README.md` перелічує `AnalyticsDbContext` останнім, `TestFixture` мігрує Analytics останньою; повний перепис README лишається в кроці документації.
 
 ---
 
