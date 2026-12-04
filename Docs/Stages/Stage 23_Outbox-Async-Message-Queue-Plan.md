@@ -45,15 +45,17 @@
 
 ## ⚙️ Крок 2. Обробник та планувальник Outbox
 
-* [ ] Створити `OutboxProcessor : BackgroundService` у `ERP.Core/Services/OutboxProcessor.cs`:
-  * періодичний таймер (наприклад, кожні 2–5 с, конфігурується через `OutboxOptions:PollIntervalSeconds`);
+* [x] Створити `OutboxProcessor : BackgroundService` у `ERP.Core/Services/OutboxProcessor.cs`:
+  * періодичний таймер (5 с за замовчуванням, конфігурується через `Outbox:PollIntervalSeconds`, мінімум 1 с);
   * бере топ N неприйнятих рядків (`ProcessedAt IS NULL` і `Retries < MaxRetries`), сортує за `OccurredAt`;
-  * для кожного: десеріалізує тип (за `Type`), публікує через `IMediator.Publish` у новому scope;
-  * при успіху ставить `ProcessedAt = UtcNow`; при помилці — інкрементує `Retries`, записує `Error`, продовжує роботу (не падає);
+  * для кожного: десеріалізує тип (за `Type`, з пошуком по завантажених збірках), публікує через `IMediator.Publish` у новому scope;
+  * при успіху ставить `ProcessedAt = UtcNow`; при помилці — інкрементує `Retries`, записує `Error` (≤2000), продовжує роботу (не падає);
   * `MaxRetries` досягнуто — рядок залишається з помилкою, але не блокує інші; адмін може перевірити через `/api/core/outbox`.
-* [ ] Додати `OutboxOptions` (`Outbox` у `appsettings.json`): `PollIntervalSeconds`, `BatchSize`, `MaxRetries`, `Enabled`.
-* [ ] Зареєструвати `OutboxProcessor` як `IHostedService` у `Program.cs` після `builder.Services.AddHostedService<...>`.
-* [ ] Додати закриття/доповнення: при зупинці процесора поточний батч завершується; нові рядки не пропускаються завдяки polling.
+  * `RunOnceAsync()` публічний (для тестів і майбутнього `process-now`); `SemaphoreSlim` серіалізує цикли, щоб polling і ручний запуск не дублювали батч.
+* [x] Додати `OutboxOptions` (`Outbox` у `appsettings.json`): `PollIntervalSeconds`, `BatchSize`, `MaxRetries`, `Enabled`; `MaxRetries` також записується в нові рядки.
+* [x] Зареєструвати `OutboxProcessor` як `IHostedService` у `Program.cs` після `builder.Services.AddHostedService<...>` — через `CoreExtension.ConfigureCore()` (singleton + hosted service, один екземпляр).
+* [x] Додати закриття/доповнення: при зупинці процесора поточний батч завершується (перевірка між повідомленнями, in-flight повідомлення не скасовується), незавершені рядки лишаються pending і підхоплюються після рестарту.
+* [x] Тести: `OutboxProcessorTests` (3) — публікація + `ProcessedAt`, невідомий тип → `Retries = 1` + `Error`, вичерпаний рядок не блокує інші. Повний `dotnet test` — 257/257.
 
 ---
 

@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Step 1 done; Steps 2–6 next)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–2 done; Steps 3–6 next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,9 +12,10 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
-Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Step 1 done:
-`core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied; processor, write-path
-wiring, idempotency, Admin endpoints and docs are Steps 2–6).
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–2 done:
+`core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
+publisher with `Outbox` options; write-path wiring, idempotency, Admin endpoints and docs
+are Steps 3–6).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -43,13 +44,37 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   expected defaults; a rolled-back transaction leaves no row. Both green.
 - Build: `ERP.Core`/`ERP.API` 0 warnings, 0 errors; focused tests 2/2.
 
+### Step 2 — polling publisher (2026-12-04, committed as `5cbf814` + tests/docs)
+
+- `ERP.Core/Options/OutboxOptions.cs`: `Enabled` (true), `PollIntervalSeconds` (5),
+  `BatchSize` (50), `MaxRetries` (5); bound from the new `Outbox` section in
+  `appsettings.json`. `Outbox` also stamps `MaxRetries` on new rows.
+- `ERP.Core/Services/OutboxProcessor.cs` (`BackgroundService`):
+  - `PeriodicTimer` loop, first cycle immediately; interval `max(1, PollIntervalSeconds)`;
+  - batch query `ProcessedAt IS NULL && Retries < MaxRetries`, ordered by `OccurredAt`,
+    `Take(max(1, BatchSize))`;
+  - resolves the CLR type by full name (`Type.GetType` + loaded-assembly scan),
+    deserializes with `OutboxJson.Options` and publishes in a fresh DI scope;
+  - success → `ProcessedAt = UtcNow`, clears `Error`; failure → `Retries + 1`, `Error`
+    (≤2000), logs a warning and keeps going; a row at `MaxRetries` is skipped;
+  - `RunOnceAsync()` is public for tests and the future `process-now` endpoint, and a
+    `SemaphoreSlim` serializes cycles so polling and a manual run cannot double-publish;
+  - shutdown: checks cancellation between messages, lets the in-flight publish finish;
+    unprocessed rows stay pending for the next start.
+- `CoreExtension`: binds `OutboxOptions`, registers `OutboxProcessor` as a singleton and
+  exposes the same instance as the hosted service.
+- `TestFixture` sets `Outbox:Enabled=false`, so suites call `RunOnceAsync()` explicitly.
+- Tests `OutboxProcessorTests` (3): publish + `ProcessedAt` + Analytics inline projection;
+  unknown type → `Retries = 1` and a Ukrainian `Error`; a row already at `MaxRetries` is
+  skipped and does not block a valid row. Full backend suite **257/257**.
+
 ### Next step (Stage 23)
 
-1. Step 2 — `OutboxProcessor` + `OutboxOptions` (`Outbox` section) + hosted-service
-   registration; poll pending rows, publish via MediatR in a fresh scope, mark
-   `ProcessedAt`/`Retries`/`Error`.
-2. Then Step 3 write-path wiring, Step 4 idempotency, Step 5 Admin endpoints, Step 6
-   frontend/docs/E2E.
+1. Step 3 — wire `IOutbox.EnqueueAsync` into `SalesService`, `InventoryService`,
+   `CatalogService`, `PurchaseOrderService` and the CRM readers; keep the transactional
+   `mediator.Publish` for stock integrity and enqueue side effects after commit inside
+   try/catch.
+2. Then Step 4 idempotency, Step 5 Admin endpoints, Step 6 frontend/docs/E2E.
 
 ## Stage 22 — CQRS read models
 

@@ -38,6 +38,10 @@ public class OutboxInfrastructureTests(TestFixture fixture)
         Assert.Equal(5, row.MaxRetries);
         Assert.Contains("424242", row.Payload);
         Assert.True(row.OccurredAt <= DateTime.UtcNow.AddMinutes(1));
+
+        // Keep the shared container clean: the processor tests must not pick
+        // up this test-only payload type.
+        await db.OutboxMessages.Where(m => m.Id == row.Id).ExecuteDeleteAsync();
     }
 
     [Fact]
