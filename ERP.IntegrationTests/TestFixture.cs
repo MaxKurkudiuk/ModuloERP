@@ -61,6 +61,9 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("Analytics:ProjectionMode", "Inline");
             builder.UseSetting("Analytics:MovementPollSeconds", "0");
             builder.UseSetting("Analytics:AutoBackfill", "false");
+            // Stage 23: keep the outbox polling loop out of the test run; the
+            // suites call OutboxProcessor.RunOnceAsync() explicitly.
+            builder.UseSetting("Outbox:Enabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
