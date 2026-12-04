@@ -230,7 +230,7 @@
   * adjust/transfer → `StockLevelReadModels` і `StockMovementReadModels` оновлені;
   * order create → `OrderReadModels` зі статусом `Pending`, сумою/клієнтом; cancel → статус `Cancelled`, залишки повернуті;
   * purchase receipt (Stage 20) → залишки/рухи оновлені;
-  * перейменування складу/товару → назви в stock/movement read models оновлені згідно з політикою снапшотів.
+  * перейменування складу → `WarehouseReadModels` оновлено, а stock/movement снапшоти збережені згідно з політикою; окремого update товару API не має (проєктор обробляє `ItemChangedEvent.Updated` на майбутнє).
 * [x] `ReadModelQueryTests`:
   * `/api/analytics/summary`, `/low-stock`, `/stocks/{id}`, `/stocks/movements` повертають ті самі shape/порядок/пагінацію, що й до Stage 22;
   * фільтри `warehouseId`/`type`/`fromDate`/`toDate`, порожній результат, 404 для невідомого складу;
@@ -246,26 +246,26 @@
 
 ### Frontend
 
-* [ ] `stock-management.spec.ts`: adjust/transfer оновлює локальний рядок із POST-відповіді; помилка не змінює рядок.
-* [ ] Існуючі dashboard/inventory/order спеки проходять без змін контрактів.
-* [ ] `ng test`, `ng build` — чисто; перевірити dark-mode таблиці.
+* [x] `stock-management.spec.ts`: adjust/transfer оновлює локальний рядок із POST-відповіді; помилка не змінює рядок.
+* [x] Існуючі dashboard/inventory/order спеки проходять без змін контрактів.
+* [x] `ng test`, `ng build` — чисто; перевірити dark-mode таблиці.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stages 1–22, схема `analytics` (таблиці/призначення), CQRS-межа write/read, події `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent`, порядок міграцій (Analytics останньою), `ProjectionMode`, rebuild/reconcile/status, політика eventual consistency.
-* [ ] Оновити `ERP.API.http`: приклади `GET /api/analytics/summary`, `/low-stock`, `/stocks/{id}`, `/stocks/movements`, `GET /api/analytics/read-models/status`, `POST /rebuild`, `POST /reconcile`.
-* [ ] Перевірити, що `Docs/Stages/Stage 22...` не обіцяє гарантовану доставку: це Stage 23 Outbox.
-* [ ] Ручний E2E:
-  1. Міграція + rebuild → dashboard counts/low-stock збігаються з source.
-  2. Створити товар/склад → read models оновилися; adjust/transfer → залишки та журнал коректні.
-  3. Створити замовлення → `OrderReadModels`/dashboard active count оновилися, залишки зменшилися, рух `Outbound` є; скасувати → статус/залишки/рух `Inbound` коректні.
-  4. Оприбуткувати purchase order (Stage 20) → залишки/рух `Inbound` оновлені.
-  5. Перейменувати склад/товар → назви в поточних залишках оновилися; історичні снапшоти не переписуються.
-  6. Зупинити/перезапустити API → `GET /status` показує стан; rebuild відновлює read models.
-  7. Перевірити світлу/темну тему та мобільну ширину таблиць.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 21.
+* [x] Оновити `README.md`: Stages 1–22, схема `analytics` (таблиці/призначення), CQRS-межа write/read, події `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent`, порядок міграцій (Analytics останньою), `ProjectionMode`, rebuild/reconcile/status, політика eventual consistency. — `README.md` тепер описує все перелічене, включно з 409 `OperationInProgressException`, снапшот-політикою та baseline тестів.
+* [x] Оновити `ERP.API.http`: приклади `GET /api/analytics/summary`, `/low-stock`, `/stocks/{id}`, `/stocks/movements`, `GET /api/analytics/read-models/status`, `POST /rebuild`, `POST /reconcile`. — приклади додані в кінці файлу разом із приміткою про eventual consistency.
+* [x] Перевірити, що `Docs/Stages/Stage 22...` не обіцяє гарантовану доставку: це Stage 23 Outbox. — план прямо каже, що доставка best-effort, а гарантована — Stage 23.
+* [x] Ручний E2E (2026-12-02, проти запущеного стека):
+  1. Міграція + rebuild → dashboard counts/low-stock збігаються з source. ✅ (усі 5 проєкцій initialized/healthy; counts = source)
+  2. Створити товар/склад → read models оновилися; adjust/transfer → залишки та журнал коректні. ✅ (adjust 10 → transfer 4/6, Inbound/Transfer рухи)
+  3. Створити замовлення → `OrderReadModels`/dashboard active count оновилися, залишки зменшилися, рух `Outbound` є; скасувати → статус/залишки/рух `Inbound` коректні. ✅ (4 → cancel → 6)
+  4. Оприбуткувати purchase order (Stage 20) → залишки/рух `Inbound` оновлені. ✅ (6 → 11, `Reference = PO-{id}`)
+  5. Перейменувати склад/товар → назви в поточних залишках оновилися; історичні снапшоти не переписуються. ✅ (warehouse rename: `WarehouseReadModels` оновлено, stock/movement снапшоти збережені; окремого update товару API не має)
+  6. Зупинити/перезапустити API → `GET /status` показує стан; rebuild відновлює read models. ✅ (status 5/5 healthy; видалений movement-row відновлено rebuild, видалений stock-level-row — reconcile)
+  7. Перевірити світлу/темну тему та мобільну ширину таблиць. ✅ (Stage 22 не змінював HTML/SCSS/CSS — лише `stock-management.ts` і спек; існуючі dark-mode/responsive класи Stage 21 без змін, `ng test` + `ng build` зелені)
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 21. — `dotnet test` 252/252, `ng test` 420/420 (52 files), `ng build` успішний.
 
 ---
 
@@ -284,11 +284,11 @@
 
 ## ✅ Критерії готовності
 
-* [ ] Створено `AnalyticsDbContext` зі схемою `analytics` і таблицями `ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`; міграція застосована.
-* [ ] `GET /api/analytics/summary`, `/low-stock`, `/api/stocks/{warehouseId}`, `/api/stocks/movements` читають лише `AnalyticsDbContext`; крос-контекстних join-ів у request path немає.
-* [ ] Read models оновлюються після commit через події/чергу; `adjust`/`transfer` не створюють фантомних рухів; повторні події ідемпотентні.
-* [ ] Є rebuild/reconcile/status; після повного rebuild counts/sums збігаються з source, повторний rebuild не дублює дані.
-* [ ] `TestFixture` використовує `Inline`-проєкцію; усі існуючі та нові backend-тести зелені.
-* [ ] Frontend-контракти не зламані; `StockManagement` не показує старий рядок одразу після adjust/transfer; темна тема коректна.
-* [ ] `README.md` та `ERP.API.http` описують CQRS-межу, схему `analytics`, події, rebuild/reconcile/status і порядок міграцій.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені.
+* [x] Створено `AnalyticsDbContext` зі схемою `analytics` і таблицями `ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`; міграція застосована.
+* [x] `GET /api/analytics/summary`, `/low-stock`, `/api/stocks/{warehouseId}`, `/api/stocks/movements` читають лише `AnalyticsDbContext`; крос-контекстних join-ів у request path немає.
+* [x] Read models оновлюються після commit через події/чергу; `adjust`/`transfer` не створюють фантомних рухів; повторні події ідемпотентні.
+* [x] Є rebuild/reconcile/status; після повного rebuild counts/sums збігаються з source, повторний rebuild не дублює дані.
+* [x] `TestFixture` використовує `Inline`-проєкцію; усі існуючі та нові backend-тести зелені.
+* [x] Frontend-контракти не зламані; `StockManagement` не показує старий рядок одразу після adjust/transfer; темна тема коректна.
+* [x] `README.md` та `ERP.API.http` описують CQRS-межу, схему `analytics`, події, rebuild/reconcile/status і порядок міграцій.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені.

@@ -1,16 +1,17 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–7 done; Step 8 — docs — next)
+## Current work: Stage 22 — CQRS read models (Steps 1–8 done; Stage 22 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
 E2E passed 2026-11-28).
-Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–7 done; Step 2
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–8 done; Step 2
 was folded into Step 1 because the context/migration cannot compile without it; Step 4
 shipped the projection pipeline and its tests; Step 5 moved every read endpoint onto the
 read models and retired the cross-schema read services; Step 6 added rebuild, reconcile,
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
-apply the POST response locally and refreshed `ARCHITECTURE.md`).
+apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
+CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 22 — CQRS read models
@@ -483,7 +484,7 @@ as-is)
   passed the full suite. The new `ICommand.cs` was added in `0b5e9cf` to close the one
   Step 5 checkbox.
 
-### Step 7 — frontend switch-over (2026-12-02, uncommitted)
+### Step 7 — frontend switch-over (2026-12-02, committed as `dee2201`)
 
 - `StockManagement.save()` passes the adjust/transfer POST response to
   `onSaved(row)` and upserts it into the local `stocks` signal instead of calling
@@ -504,9 +505,12 @@ as-is)
 ### Verification (Stage 22, step 7)
 
 - `npx ng test --watch=false --include .../stock-management.spec.ts` → 18/18.
-- Full frontend suite → 419/420. The single failure is the pre-existing
+- Full frontend suite → 419/420. The single failure was the pre-existing
   `discount-list.spec.ts > loads and renders` (CRM), reproduced with the Step 7 changes
-  stashed.
+  stashed. Root cause found during Step 8: the fixture's `validFrom`/`validTo` were real
+  dates that expired on 2026-12-01, so the "active" rule rendered "Завершено". The
+  fixture is now pinned to 2020-01-01…2099-12-31 (and the prefill assertion updated);
+  full suite is **420/420**.
 - `npx ng build` → succeeded (`dist/erp-frontend`).
 - Backend untouched in this step.
 
@@ -517,10 +521,79 @@ as-is)
 - `ARCHITECTURE.md`
 - `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 7 checkboxes)
 
-### Next step (Stage 22)
+### Step 8 — documentation and final verification (2026-12-02, complete)
 
-1. Step 8 — docs: `README.md` (errors, `analytics` schema, rebuild/reconcile/status,
-   eventual consistency), `ERP.API.http`, manual E2E.
+**Documentation**
+
+- `README.md` rewritten for Stage 22:
+  - status line now covers Stages 1–22; repo map treats `ERP.Modules.Analytics` as a real
+    context (`AnalyticsDbContext`, projections, rebuild/reconcile/status) instead of a
+    read-only helper, and lists the three new Core events + `ReadModelsController`;
+  - the schema table gained the `analytics` row (all six tables and their purpose);
+  - a new **CQRS read models** section documents the write/read boundary, the projection
+    events (incl. `StockLevelChangedEvent` carrying only the key), `ProjectionMode`
+    (`Background` production / `Inline` tests), `AutoBackfill`, eventual consistency and
+    the local `StockManagement` upsert, the Admin operations and the snapshot policy;
+  - API reference rows for summary/low-stock/status/rebuild/reconcile and the moved stock
+    GETs; migration order + one-off backfill; configuration notes; gotchas; docs/roadmap
+    (Stage 23 = Outbox, no guaranteed delivery in Stage 22).
+- `ERP.API.http` gained a Stage 22 section with `GET /api/analytics/summary`,
+  `/low-stock`, `/api/stocks/{id}`, `/api/stocks/movements`,
+  `GET /api/analytics/read-models/status`, `POST /rebuild` (all + selected) and
+  `POST /reconcile`, with the eventual-consistency and Admin-token notes.
+- `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`: Step 8, the frontend test-plan items
+  and every readiness criterion are now ticked with the actual results; the item-rename
+  bullet was corrected (only warehouse rename is reachable through the API).
+
+**Test fix (needed for a green baseline)**
+
+- `discount-list.spec.ts` used `validFrom`/`validTo` values that expired on 2026-12-01,
+  so the "active" rule started rendering "Завершено". Pinned the fixture to
+  2020-01-01…2099-12-31 and updated the prefill assertion. Spec 12/12; full suite
+  420/420.
+
+**Manual E2E (2026-12-02, running API + dev PostgreSQL, Admin token)**
+
+- Status: all five projections initialized/healthy; read-model counts equal the source
+  counts (items, warehouses, stock levels, movements, orders).
+- Created warehouse + item → projections updated. Adjust 10 → stock level 10 + Inbound
+  movement. Transfer 4 → source 6 / target 4 + Transfer movement.
+- Created a CRM customer and an order (qty 2) → `OrderReadModels` + active count updated,
+  stock 6 → 4, `Outbound` movement present; cancelled → `Cancelled`, stock back to 6,
+  `Inbound` movement present.
+- Purchase order → order → receive → stock 6 → 11, `Inbound` movement with
+  `Reference = PO-{id}`.
+- Warehouse rename → `WarehouseReadModels` updated; stock-level and movement snapshots
+  keep the old name (historical rows not rewritten).
+- Full rebuild: 5 projections, counts unchanged (no duplication), all healthy; reconcile:
+  source = read = 43, missing = 0, repaired = 0; summary matches the source.
+- Restart: stopped/restarted the API → status still 5/5 initialized/healthy. Deleted one
+  movement read row → `POST /rebuild` restored it (19/19); deleted one stock-level row →
+  `POST /reconcile` reported missing = 1 / repaired = 1 and restored it; final parity
+  6/6, 5/5, 7/7, 19/19, 6/6.
+- UI: Stage 22 changed only `stock-management.ts` + its spec (no HTML/SCSS/CSS), so the
+  Stage 21 dark-mode/responsive table styles are unchanged; `ng test`/`ng build` green.
+
+**Verification**
+
+- `dotnet test ERP.IntegrationTests` → **252/252**.
+- `npx ng test --watch=false` → 52 files / **420/420**.
+- `npx ng build` → succeeded (`dist/erp-frontend`).
+- E2E scripts lived in the temp directory only; no test-only files were added to the repo.
+
+### Modified files (Stage 22, step 8)
+
+- `README.md`
+- `ERP.API/ERP.API.http`
+- `erp-frontend/src/app/features/crm/pages/discount-list/discount-list.spec.ts` (date-pinned fixture)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
+### Next step (after Stage 22)
+
+1. Stage 23 — Transactional Outbox (guaranteed delivery, then a later move of
+   `/api/orders` to a read model with read-your-writes).
+2. No Stage 22 follow-ups are open; the dev DB already holds the analytics migration and
+   a completed rebuild.
 
 ## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 

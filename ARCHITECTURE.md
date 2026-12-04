@@ -213,8 +213,8 @@ does not follow.
 
 ### 8. Serve a read from the Analytics read models
 
-**Graph trace:** `GetSummary` (`AnalyticsController`) → `GetAnalyticsSummaryQuery` →
-`GetAnalyticsSummaryQueryHandler` → `analytics` read models.
+**Graph trace:** `GetSummary` (`AnalyticsController`) → `GetDashboardSummaryQuery` →
+`GetDashboardSummaryQueryHandler` → `analytics` read models.
 
 1. Dashboard, low-stock, warehouse-stock and stock-movement GETs are MediatR queries
    handled by `ERP.Modules.Analytics`; controllers no longer inject a read service over

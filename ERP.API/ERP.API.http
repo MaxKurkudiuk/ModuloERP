@@ -265,3 +265,53 @@ Authorization: Bearer {{token}}
 ### Repair the CustomerOrders projection from sales."Orders" (Admin)
 POST {{ERP.API_HostAddress}}/api/crm/customers/reconcile
 Authorization: Bearer {{token}}
+
+### --- Analytics read models (Stage 22) ---
+# Dashboard, low-stock, warehouse stocks and the movement journal are served from
+# the `analytics` schema. Reads are eventually consistent: with the default
+# Analytics:ProjectionMode=Background a GET right after a write may briefly show
+# the previous projection. Use an Admin token (@token) for the operations below.
+# Replace ids with the values your create calls returned.
+
+### Dashboard KPIs from the read models (items, warehouses, active orders this month)
+GET {{ERP.API_HostAddress}}/api/analytics/summary
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Low stock from the read models (quantity <= threshold, thinnest first)
+GET {{ERP.API_HostAddress}}/api/analytics/low-stock?threshold=5
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Warehouse stocks from the read models (snapshot item names/codes; 404 unknown warehouse)
+GET {{ERP.API_HostAddress}}/api/stocks/1
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Movement journal from the read models (type: Inbound | Outbound | Transfer)
+GET {{ERP.API_HostAddress}}/api/stocks/movements?warehouseId=1&type=Inbound&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Read-model status (Admin): counts, initialized flags, last success/error, movement lag
+GET {{ERP.API_HostAddress}}/api/analytics/read-models/status
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Rebuild every projection in dependency order (Admin; empty body = all)
+POST {{ERP.API_HostAddress}}/api/analytics/read-models/rebuild
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+### Rebuild selected projections (Admin; unknown name -> 400, concurrent run -> 409)
+POST {{ERP.API_HostAddress}}/api/analytics/read-models/rebuild
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "projections": ["StockLevels", "StockMovements"]
+}
+
+### Reconcile every projection with its source and repair drift (Admin)
+POST {{ERP.API_HostAddress}}/api/analytics/read-models/reconcile
+Authorization: Bearer {{token}}
