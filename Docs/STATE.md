@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–2 done; Steps 3–6 next)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–3 done; Steps 4–6 next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,10 +12,10 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
-Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–2 done:
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–3 done:
 `core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
-publisher with `Outbox` options; write-path wiring, idempotency, Admin endpoints and docs
-are Steps 3–6).
+publisher with `Outbox` options, and Sales/Inventory/Catalog/Purchasing write paths queue
+their side effects through the outbox; idempotency, Admin endpoints and docs are Steps 4–6).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -63,18 +63,48 @@ The frontend-wide `erp-*` styling refactor is documented further down.
     unprocessed rows stay pending for the next start.
 - `CoreExtension`: binds `OutboxOptions`, registers `OutboxProcessor` as a singleton and
   exposes the same instance as the hosted service.
-- `TestFixture` sets `Outbox:Enabled=false`, so suites call `RunOnceAsync()` explicitly.
+- `TestFixture` sets `Outbox:Enabled=false`; suites drive `RunOnceAsync()` explicitly or
+  through the test HTTP client (see Step 3).
 - Tests `OutboxProcessorTests` (3): publish + `ProcessedAt` + Analytics inline projection;
   unknown type → `Retries = 1` and a Ukrainian `Error`; a row already at `MaxRetries` is
   skipped and does not block a valid row. Full backend suite **257/257**.
 
+### Step 3 — write-path wiring (2026-12-04, committed as `9d35459` + tests/docs)
+
+- `SalesService` now injects `IOutbox`:
+  - `CreateOrderAsync` keeps the transactional `mediator.Publish(OrderCreatedEvent)` for
+    the stock decrement, then queues `OrderCommittedEvent` after commit (Finance invoice,
+    CRM projection, Analytics order read model);
+  - `UpdateOrderStatusAsync` keeps `OrderCancelledEvent` inside the transaction (stock
+    return) and queues `OrderCancelledCommittedEvent` + `OrderStatusChangedCommittedEvent`
+    after commit;
+  - every enqueue is wrapped in try/catch + `ILogger`, so a committed sale/cancel never
+    turns into an HTTP 500.
+- `InventoryService` queues `WarehouseChangedEvent` and `StockLevelChangedEvent` after the
+  business save/commit; `IMediator` was removed from the service because it no longer
+  publishes inline.
+- `CatalogService` queues `ItemChangedEvent` after the item is committed.
+- `PurchaseOrderService` queues `PurchaseOrderReceivedEvent` after receive/repost;
+  `IMediator` was removed there too.
+- CRM has no publish sites of its own: its `OrderCommittedEvent` /
+  `OrderStatusChangedCommittedEvent` handlers are now fed by the processor from rows
+  written in `SalesService`.
+- Tests: `TestFixture` builds the HTTP client with a `DrainOutboxHandler` that calls
+  `OutboxProcessor.RunOnceAsync()` after every non-GET request. This preserves the Stage 22
+  guarantee that a GET after a POST sees the projection while keeping delivery through the
+  real outbox path. `DrainOutboxAsync()` is public for suites that need it explicitly.
+- New `OutboxEnqueueTests` (3): creating an order writes `OrderCommittedEvent` and the
+  processor creates the Finance invoice; a failed order (no stock) writes no committed
+  row; cancelling writes both committed events. Full backend suite **260/260**.
+
 ### Next step (Stage 23)
 
-1. Step 3 — wire `IOutbox.EnqueueAsync` into `SalesService`, `InventoryService`,
-   `CatalogService`, `PurchaseOrderService` and the CRM readers; keep the transactional
-   `mediator.Publish` for stock integrity and enqueue side effects after commit inside
-   try/catch.
-2. Then Step 4 idempotency, Step 5 Admin endpoints, Step 6 frontend/docs/E2E.
+1. Step 4 — verify/add idempotency for every handler that can now receive at-least-once
+   delivery (Finance invoice per `OrderId`, CRM `CustomerOrder`/points ledger, Analytics
+   upserts, Inventory movement guards) and consider feeding the Stage 22 projections from
+   the outbox.
+2. Then Step 5 Admin endpoints (list/status/retry/process-now/cleanup, Admin only) and
+   Step 6 frontend/docs/E2E.
 
 ## Stage 22 — CQRS read models
 

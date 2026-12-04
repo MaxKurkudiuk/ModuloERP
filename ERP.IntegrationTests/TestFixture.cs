@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Enums;
+using ERP.Core.Services;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
@@ -80,7 +81,41 @@ public class TestFixture : IAsyncLifetime
         // Analytics goes last: its read models project the source schemas.
         await services.GetRequiredService<AnalyticsDbContext>().Database.MigrateAsync();
 
-        Client = Factory.CreateClient();
+        Client = Factory.CreateDefaultClient(new DrainOutboxHandler(this));
+    }
+
+    /// <summary>
+    /// Runs one outbox cycle. The polling loop is disabled in tests, so the
+    /// HTTP client drains after every write to keep the Stage 22 assertion
+    /// style ("a GET after a POST sees the projection") deterministic.
+    /// </summary>
+    public async Task DrainOutboxAsync()
+    {
+        var processor = Factory.Services.GetRequiredService<OutboxProcessor>();
+        await processor.RunOnceAsync();
+    }
+
+    /// <summary>
+    /// Stage 23 test shim: a real HTTP request has already committed its
+    /// business transaction, so publishing the queued outbox rows before the
+    /// test regains control is equivalent to an immediate process-now call.
+    /// </summary>
+    private sealed class DrainOutboxHandler(TestFixture fixture) : DelegatingHandler
+    {
+        private readonly TestFixture _fixture = fixture;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+
+            if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
+            {
+                await _fixture.DrainOutboxAsync();
+            }
+
+            return response;
+        }
     }
 
     public async Task DisposeAsync()

@@ -61,17 +61,19 @@
 
 ## 🔗 Крок 3. Інтеграція Outbox у шляхи запису (write paths)
 
-* [ ] `SalesService`:
-  * `CreateOrderAsync`: замість (або у додаток до) прямого `mediator.Publish(OrderCommittedEvent)` після коміту — `outbox.EnqueueAsync(OrderCommittedEvent, ...)`.
-  * `UpdateOrderStatusAsync` (скасування): `outbox.EnqueueAsync(OrderCancelledCommittedEvent)` або `OrderStatusChangedCommittedEvent` після коміту.
-  * Пряме `mediator.Publish(OrderCreatedEvent)` залишається для списку залишків (транзакційна цілісність), а Outbox — для побічних процесів (Finance/CRM/Analytics).
-* [ ] `InventoryService`:
-  * `AdjustStockAsync`/`TransferStockAsync`: `outbox.EnqueueAsync(StockLevelChangedEvent)` після коміту для Analytics read-model.
-* [ ] `CatalogService.CreateItemAsync`: `outbox.EnqueueAsync(ItemChangedEvent)` після коміту.
-* [ ] `PurchaseOrderService` (Stage 20): `outbox.EnqueueAsync(PurchaseOrderReceivedEvent)` після коміту отримання.
-* [ ] `CrmDomainService` / читачі подій (Stage 21): `outbox.EnqueueAsync(OrderCommittedEvent/OrderStatusChangedCommittedEvent)` для CRM-метрик.
-* [ ] Усі `EnqueueAsync` обгорнути в `try/catch` + `ILogger`: бізнес-запис уже закомічений, тому збій Outbox не повертає клієнту 500.
-* [ ] `AuditNotificationPublisher` (Stage 12.1) продовжує логувати всього публікації, а OutboxProcessor додає забезпечення доставки після коміту.
+* [x] `SalesService`:
+  * `CreateOrderAsync`: після коміту `OrderCommittedEvent` ставиться в `IOutbox` (Finance/CRM/Analytics), а не публікується напряму; помилка enqueue логується і не робить 500.
+  * `UpdateOrderStatusAsync` (скасування): після коміту в Outbox ставляться `OrderCancelledCommittedEvent` і `OrderStatusChangedCommittedEvent`; кожен enqueue в окремому try/catch.
+  * Пряме `mediator.Publish(OrderCreatedEvent)` / `OrderCancelledEvent` залишається для залишків (транзакційна цілісність), а Outbox — для побічних процесів (Finance/CRM/Analytics).
+* [x] `InventoryService`:
+  * `AdjustStockAsync`/`TransferStockAsync`: `StockLevelChangedEvent` ставиться в Outbox після коміту для Analytics read-model; `WarehouseChangedEvent` (create/update/delete) — так само.
+  * `IMediator` більше не потрібен сервісу: усі публікації замінені на `IOutbox`.
+* [x] `CatalogService.CreateItemAsync`: `ItemChangedEvent` ставиться в Outbox після коміту.
+* [x] `PurchaseOrderService` (Stage 20): `PurchaseOrderReceivedEvent` ставиться в Outbox після коміту отримання/повторного проведення.
+* [x] CRM-читачі не мають власних publish-сайтів: `OrderCommittedEvent`/`OrderStatusChangedCommittedEvent` тепер надходять до `INotificationHandler`-ів CRM через `OutboxProcessor`, черга формується в `SalesService`.
+* [x] Усі `EnqueueAsync` обгорнуті в `try/catch` + `ILogger`: бізнес-запис уже закомічений, тому збій Outbox не повертає клієнту 500.
+* [x] `AuditNotificationPublisher` (Stage 12.1) продовжує логувати всі публікації, а `OutboxProcessor` додає забезпечення доставки після коміту.
+* [x] Тести: `OutboxEnqueueTests` (3) — замовлення створює `OrderCommittedEvent` і процесор доводить його до Finance; невдале замовлення (немає залишку) не лишає Outbox-рядка; скасування ставить обидві committed-події. `TestFixture` дренує Outbox після кожного HTTP-запису, тому існуючі Stage 22 перевірки проєкцій лишилися детермінованими. Повний `dotnet test` — 260/260.
 
 ---
 
