@@ -1,7 +1,10 @@
 using ERP.Core.Data;
 using ERP.Core.DTOs;
 using ERP.Core.Entities;
+using ERP.Core.Events;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Core.Services;
 
@@ -11,9 +14,14 @@ public interface ICatalogService
     Task<CatalogItemDto> CreateItemAsync(CreateItemDto dto);
 }
 
-public class CatalogService(CoreDbContext db) : ICatalogService
+public class CatalogService(
+    CoreDbContext db,
+    IMediator mediator,
+    ILogger<CatalogService> logger) : ICatalogService
 {
     private readonly CoreDbContext _db = db;
+    private readonly IMediator _mediator = mediator;
+    private readonly ILogger<CatalogService> _logger = logger;
 
     public async Task<IReadOnlyList<CatalogItemDto>> GetItemsAsync()
         => await _db.Items.AsNoTracking()
@@ -43,6 +51,29 @@ public class CatalogService(CoreDbContext db) : ICatalogService
         };
         _db.Items.Add(item);
         await _db.SaveChangesAsync();
+
+        // Stage 22: the item is already committed, so a projection failure must
+        // not turn a successful create into a 500. Analytics re-reads the row.
+        try
+        {
+            await _mediator.Publish(new ItemChangedEvent
+            {
+                ItemId = item.Id,
+                Code = item.Code,
+                Name = item.Name,
+                BasePrice = item.BasePrice,
+                ChangeType = ItemChangeType.Created,
+                OccurredAt = DateTime.UtcNow,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish ItemChangedEvent for item {ItemId}. " +
+                "The read model can be rebuilt later.",
+                item.Id);
+        }
 
         return new CatalogItemDto
         {

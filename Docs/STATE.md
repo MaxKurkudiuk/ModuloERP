@@ -1,11 +1,601 @@
 # Session state
 
-## Current work: Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
+## Current work: Stage 22 — CQRS read models (Steps 1–8 done; Stage 22 complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
-Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (Step 10 of 10 done,
-manual UI E2E passed 2026-11-28).
+Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
+E2E passed 2026-11-28).
+Stage 22 plan: `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Steps 1–8 done; Step 2
+was folded into Step 1 because the context/migration cannot compile without it; Step 4
+shipped the projection pipeline and its tests; Step 5 moved every read endpoint onto the
+read models and retired the cross-schema read services; Step 6 added rebuild, reconcile,
+the status service and the optional startup backfill; Step 7 updated `StockManagement` to
+apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
+CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 22 — CQRS read models
+
+### Completed
+
+**Step 1 — read-side skeleton of `ERP.Modules.Analytics`** (2026-11-29, committed)
+
+- Packages added to `ERP.Modules.Analytics.csproj`: `Microsoft.EntityFrameworkCore.Design`
+  10.0.12 (`PrivateAssets=all`), `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3,
+  `MediatR` 14.2.0; project references stay `ERP.Core`, `ERP.Modules.Inventory`,
+  `ERP.Modules.Sales`.
+- `AssemblyMarker` added and the Analytics assembly registered in
+  `ConfigureMediatR()` (`ERP.API/Extensions/MediatRExtension.cs`).
+- **Step 2 folded in** — the six read models and their Fluent configurations ship with
+  this step because `AnalyticsDbContext`/the migration cannot compile without them:
+  - `ItemReadModel` (`ItemId` PK, `Code`/`Name`, `BasePrice numeric(14,2)`, `UpdatedAt`),
+    indexes `Code`, `Name`.
+  - `WarehouseReadModel` (`WarehouseId` PK, `Name`, `Location`, `UpdatedAt`), index `Name`.
+  - `StockLevelReadModel` (`Id` identity PK, `WarehouseId`, `ItemId`, denormalized
+    `WarehouseName`/`ItemCode`/`ItemName`, `Quantity`, `UpdatedAt`), unique
+    `(WarehouseId, ItemId)` + indexes `Quantity`, `WarehouseId`, `ItemName`.
+  - `StockMovementReadModel` (`MovementId` PK = source movement id, `Type` stored as
+    string, `Quantity`, `CreatedBy`, `CreatedAt`, item/warehouse snapshots,
+    `TargetWarehouseId?`, `Reference?`, `ProjectedAt`), indexes `CreatedAt`, `Type`,
+    `SourceWarehouseId`, `TargetWarehouseId`.
+  - `OrderReadModel` (`OrderId` PK, `UserId`, `CustomerId?`, customer snapshot,
+    `Status` as string, `WarehouseId`, `WarehouseName`, `TotalAmount numeric(14,2)`,
+    `ItemsCount`, `CreatedAt`, `UpdatedAt`), indexes `(Status, CreatedAt)`, `CreatedAt`,
+    `CustomerId`.
+  - `ProjectionCheckpoint` (`Name` PK, `LastSourceId?`, `LastSourceAt?`,
+    `LastSuccessAt?`, `LastError?`, `IsInitialized`, `UpdatedAt`); `ProjectionNames`
+    constants (`Items`/`Warehouses`/`StockLevels`/`StockMovements`/`Orders`) and seeded
+    rows with `IsInitialized = false`.
+  - All dates are `timestamp with time zone`; no cross-schema FKs.
+- `Data/AnalyticsDbContext.cs` on schema `analytics` with the six DbSets,
+  `HasDefaultSchema("analytics")`, `ApplyConfigurationsFromAssembly`.
+- `Options/AnalyticsOptions.cs` (`ProjectionMode`, `QueueCapacity`,
+  `MovementPollSeconds`, `RebuildBatchSize`, `AutoBackfill`) bound from the new
+  `Analytics` section in `ERP.API/appsettings.json` (`Background`, 10000, 30, 500,
+  false).
+- `AnalyticsDbContext` registered in `DbContextExtension` with the shared connection
+  string; `ConfigureAnalytics()` now binds `AnalyticsOptions` and keeps the existing
+  scoped `IAnalyticsService` (the read-join implementation still serves the dashboard
+  until Step 5). Queue/projector/rebuild/reconcile/status and the two hosted workers are
+  deliberately deferred to Steps 4 and 6, where those types exist.
+- `TestFixture`: `AnalyticsDbContext` migrated **last** (source schemas already exist);
+  settings `Analytics:ProjectionMode=Inline`, `Analytics:MovementPollSeconds=0`,
+  `Analytics:AutoBackfill=false`.
+- Migration `20261129092940_InitialAnalyticsReadModels` generated and applied to the dev
+  DB. Verified directly: `analytics` schema has the six tables, five
+  `ProjectionCheckpoints` rows all `IsInitialized=false`, and the migration row is in
+  `public."__EFMigrationsHistory"`.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **222/222**; `npx ng test --watch=false` → 52 files / **416 tests**; `npx ng build`
+  clean. No frontend code changed in this step.
+
+### Modified files (Stage 22, step 1)
+
+- `ERP.Modules.Analytics/ERP.Modules.Analytics.csproj` (packages)
+- `ERP.Modules.Analytics/AssemblyMarker.cs`, `ProjectionNames.cs`, new
+- `ERP.Modules.Analytics/Options/AnalyticsOptions.cs`, new
+- `ERP.Modules.Analytics/Entities/{ItemReadModel,WarehouseReadModel,StockLevelReadModel,StockMovementReadModel,OrderReadModel,ProjectionCheckpoint}.cs`, new
+- `ERP.Modules.Analytics/Data/Configurations/*.cs` (six configurations), new
+- `ERP.Modules.Analytics/Data/AnalyticsDbContext.cs`, new
+- `ERP.Modules.Analytics/Data/Migrations/*InitialAnalyticsReadModels*` (+ snapshot), new
+- `ERP.API/Extensions/{DbContextExtension,MediatRExtension,AnalyticsExtension}.cs`
+- `ERP.API/appsettings.json` (`Analytics` section)
+- `ERP.IntegrationTests/TestFixture.cs` (Analytics migration + inline settings)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
+**Step 3 — write-side invalidation events** (2026-11-29, committed)
+
+- New Core notifications:
+  - `ItemChangedEvent` (+ `ItemChangeType.Created/Updated`) — id, code, name,
+    base price, change type, `OccurredAt`.
+  - `WarehouseChangedEvent` (+ `WarehouseChangeType.Created/Updated/Deleted`) — id,
+    name, location, change type, `OccurredAt`.
+  - `StockLevelChangedEvent` — only `WarehouseId`/`ItemId`/`OccurredAt`; projectors
+    re-read the source row, so a replay cannot resurrect an old quantity.
+- `CatalogService` now injects `IMediator` + `ILogger<CatalogService>` and publishes
+  `ItemChangedEvent(Created)` after `SaveChangesAsync`.
+- `InventoryService` now injects `IMediator` + `ILogger<InventoryService>`:
+  - warehouse create/update/delete publish `WarehouseChangedEvent` with the matching
+    `ChangeType` (delete carries the pre-delete snapshot);
+  - `AdjustStockAsync` publishes one `StockLevelChangedEvent` after `SaveChangesAsync`;
+  - `TransferStockAsync` publishes both legs only **after** `CommitAsync`, so a
+    rolled-back transfer invalidates nothing.
+- Every publish goes through a small helper that catches and logs. This is required
+  because `AuditNotificationPublisher` rethrows handler failures; a projection problem
+  must never turn a committed write into a 500. The same rule applies to the Analytics
+  handlers added in Steps 5–6.
+- Order/purchase events are **not** duplicated: Analytics will consume the existing
+  post-commit `OrderCommittedEvent`, `OrderStatusChangedCommittedEvent`,
+  `OrderCancelledCommittedEvent` and `PurchaseOrderReceivedEvent`.
+- Added the `ERP.Core/CQRS/IQuery<out TResponse> : IRequest<TResponse>` marker for the
+  read-side queries introduced in Step 5.
+- No migration. Verification: `dotnet build ModuloERP.slnx` clean;
+  `dotnet test ERP.IntegrationTests` → **222/222**. No new tests in this step because
+  the events have no consumers until Steps 4–5; those steps assert the end-to-end
+  projection behavior.
+
+### Modified files (Stage 22, step 3)
+
+- `ERP.Core/Events/{ItemChangedEvent,WarehouseChangedEvent,StockLevelChangedEvent}.cs`, new
+- `ERP.Core/CQRS/IQuery.cs`, new
+- `ERP.Core/Services/CatalogService.cs` (mediator/logger, post-commit publish)
+- `ERP.Modules.Inventory/Services/InventoryService.cs` (mediator/logger, warehouse/stock events)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
+**Step 4 — projection queue + job types + ReadModelProjector + ReadModelProjectionWorker + StockMovementProjectionWorker (checkboxes 1–5)**
+(2026-11-29; committed as `eba7d6d` (queue), `3bbee0e` (job types), `494ba26`
+(`ReadModelProjector`), `94783ad` (`ReadModelProjectionWorker`), `edf11bc`
+(`StockMovementProjectionWorker`) — the commit titles are shifted one position relative
+to their content (e.g. `3bbee0e` carries the queue title), but the user approved them
+as-is)
+
+- `Projections/ReadModelJob.cs` — abstract record with an abstract
+  `ProjectionName` (identifies which checkpoint owns the job, so the queue can mark
+  the right projection as degraded).
+- `Projections/IReadModelQueue.cs` — `bool TryEnqueue(ReadModelJob job)` and
+  `int PendingCount`.
+- `Projections/ReadModelQueue.cs` — singleton over a bounded
+  `Channel<ReadModelJob>`: capacity from `Analytics:QueueCapacity` (non-positive
+  fails fast at startup), `FullMode = BoundedChannelFullMode.DropWrite`,
+  `SingleReader = true`. `TryEnqueue` never blocks; when the queue is full it logs
+  a warning, marks the projection as degraded, and returns `false`. `PendingCount`
+  reads `Reader.Count`.
+- Degraded marking: fire-and-forget `MarkDegradedAsync` runs in a fresh scope
+  (`IServiceScopeFactory` → scoped `AnalyticsDbContext`) and sets
+  `ProjectionCheckpoint.LastError` + `UpdatedAt`; failures are logged, never thrown.
+- Registered in `AnalyticsExtension` as `AddSingleton<IReadModelQueue, ReadModelQueue>`;
+  the stale "Steps 4 and 6" comment was updated.
+- `Projections/ReadModelJobs.cs` (committed as `f3493cc`) — the five concrete job
+  types from the spec (`ProjectItemJob`, `ProjectWarehouseJob`, `ProjectStockLevelJob`,
+  `ProjectOrderJob`, `ProjectMovementsJob`); each implements `ProjectionName` with
+  the matching `ProjectionNames.*` constant so a dropped job marks the right
+  checkpoint as degraded.
+- **Environment note (important for future Channels usage):** this .NET 10.0.12
+  installation ships a non-standard `System.Threading.Channels` — the enum is
+  `BoundedChannelFullMode` (`Wait`/`DropNewest`/`DropOldest`/`DropWrite`; there is no
+  `ChannelFullMode`), and `Channel<T>` exposes only `Reader`/`Writer` properties
+  (`Writer.TryWrite(item)`, `Reader.Count`); the standard `Channel<T>.TryWrite`/`Count`
+  do not exist. The runtime assembly matches the reference pack, so the custom API
+  works at runtime.
+**ReadModelProjector (checkbox 3, spec lines 133–139)** — committed as `9fe83e8`.
+
+- `Projections/IReadModelProjector.cs` (new) — interface with the five project
+  methods; `Projections/ReadModelProjector.cs` (new) — scoped implementation,
+  injects `CoreDbContext`, `InventoryDbContext`, `SalesDbContext`,
+  `AnalyticsDbContext`, `IOptions<AnalyticsOptions>`,
+  `ILogger<ReadModelProjector>` (same pattern as `AnalyticsService`):
+  - `ProjectItemAsync(itemId, deleted = false)` — upserts `ItemReadModel`, refreshes
+    `ItemCode`/`ItemName` on affected `StockLevelReadModels`; when deleted, removes
+    the item read row.
+  - `ProjectWarehouseAsync(warehouseId, deleted = false)` — upserts/deletes
+    `WarehouseReadModel`; on delete also removes that warehouse's
+    `StockLevelReadModels` (movements are left untouched).
+  - `ProjectStockLevelAsync(warehouseId, itemId)` — reads the absolute
+    `inventory.Stocks` value; missing source row → delete read row; otherwise upsert
+    by `(WarehouseId, ItemId)` pulling current `ItemCode`/`ItemName`/`WarehouseName`.
+  - `ProjectOrderAsync(orderId)` — upserts `OrderReadModel` (`CustomerName`/`Phone`
+    from the Stage 21 snapshots with `—` fallback, `ItemsCount`, `WarehouseName` from
+    the warehouse read model), then refreshes stock levels for the order's
+    warehouse/items. Orders without a warehouse project with placeholder warehouse
+    `NoWarehouseId` (0) and `—` name, and skip the stock-level refresh.
+  - `ProjectPendingMovementsAsync()` — reads checkpoint `LastSourceId`, batches
+    `StockMovements` with `Id > LastSourceId` (`Analytics:RebuildBatchSize`, default
+    500), upserts `StockMovementReadModels` by `MovementId`, and advances the
+    checkpoint to the max processed `Id` in the same transaction.
+- All source reads use `AsNoTracking`; upserts are EF find-by-key + update (no raw
+  SQL / `ON CONFLICT` — no precedent in the codebase); deletions use the
+  `ExecuteDeleteAsync(query)` extension (this trimmed EF Core build has no
+  `RemoveAll` or `ExecuteDeleteAsync(predicate)`).
+- Registered in `AnalyticsExtension` as `AddScoped<IReadModelProjector, ReadModelProjector>()`.
+- Out of scope (per the spec): `StockMovementProjectionWorker` and the event handlers.
+- Verification: `dotnet build ModuloERP.slnx` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **222/222**. Note: the test fixture runs
+  `Analytics:ProjectionMode=Inline`, so the queue/projector paths are not exercised
+  by the existing tests — registration is verified via host startup. No frontend code
+  changed.
+- `detect-changes --scope all` → low risk, 1 symbol (`AnalyticsExtension`),
+  0 affected processes.
+
+**ReadModelProjectionWorker (checkbox 4, spec lines 140–143)** — committed as `94783ad`.
+
+- `ERP.API/BackgroundServices/ReadModelProjectionWorker.cs` (new) — `BackgroundService`
+  (same location/pattern as `ReorderBackgroundService`); drains `IReadModelQueue` and
+  runs every job in its own DI scope via the scoped `IReadModelProjector`.
+- Up to 3 attempts with a growing backoff (`BaseBackoff * attempt`: 1s, 2s); on the
+  final failure it logs and records `ProjectionCheckpoint.LastError` in a fire-and-forget
+  scope (same pattern as the queue's degraded mark — never throws), then continues
+  with the next job.
+- `Analytics:ProjectionMode=Inline` → logs and returns immediately (events project
+  directly); registered unconditionally so the mode can be switched without code
+  changes.
+- `IReadModelQueue`/`ReadModelQueue` gained `ValueTask<ReadModelJob> ReadAsync(CancellationToken)`
+  — the trimmed BCL has no implicit `ValueTask<T>` → `Task<T>` conversion (CS0029), so
+  the interface returns `ValueTask<T>` directly; the channel reader exposes
+  `ReadAsync` natively.
+- Registered in `AnalyticsExtension` with `AddHostedService<ReadModelProjectionWorker>()`.
+- Verification: `dotnet build ModuloERP.slnx` clean (3 pre-existing warnings in
+  unrelated test files); `dotnet test ERP.IntegrationTests` → **222/222**. The fixture
+  runs `ProjectionMode=Inline`, so the worker path is verified by host startup only.
+  No frontend code changed.
+- `detect-changes --scope all` → low risk, 3 files / 5 symbols, 0 affected processes.
+
+**StockMovementProjectionWorker (checkbox 5, spec lines 144–146)** — committed as
+`edf11bc`.
+
+**Step 4 — event handlers (checkboxes 6–7, spec lines 147–156)** — implemented, uncommitted.
+
+- Seven handlers in `ERP.Modules.Analytics/EventHandlers/`, all with primary-constructor
+  injection of `IReadModelProjector` (scoped), `IReadModelQueue` (singleton),
+  `IOptions<AnalyticsOptions>`, `ILogger<T>`; each wraps the projection in `try/catch`
+  that logs and swallows so a projection failure never becomes an HTTP 500. `Inline` mode
+  (`options.Value.IsInline`) awaits the projector directly; `Background` uses
+  `TryEnqueue`.
+  - `ItemChangedEventHandler` → `ProjectItemJob` (`ItemChangedEvent`).
+  - `WarehouseChangedEventHandler` → `ProjectWarehouseJob` (`WarehouseChangedEvent`).
+  - `StockLevelChangedEventHandler` → `ProjectStockLevelJob` + `ProjectMovementsJob`
+    (`StockLevelChangedEvent`).
+  - `OrderCommittedEventHandler` → `ProjectOrderJob` + `ProjectMovementsJob`
+    (`OrderCommittedEvent`).
+  - `OrderStatusChangedCommittedEventHandler` → `ProjectOrderJob`; `ProjectMovementsJob`
+    only when `NewStatus == OrderStatus.Cancelled.ToString()`
+    (`OrderStatusChangedCommittedEvent`).
+  - `OrderCancelledCommittedEventHandler` → `ProjectOrderJob` + `ProjectMovementsJob`
+    (idempotent with the status handler — `ProjectOrderAsync` is an upsert and the
+    movements drain is checkpoint-based) (`OrderCancelledCommittedEvent`).
+  - `PurchaseOrderReceivedEventHandler` → one `ProjectStockLevelJob` per line +
+    `ProjectMovementsJob` (`PurchaseOrderReceivedEvent`).
+- Spec line 156 (movements projection after commit) is satisfied by existing write paths:
+  `InventoryService` publishes `StockLevelChangedEvent` only after
+  `SaveChangesAsync`/`CommitAsync`, and the Sales/Purchasing committed events are published
+  post-commit — no write-side change needed.
+- `ReadModelProjectionTests` (`ERP.IntegrationTests/ReadModelProjectionTests.cs`, new) —
+  8 tests covering the spec's test plan (line 227): item/warehouse create →
+  `ItemReadModels`/`WarehouseReadModels`; adjust → stock level + inbound movement;
+  transfer → both stock levels + transfer movement; order create →
+  `OrderReadModels` (`Pending`, total, customer) + stock level; cancel → `Cancelled`
+  status + stock restored + inbound movement; purchase receipt → stock level + inbound
+  movement with `Reference = "PO-{id}"`; warehouse rename → names updated per the snapshot
+  policy (stock-level names refreshed, movement names kept).
+- Verification: `dotnet build ERP.API` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **230/230** (222 existing + 8 new).
+  `detect-changes --scope all` (with the new files staged) → low risk, 8 files, 0
+  affected processes. No frontend code changed.
+
+**Step 4 review (2026-11-30) — fixes applied before the commit**
+
+- **Queue overflow was undetectable (real bug, fixed).** `BoundedChannelFullMode.DropWrite`
+  drops the item but `TryWrite` still returns `true` (verified in a scratch console app
+  against this runtime), so `TryEnqueue` never returned `false`, the "queue full" warning
+  never fired, and no projection was ever marked degraded. Switched to `FullMode = Wait`
+  + `TryWrite`: still non-blocking, but an honest `false` when the queue is full. Spec
+  line 122 updated with the reason.
+- **Movement drain race (fixed).** The queue worker (`ProjectMovementsJob`) and the
+  safety-net sweep both call `ProjectPendingMovementsAsync`; with two scopes they could
+  read the same `ProjectionCheckpoints["StockMovements"].LastSourceId` and race on the
+  `StockMovementReadModels.MovementId` primary key. New `MovementProjectionGate`
+  (singleton `SemaphoreSlim`) serializes the drain; registered in `AnalyticsExtension`.
+- Projector: a missing checkpoint row is now saved immediately instead of being created
+  lazily inside a batch; the drain logs the projected batch at `Debug`.
+- `ReadModelQueueTests` (new, 3 tests) pins the overflow contract, FIFO order and the
+  non-positive-capacity guard. It needs no database and is not in the `integration`
+  collection.
+- Comment fixes: the earlier "non-standard `PeriodicTimer`" note was wrong (the standard
+  .NET name *is* `WaitForNextTickAsync`) and the queue XML doc no longer claims `DropWrite`.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **233/233** (230 + 3 queue tests).
+
+- `ERP.API/BackgroundServices/StockMovementProjectionWorker.cs` (new) — `BackgroundService`
+  (same location/pattern as `ReorderBackgroundService`); a `PeriodicTimer` fires every
+  `Analytics:MovementPollSeconds` (safety net for missed events) and each tick drains
+  pending stock movements via `IReadModelProjector.ProjectPendingMovementsAsync()` in
+  its own DI scope through the scoped projector.
+- `MovementPollSeconds <= 0` → logs "disabled" and returns immediately (the
+  integration-test configuration); registered unconditionally so the interval can be
+  flipped without code changes. It runs in both projection modes: in Inline mode the
+  events project directly and this sweep only covers the missed movements.
+- A failed sweep logs a warning and is retried on the next tick (no retry loop);
+  `OperationCanceledException` during shutdown is swallowed so the host stops cleanly.
+- **`PeriodicTimer` note:** `WaitForNextTickAsync(CancellationToken)` is the standard
+  .NET API (returns `ValueTask<bool>`, `false` only when the timer is stopped);
+  cancellation surfaces as `OperationCanceledException`. An earlier STATE entry claiming
+  a non-standard BCL name was wrong — corrected 2026-11-30.
+- Registered in `AnalyticsExtension` with `AddHostedService<StockMovementProjectionWorker>()`.
+- Verification: `dotnet build ERP.API` clean (0 warnings, 0 errors);
+  `dotnet test ERP.IntegrationTests` → **222/222** (the fixture runs
+  `Analytics:MovementPollSeconds=0`, so the worker logs "disabled" and the test host
+  verifies registration via startup only). No frontend code changed.
+
+**Step 5 — MediatR read queries and controller switch-over** (2026-11-30, committed as
+`a9b3039` (queries + DTO + plan), `fa4b792` (controller switch-over + retired services),
+`ba42c9c` (query tests + `AnalyticsSummaryTests` + STATE))
+
+- `Queries/GetDashboardSummaryQuery.cs` — `ItemsCount`/`WarehousesCount`/`ActiveOrdersThisMonth`
+  from `ItemReadModels`/`WarehouseReadModels`/`OrderReadModels`; `monthStart` is built as
+  `DateTimeKind.Utc` (Npgsql rejects Unspecified against `timestamptz`).
+- `Queries/GetLowStockQuery.cs` — `StockLevelReadModels` filtered by threshold (default 5),
+  ordered by `Quantity` then read-row `Id`; names come from the denormalized snapshot.
+- `Queries/GetStockLevelsQuery.cs` — 404 gate on `WarehouseReadModels` (`KeyNotFoundException`
+  → middleware 404), then the warehouse's `StockLevelReadModels` ordered by `Id` mapped to
+  the existing `StockDto`. `StockDto.Id` is now the read-row id (opaque: the Angular
+  `StockRow` only uses `itemId`/names/quantity).
+- `Queries/GetStockMovementsQuery.cs` — reuses `StockMovementQuery` as the filter model
+  (same query-string contract), filters warehouse on either leg, type, from/to (with a
+  local `EnsureUtc`), clamps paging to 1..100, newest first by `CreatedAt`/`MovementId`;
+  `StockMovementDto.Id` maps to the source `MovementId`.
+- `Queries/GetReadModelStatusQuery.cs` + `DTOs/ReadModelStatusDto.cs` — counts, checkpoint
+  flags/timestamps, `LastError`, `IsHealthy` and movement lag (max source movement id
+  minus checkpoint — the only query that reads a source context, by design).
+- `AnalyticsController` → `IMediator` (`GetDashboardSummaryQuery`, `GetLowStockQuery`);
+  `StocksController` GETs → `GetStockLevelsQuery`/`GetStockMovementsQuery`, POSTs unchanged;
+  new `ReadModelsController` (`api/analytics/read-models`, `[Authorize(Roles="Admin")]`)
+  exposes `GET /status`. Rebuild/reconcile commands stay in Step 6.
+- Deleted `Services/IAnalyticsService.cs`, `Services/AnalyticsService.cs`, their DI
+  registration and the Inventory read methods `IInventoryService.GetStocksByWarehouseAsync`/
+  `GetMovementsAsync` (+ the now-unused `EnsureUtc`); `InventoryService._coreDb` stays for
+  the adjust/transfer responses.
+- Tests: `ReadModelQueryTests` (5 tests: projected stock rows + names, 404 for an unknown
+  warehouse, movement id mapping + type filter, paging + date filters incl. bare local
+  bounds, status 401/403/200 with all five projections); `AnalyticsSummaryTests` now seeds
+  source rows and projects them through `IReadModelProjector` before asserting deltas.
+- Verification: `dotnet build ModuloERP.slnx` clean; `dotnet test ERP.IntegrationTests`
+  → **238/238** (233 + 5 new). No frontend code changed (frontend switch-over is Step 7).
+- GitNexus: `detect-changes --scope all` → low risk, 0 affected processes (after the index
+  refresh the detector again over-matched shared symbol names; real surface is the four
+  switched endpoints, all covered by tests).
+- Step 5 is now fully checked: its last open checkbox (rebuild/reconcile commands via
+  MediatR `IRequest`) was delivered with Step 6, as `ICommand<T>` commands over the new
+  `ERP.Core/CQRS/ICommand.cs` marker.
+
+### Committed slices (Stage 22, steps 4–5) and uncommitted Step 6
+
+- Committed as `eba7d6d`: `ERP.Modules.Analytics/Projections/{ReadModelJob,IReadModelQueue,ReadModelQueue}.cs` (new),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (singleton registration, comment)
+- Committed as `3bbee0e`: `ERP.Modules.Analytics/Projections/ReadModelJobs.cs` (new),
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (job-types checkbox)
+- Committed as `494ba26`: `ERP.Modules.Analytics/Projections/{IReadModelProjector,ReadModelProjector}.cs` (new),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (scoped registration),
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (ReadModelProjector checkbox)
+- Committed as `94783ad`: `ERP.API/BackgroundServices/ReadModelProjectionWorker.cs` (new),
+  `ERP.Modules.Analytics/Projections/{IReadModelQueue,ReadModelQueue}.cs` (`ReadAsync` for the worker),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (`AddHostedService<ReadModelProjectionWorker>`),
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (worker checkbox)
+- Committed as `a9b3039`: `ERP.Modules.Analytics/Queries/{GetDashboardSummaryQuery,GetLowStockQuery,
+  GetStockLevelsQuery,GetStockMovementsQuery,GetReadModelStatusQuery}.cs` (new),
+  `ERP.Modules.Analytics/DTOs/ReadModelStatusDto.cs` (new), spec
+- Committed as `fa4b792`: `ERP.API/Controllers/{AnalyticsController,StocksController,ReadModelsController}.cs`,
+  `ERP.Modules.Inventory/Services/{IInventoryService,InventoryService}.cs` (read methods removed),
+  `ERP.API/Extensions/AnalyticsExtension.cs` (`IAnalyticsService` registration removed),
+  `ERP.Modules.Analytics/Services/{IAnalyticsService,AnalyticsService}.cs` (deleted)
+- Committed as `ba42c9c`: `ERP.IntegrationTests/{ReadModelQueryTests,AnalyticsSummaryTests}.cs`,
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 5 checkboxes)
+
+**Step 6 — backfill, rebuild, reconciliation and status** (2026-12-01/02, committed as
+`0b5e9cf` (rebuild service), `44d5174` (reconcile/status/operations), `dd22132` (tests))
+
+- `Core/Exceptions/OperationInProgressException.cs` (new) + an `ExceptionHandlingMiddleware`
+  arm → **409** ("Operation in progress."). A second concurrent rebuild is a retryable
+  client conflict, not a 500.
+- `Projections/ReadModelRebuildGate.cs` (new) — singleton `SemaphoreSlim(1,1)` with
+  `TryEnter()`/`Exit()`/`Dispose()`. A **scoped** semaphore cannot serialize requests
+  arriving in different DI scopes (each gets its own instance), so the spec's "scoped +
+  `SemaphoreSlim`" wording was implemented as a singleton gate; the rebuild endpoint
+  refuses a concurrent run with 409 instead of queueing behind a slow full rebuild.
+- `Projections/IReadModelProjector.cs` + `ReadModelProjector` extended:
+  - `ProjectMovementAsync(int)` — single-row journal repair (absent source → delete read
+    row), takes the movement gate because it may insert a `MovementId` the worker is
+    about to insert;
+  - `ProjectPendingMovementsAsync(CancellationToken)` — same drain, now cancellable;
+  - `RebuildMovementsAsync(CancellationToken)` — delete all movement read rows, reset the
+    `StockMovements` checkpoint, then drain the whole journal **while holding the gate
+    once** (a gated drain called from inside a gated rebuild would deadlock);
+  - the movement upsert body was factored into `UpsertMovementsAsync(...)` so the drain,
+    the single-row repair and the rebuild share it; `GetOrCreateCheckpointAsync` likewise.
+- `Services/ReadModelRebuildService.cs` (new, `IReadModelRebuildService`) — `RebuildAllAsync`
+  / `RebuildAsync(names)`; canonical order items → warehouses → stock levels → movements
+  → orders (stock levels read the projected item/warehouse names, orders the projected
+  warehouse name); case-insensitive names, unknown name → `InvalidOperationException`
+  (400) **before** the gate is taken, empty/null list → all; per projection it marks
+  `IsInitialized=false` up front (honest status during a crash), deletes, refills in
+  `Analytics:RebuildBatchSize` pages, then sets `IsInitialized=true`,
+  `LastSuccessAt=UtcNow`, `LastError=null`; on failure it records `LastError` and rethrows.
+  Movements are delegated to `RebuildMovementsAsync`; items/warehouses/stock levels/orders
+  are rebuilt inline from `CoreDbContext`/`InventoryDbContext`/`SalesDbContext` read-only.
+- `Services/ReadModelReconciliationService.cs` (new, `IReadModelReconciliationService`) —
+  per projection compares source vs read counts, sums (item base price, stock quantity,
+  movement quantity, order total) and key/value drift; repairs missing/stale keys through
+  `ProjectItemAsync`/`ProjectWarehouseAsync`/`ProjectStockLevelAsync`/`ProjectMovementAsync`/
+  `ProjectOrderAsync`; read rows whose source vanished are deleted (movements are
+  append-only, so a vanished movement is just deleted); sources are never written. The
+  movement check first drains pending movements. Errors are collected (max 25) per
+  projection and never abort the other projections; returns
+  `ReadModelReconciliationDto` (`CheckedAt`, totals + per-projection `SourceCount`,
+  `ReadModelCount`, `SourceSum`, `ReadModelSum`, `Missing`, `Repaired`, `MaxSourceId`,
+  `MaxReadModelId`, `Error`).
+  - Deliberately does **not** refresh stock-level names after a warehouse rename:
+    `ProjectWarehouseAsync` does not touch stock-level snapshots, and
+    `RenameWarehouse_UpdatesReadModelKeepingSnapshots` pins the old snapshot. Reconcile
+    therefore compares warehouse read rows only, never stock-level `WarehouseName`.
+  - A repaired order/stock level refreshes its own row only; `ItemsCount` is compared
+    against the current `sales.OrderItems` group count.
+- `Services/ReadModelStatusService.cs` (new, scoped) — the Step 5 status logic moved out of
+  `GetReadModelStatusQueryHandler`, which now just delegates. It is the only read service
+  that touches a source context (`inventory.StockMovements` max id for the lag).
+- `Core/CQRS/ICommand.cs` (new) — `ICommand<out TResponse> : IRequest<TResponse>`,
+  mirroring the Step 5 `IQuery<TResponse>`, so the CQRS boundary is explicit
+  (`LoggingBehavior` still logs every `Send`). This closes the one Step 5 checkbox that
+  was left open because the commands only shipped with Step 6.
+- `Commands/RebuildReadModelsCommand.cs` / `ReconcileReadModelsCommand.cs` (new) —
+  `ICommand<T>` records (write-side, never `IQuery`). They are JSON-serializable for
+  `LoggingBehavior`.
+- `ReadModelsController` — `POST /rebuild` with
+  `[FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)]` (`null`/empty body = all
+  projections) and `POST /reconcile`; class-level `[Authorize(Roles = "Admin")]` already
+  covers both.
+- `DTOs/ReadModelRebuildDto.cs`, `DTOs/ReadModelReconciliationDto.cs`,
+  `DTOs/RebuildReadModelsRequest.cs` (new).
+- `BackgroundServices/AnalyticsBackfillHostedService.cs` (new) — registered
+  unconditionally, waits 20 s, exits unless `Analytics:AutoBackfill=true`, then rebuilds
+  everything if any checkpoint is `IsInitialized=false`; failures are logged and never
+  stop the host. `TestFixture` keeps `AutoBackfill=false`.
+- `AnalyticsExtension` — registers `ReadModelRebuildGate` (singleton),
+  `ReadModelStatusService`, `IReadModelRebuildService`, `IReadModelReconciliationService`
+  (scoped) and `AnalyticsBackfillHostedService`.
+- Tests (5 new suites + a shared helper, 14 tests): `ReadModelTestSupport` (HTTP/DB
+  helpers, `ResetAnalyticsAsync` simulating a fresh migration), `ReadModelRebuildTests`
+  (full rebuild restores every projection and the checkpoints, twice is idempotent,
+  selective rebuild touches only the requested projection, unknown name → 400),
+  `ReadModelReconciliationTests` (deleted + tampered rows repaired without touching
+  sources; a consistent read side reports zero repairs and equal sums),
+  `ReadModelStatusTests` (counts mirror sources, `lag == 0` after rebuild, a recorded
+  `LastError` makes the projection unhealthy but keeps its rows), `ReadModelIdempotencyTests`
+  (replayed `StockLevelChangedEvent`, repeated `ProjectStockLevelAsync`/`ProjectPendingMovementsAsync`
+  do not duplicate rows or move the checkpoint), `ReadModelAuthTests` (401 anonymous, 403
+  Manager/WarehouseWorker, Admin 200 on all three, WarehouseWorker still reads
+  stocks/movements).
+- Verification: `dotnet build ModuloERP.slnx` clean (0 errors; the only warning is the
+  pre-existing `QuickItemReceiveTests.cs:55` CS8602); `dotnet test ERP.IntegrationTests`
+  → **252/252** (238 + 14).
+- Dev-DB backfill (plan line 201): the one-off
+  `POST /api/analytics/read-models/rebuild` (Admin) was executed against the dev database
+  on 2026-12-02, so the read endpoints serve populated data.
+- `README.md` migration order (plan line 204): the migration list now ends with
+  `AnalyticsDbContext` and the verify paragraph names the `analytics` tables instead of
+  claiming the module has no context; `TestFixture` already migrates Analytics last. The
+  broader README/`.http` rewrite remains the documentation step.
+
+### Modified files (Stage 22, step 6)
+
+- Committed as `0b5e9cf`: `ERP.Core/CQRS/ICommand.cs`, `ERP.Core/Exceptions/OperationInProgressException.cs`,
+  `ERP.API/Middleware/ExceptionHandlingMiddleware.cs`, `ERP.Modules.Analytics/Projections/ReadModelRebuildGate.cs`,
+  `ERP.Modules.Analytics/Projections/{IReadModelProjector,ReadModelProjector}.cs`,
+  `ERP.Modules.Analytics/DTOs/ReadModelRebuildDto.cs`,
+  `ERP.Modules.Analytics/Commands/RebuildReadModelsCommand.cs`,
+  `ERP.Modules.Analytics/Services/ReadModelRebuildService.cs`, `ERP.API/Extensions/AnalyticsExtension.cs`
+- Committed as `44d5174`: `ERP.Modules.Analytics/DTOs/{ReadModelReconciliationDto,RebuildReadModelsRequest}.cs`,
+  `ERP.Modules.Analytics/Services/{ReadModelReconciliationService,ReadModelStatusService}.cs`,
+  `ERP.Modules.Analytics/Commands/ReconcileReadModelsCommand.cs`,
+  `ERP.Modules.Analytics/Queries/GetReadModelStatusQuery.cs`,
+  `ERP.API/Controllers/ReadModelsController.cs`,
+  `ERP.API/BackgroundServices/AnalyticsBackfillHostedService.cs`, `ERP.API/Extensions/AnalyticsExtension.cs`
+- Committed as `dd22132`: `ERP.IntegrationTests/{ReadModelTestSupport,ReadModelRebuildTests,
+  ReadModelReconciliationTests,ReadModelStatusTests,ReadModelIdempotencyTests,ReadModelAuthTests}.cs`,
+  `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 6 checkboxes)
+- Each slice was built in isolation (`git stash` of the later slices) and the final tree
+  passed the full suite. The new `ICommand.cs` was added in `0b5e9cf` to close the one
+  Step 5 checkbox.
+
+### Step 7 — frontend switch-over (2026-12-02, committed as `dee2201`)
+
+- `StockManagement.save()` passes the adjust/transfer POST response to
+  `onSaved(row)` and upserts it into the local `stocks` signal instead of calling
+  `loadStocks()`. Existing rows keep their read-model `id`; a newly created stock row is
+  appended. Transfer updates only the source row (the target warehouse is not on screen).
+- Failure paths leave the row untouched and keep the inline error; the ceiling validator
+  and `availableHint()` read the updated signal immediately.
+- No contract changes: `dashboard.models.ts`, `inventory.models.ts`, dashboard/list URLs
+  and `/api/orders` stay as they were. `WarehouseList` needed no change (its accordion
+  cache holds stock rows; the warehouse title comes from the reloaded list).
+- `stock-management.spec.ts` gained four cases: adjust updates in place, adjust appends a
+  new row, transfer updates the source row, and a failed operation leaves the row alone —
+  each asserting no extra `getStocks` call.
+- `ARCHITECTURE.md` refreshed for Stage 22: seven schemas, the Analytics read models and
+  projection pipeline, the new read flow, 409 for `OperationInProgressException`,
+  rebuild/reconcile/status and the Analytics migration order.
+
+### Verification (Stage 22, step 7)
+
+- `npx ng test --watch=false --include .../stock-management.spec.ts` → 18/18.
+- Full frontend suite → 419/420. The single failure was the pre-existing
+  `discount-list.spec.ts > loads and renders` (CRM), reproduced with the Step 7 changes
+  stashed. Root cause found during Step 8: the fixture's `validFrom`/`validTo` were real
+  dates that expired on 2026-12-01, so the "active" rule rendered "Завершено". The
+  fixture is now pinned to 2020-01-01…2099-12-31 (and the prefill assertion updated);
+  full suite is **420/420**.
+- `npx ng build` → succeeded (`dist/erp-frontend`).
+- Backend untouched in this step.
+
+### Modified files (Stage 22, step 7)
+
+- `erp-frontend/src/app/features/inventory/pages/stock-management/stock-management.ts`
+- `erp-frontend/src/app/features/inventory/pages/stock-management/stock-management.spec.ts`
+- `ARCHITECTURE.md`
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md` (Step 7 checkboxes)
+
+### Step 8 — documentation and final verification (2026-12-02, complete)
+
+**Documentation**
+
+- `README.md` rewritten for Stage 22:
+  - status line now covers Stages 1–22; repo map treats `ERP.Modules.Analytics` as a real
+    context (`AnalyticsDbContext`, projections, rebuild/reconcile/status) instead of a
+    read-only helper, and lists the three new Core events + `ReadModelsController`;
+  - the schema table gained the `analytics` row (all six tables and their purpose);
+  - a new **CQRS read models** section documents the write/read boundary, the projection
+    events (incl. `StockLevelChangedEvent` carrying only the key), `ProjectionMode`
+    (`Background` production / `Inline` tests), `AutoBackfill`, eventual consistency and
+    the local `StockManagement` upsert, the Admin operations and the snapshot policy;
+  - API reference rows for summary/low-stock/status/rebuild/reconcile and the moved stock
+    GETs; migration order + one-off backfill; configuration notes; gotchas; docs/roadmap
+    (Stage 23 = Outbox, no guaranteed delivery in Stage 22).
+- `ERP.API.http` gained a Stage 22 section with `GET /api/analytics/summary`,
+  `/low-stock`, `/api/stocks/{id}`, `/api/stocks/movements`,
+  `GET /api/analytics/read-models/status`, `POST /rebuild` (all + selected) and
+  `POST /reconcile`, with the eventual-consistency and Admin-token notes.
+- `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`: Step 8, the frontend test-plan items
+  and every readiness criterion are now ticked with the actual results; the item-rename
+  bullet was corrected (only warehouse rename is reachable through the API).
+
+**Test fix (needed for a green baseline)**
+
+- `discount-list.spec.ts` used `validFrom`/`validTo` values that expired on 2026-12-01,
+  so the "active" rule started rendering "Завершено". Pinned the fixture to
+  2020-01-01…2099-12-31 and updated the prefill assertion. Spec 12/12; full suite
+  420/420.
+
+**Manual E2E (2026-12-02, running API + dev PostgreSQL, Admin token)**
+
+- Status: all five projections initialized/healthy; read-model counts equal the source
+  counts (items, warehouses, stock levels, movements, orders).
+- Created warehouse + item → projections updated. Adjust 10 → stock level 10 + Inbound
+  movement. Transfer 4 → source 6 / target 4 + Transfer movement.
+- Created a CRM customer and an order (qty 2) → `OrderReadModels` + active count updated,
+  stock 6 → 4, `Outbound` movement present; cancelled → `Cancelled`, stock back to 6,
+  `Inbound` movement present.
+- Purchase order → order → receive → stock 6 → 11, `Inbound` movement with
+  `Reference = PO-{id}`.
+- Warehouse rename → `WarehouseReadModels` updated; stock-level and movement snapshots
+  keep the old name (historical rows not rewritten).
+- Full rebuild: 5 projections, counts unchanged (no duplication), all healthy; reconcile:
+  source = read = 43, missing = 0, repaired = 0; summary matches the source.
+- Restart: stopped/restarted the API → status still 5/5 initialized/healthy. Deleted one
+  movement read row → `POST /rebuild` restored it (19/19); deleted one stock-level row →
+  `POST /reconcile` reported missing = 1 / repaired = 1 and restored it; final parity
+  6/6, 5/5, 7/7, 19/19, 6/6.
+- UI: Stage 22 changed only `stock-management.ts` + its spec (no HTML/SCSS/CSS), so the
+  Stage 21 dark-mode/responsive table styles are unchanged; `ng test`/`ng build` green.
+
+**Verification**
+
+- `dotnet test ERP.IntegrationTests` → **252/252**.
+- `npx ng test --watch=false` → 52 files / **420/420**.
+- `npx ng build` → succeeded (`dist/erp-frontend`).
+- E2E scripts lived in the temp directory only; no test-only files were added to the repo.
+
+### Modified files (Stage 22, step 8)
+
+- `README.md`
+- `ERP.API/ERP.API.http`
+- `erp-frontend/src/app/features/crm/pages/discount-list/discount-list.spec.ts` (date-pinned fixture)
+- `Docs/STATE.md`, `Docs/Stages/Stage 22_CQRS-Read-Models-Plan.md`
+
+### Next step (after Stage 22)
+
+1. Stage 23 — Transactional Outbox (guaranteed delivery, then a later move of
+   `/api/orders` to a read model with read-your-writes).
+2. No Stage 22 follow-ups are open; the dev DB already holds the analytics migration and
+   a completed rebuild.
+
+## Stage 21 — CRM / customers / loyalty (complete, including manual E2E)
 
 ### Completed (Stage 21)
 

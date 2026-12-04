@@ -22,8 +22,8 @@ const PERCENT_RULE: DiscountRule = {
   appliesToTier: LoyaltyTier.Silver,
   appliesToSegment: null,
   minOrderAmount: 1000,
-  validFrom: '2026-11-01T12:00:00Z',
-  validTo: '2026-12-01T12:00:00Z',
+  validFrom: '2020-01-01T00:00:00Z',
+  validTo: '2099-12-31T23:59:59Z',
   priority: 10,
   isActive: true,
   createdAt: '2026-10-01T00:00:00Z',
@@ -225,10 +225,10 @@ describe('DiscountList', () => {
     expect(component.form.controls.value.value).toBe(5);
     expect(component.form.controls.appliesToTier.value).toBe(LoyaltyTier.Silver);
     expect(component.form.controls.validFrom.value).toBe(
-      localDateInput('2026-11-01T12:00:00Z'),
+      localDateInput('2020-01-01T00:00:00Z'),
     );
     expect(component.form.controls.validTo.value).toBe(
-      localDateInput('2026-12-01T12:00:00Z'),
+      localDateInput('2099-12-31T23:59:59Z'),
     );
   });
 

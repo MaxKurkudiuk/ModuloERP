@@ -36,6 +36,10 @@ describe('StockManagement', () => {
   let fixture: ComponentFixture<StockManagement>;
   let transfers: TransferStockRequest[];
   let created: unknown[];
+  let getStocksCalls: number;
+  let adjustResponse: StockRow;
+  let transferResponse: StockRow;
+  let adjustError: unknown;
   let catalogStub: {
     getItems: () => Observable<unknown>;
     createItem: (item: unknown) => Observable<CatalogItem>;
@@ -44,6 +48,10 @@ describe('StockManagement', () => {
   beforeEach(async () => {
     transfers = [];
     created = [];
+    getStocksCalls = 0;
+    adjustResponse = { ...STOCKS[0], quantity: 52 };
+    transferResponse = { ...STOCKS[0], quantity: 42 };
+    adjustError = null;
     catalogStub = {
       getItems: () => of([]),
       createItem: (item: unknown) => {
@@ -52,14 +60,19 @@ describe('StockManagement', () => {
       },
     };
     const inventoryStub = {
-      getStocks: () => of(STOCKS.map((s) => ({ ...s }))),
+      getStocks: () => {
+        getStocksCalls++;
+        return of(STOCKS.map((s) => ({ ...s })));
+      },
       getCatalogItems: () => of(CATALOG.map((c) => ({ ...c }))),
       getWarehouses: () => of(WAREHOUSES.map((w) => ({ ...w }))),
       adjustStock: () =>
-        of({ id: 1, warehouseName: 'Test', itemId: 1, itemName: 'Test', itemCode: 'SKU', quantity: 0 }),
+        adjustError === null
+          ? of({ ...adjustResponse })
+          : throwError(() => adjustError),
       transferStock: (dto: TransferStockRequest) => {
         transfers.push(dto);
-        return of({ ...STOCKS[0] });
+        return of({ ...transferResponse });
       },
     };
     await TestBed.configureTestingModule({
@@ -205,5 +218,69 @@ describe('StockManagement', () => {
 
     expect(created).toEqual([]);
     expect(component.quickForm.invalid).toBe(true);
+  });
+
+  it('updates the local row from the adjust response without reloading', () => {
+    component.selectItem({ ...CATALOG[0] });
+    component.setOperation('receive');
+    component.form.controls.quantity.setValue('5');
+
+    component.save();
+
+    expect(component.stocks()[0].quantity).toBe(52);
+    expect(component.availableHint()).toBe(52);
+    expect(component.showModal()).toBe(false);
+    // Only the initial load: no reload that could outrun the projection.
+    expect(getStocksCalls).toBe(1);
+  });
+
+  it('appends the row when the operation creates a new stock record', () => {
+    adjustResponse = {
+      id: 1,
+      warehouseName: 'Main',
+      itemId: 5,
+      itemCode: 'SKU-002',
+      itemName: 'Миша',
+      quantity: 3,
+    };
+    component.selectItem({ ...CATALOG[1] });
+    component.setOperation('receive');
+    component.form.controls.quantity.setValue('3');
+
+    component.save();
+
+    expect(component.stocks().map((s) => s.itemId)).toEqual([4, 5]);
+    expect(component.availableHint()).toBe(3);
+    expect(getStocksCalls).toBe(1);
+  });
+
+  it('updates the source row from the transfer response without reloading', () => {
+    transferResponse = { ...STOCKS[0], quantity: 37 };
+    component.selectItem({ ...CATALOG[0] });
+    component.setOperation('transfer');
+    component.targetWarehouseId.setValue(2);
+    component.form.controls.quantity.setValue('10');
+
+    component.save();
+
+    expect(transfers).toEqual([
+      { fromWarehouseId: 1, toWarehouseId: 2, itemId: 4, quantity: 10 },
+    ]);
+    expect(component.stocks()[0].quantity).toBe(37);
+    expect(getStocksCalls).toBe(1);
+  });
+
+  it('keeps the local row unchanged when the operation fails', () => {
+    adjustError = { error: 'boom' };
+    component.selectItem({ ...CATALOG[0] });
+    component.setOperation('receive');
+    component.form.controls.quantity.setValue('5');
+
+    component.save();
+
+    expect(component.stocks()[0].quantity).toBe(47);
+    expect(component.saveError()).toBe('Не вдалося провести операцію');
+    expect(component.isSaving()).toBe(false);
+    expect(getStocksCalls).toBe(1);
   });
 });
