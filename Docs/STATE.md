@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–8 done; Stage 22 complete)
+## Current work: Stage 23 — Transactional Outbox (Step 1 done; Steps 2–6 next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,7 +12,44 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Step 1 done:
+`core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied; processor, write-path
+wiring, idempotency, Admin endpoints and docs are Steps 2–6).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 23 — Transactional Outbox
+
+### Step 1 — outbox infrastructure in `ERP.Core` (2026-12-04, committed as `331e735`, `243f0ca` + tests/docs)
+
+- `ERP.Core/Entities/OutboxMessage.cs`: `Id` (Guid PK), `OccurredAt`, `ProcessedAt?`,
+  `Type` (full CLR type name, ≤200), `Payload` (JSON text), `Error?` (≤2000),
+  `Retries` (default 0), `MaxRetries` (default 5).
+- `OutboxMessageConfiguration`: `Type` ≤200 required, `Payload` text required,
+  `Error` ≤2000, DB defaults 0/5, `ProcessedAt` DESC index (NULLs first in PostgreSQL,
+  so it serves the pending scan) and an `OccurredAt` index for archive cleanup. No
+  cross-schema FK.
+- `CoreDbContext.OutboxMessages` DbSet.
+- `ERP.Core/Services/IOutbox.cs` + `Outbox.cs` (scoped): serializes with web JSON
+  defaults (`OutboxJson.Options`) and saves immediately, so an ambient transaction on
+  the same `CoreDbContext` commits/rolls back the row with the business change.
+- `ERP.API/Extensions/CoreExtension.cs` registers `IOutbox → Outbox`; `Program.cs`
+  calls `builder.ConfigureCore()` right after `ConfigureDbContext()`.
+- Migration `20261204100641_AddOutboxMessages` generated and applied to the dev DB;
+  the generated SQL confirms `core."OutboxMessages"` and the two indexes
+  (`IX_OutboxMessages_ProcessedAt` DESC, `IX_OutboxMessages_OccurredAt`).
+- `TestFixture` documents that the Core migration (run first) creates the table before
+  any Outbox use.
+- New `OutboxInfrastructureTests` (2): persists a pending serialized row with the
+  expected defaults; a rolled-back transaction leaves no row. Both green.
+- Build: `ERP.Core`/`ERP.API` 0 warnings, 0 errors; focused tests 2/2.
+
+### Next step (Stage 23)
+
+1. Step 2 — `OutboxProcessor` + `OutboxOptions` (`Outbox` section) + hosted-service
+   registration; poll pending rows, publish via MediatR in a fresh scope, mark
+   `ProcessedAt`/`Retries`/`Error`.
+2. Then Step 3 write-path wiring, Step 4 idempotency, Step 5 Admin endpoints, Step 6
+   frontend/docs/E2E.
 
 ## Stage 22 — CQRS read models
 

@@ -23,23 +23,23 @@
 
 ## 🏗 Крок 1. Інфраструктура Outbox у `ERP.Core`
 
-* [ ] Створити сутність `OutboxMessage` у `ERP.Core/Entities/OutboxMessage.cs`:
-  * `Id` (Guid, PK), `OccurredAt` (UTC), `ProcessedAt?` (UTC), `Type` (≤200, напр. `ERP.Modules.Finance.OrderCommittedEvent`), `Payload` (text/JSON), `Error?` (≤2000), `Retries` (int, default 0), `MaxRetries` (int, default 5).
-* [ ] Створити `DbSet<OutboxMessage>` у `CoreDbContext` та конфігурацію у `ERP.Core/Data/Configurations/OutboxMessageConfiguration.cs`:
-  * індекс на `ProcessedAt` (DESC) для швидкого вибору неприйнятих;
+* [x] Створити сутність `OutboxMessage` у `ERP.Core/Entities/OutboxMessage.cs`:
+  * `Id` (Guid, PK), `OccurredAt` (UTC), `ProcessedAt?` (UTC), `Type` (≤200, зберігається повне ім'я CLR-типу, напр. `ERP.Core.Events.OrderCommittedEvent`), `Payload` (text/JSON), `Error?` (≤2000), `Retries` (int, default 0), `MaxRetries` (int, default 5).
+* [x] Створити `DbSet<OutboxMessage>` у `CoreDbContext` та конфігурацію у `ERP.Core/Data/Configurations/OutboxMessageConfiguration.cs`:
+  * індекс на `ProcessedAt` (DESC) для швидкого вибору неприйнятих (у PostgreSQL DESC ставить NULL першими);
   * індекс на `OccurredAt` для cleanup-архіву;
   * без cross-schema FK.
-* [ ] Додати абстракцію `IOutbox` у `ERP.Core/Services/IOutbox.cs`:
+* [x] Додати абстракцію `IOutbox` у `ERP.Core/Services/IOutbox.cs`:
   ```csharp
   public interface IOutbox
   {
       Task EnqueueAsync(string type, object payload, CancellationToken ct = default);
   }
   ```
-* [ ] Реалізувати `Outbox` (scoped), що пише у `CoreDbContext.OutboxMessages` у контексті поточної транзакції (`SaveChanges`/`SaveChangesAsync` того ж контексту). Повідомлення додається до того ж `ChangeTracker`, що й бізнес-сутності, тому коммітиться атомарно.
-* [ ] Зареєструвати `IOutbox → Outbox` у `DbContextExtension` / `CoreExtension` і викликати з `Program.cs`.
-* [ ] Згенерувати міграцію `AddOutboxMessages` для `CoreDbContext` і застосувати її.
-* [ ] `TestFixture`: додати `CoreDbContext` міграцію (вже є), але переконатися, що `OutboxMessages` створюється перед будь-якими тестами, що використовують Outbox.
+* [x] Реалізувати `Outbox` (scoped), що пише у `CoreDbContext.OutboxMessages` у контексті поточної транзакції (`SaveChanges`/`SaveChangesAsync` того ж контексту). Повідомлення додається до того ж `ChangeTracker`, що й бізнес-сутності, тому коммітиться атомарно. Payload серіалізується з `JsonSerializerDefaults.Web` (`OutboxJson`).
+* [x] Зареєструвати `IOutbox → Outbox` у `DbContextExtension` / `CoreExtension` і викликати з `Program.cs` — додано `CoreExtension.ConfigureCore()`.
+* [x] Згенерувати міграцію `AddOutboxMessages` для `CoreDbContext` і застосувати її (`20261204100641_AddOutboxMessages`, dev DB).
+* [x] `TestFixture`: додати `CoreDbContext` міграцію (вже є), але переконатися, що `OutboxMessages` створюється перед будь-якими тестами, що використовують Outbox — Core міграція виконується першою; додано `OutboxInfrastructureTests` (2/2), який перевіряє запис і відкат.
 
 ---
 
