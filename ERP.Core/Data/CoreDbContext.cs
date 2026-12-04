@@ -17,6 +17,10 @@ public class CoreDbContext : DbContext
     public DbSet<User> Users { get; set; }
     public DbSet<CoreItem> Items { get; set; }
 
+    // Stage 23: transactional outbox. Rows are written with the business change
+    // and published after the commit by the OutboxProcessor.
+    public DbSet<OutboxMessage> OutboxMessages { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

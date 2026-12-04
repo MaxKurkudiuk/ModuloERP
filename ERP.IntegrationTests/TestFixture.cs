@@ -64,6 +64,7 @@ public class TestFixture : IAsyncLifetime
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
+        // Core goes first so core."OutboxMessages" exists before any Outbox use.
         using var scope = Factory.Services.CreateScope();
         var services = scope.ServiceProvider;
         await services.GetRequiredService<CoreDbContext>().Database.MigrateAsync();
