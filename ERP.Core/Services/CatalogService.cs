@@ -2,7 +2,6 @@ using ERP.Core.Data;
 using ERP.Core.DTOs;
 using ERP.Core.Entities;
 using ERP.Core.Events;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -16,11 +15,11 @@ public interface ICatalogService
 
 public class CatalogService(
     CoreDbContext db,
-    IMediator mediator,
+    IOutbox outbox,
     ILogger<CatalogService> logger) : ICatalogService
 {
     private readonly CoreDbContext _db = db;
-    private readonly IMediator _mediator = mediator;
+    private readonly IOutbox _outbox = outbox;
     private readonly ILogger<CatalogService> _logger = logger;
 
     public async Task<IReadOnlyList<CatalogItemDto>> GetItemsAsync()
@@ -52,11 +51,12 @@ public class CatalogService(
         _db.Items.Add(item);
         await _db.SaveChangesAsync();
 
-        // Stage 22: the item is already committed, so a projection failure must
-        // not turn a successful create into a 500. Analytics re-reads the row.
+        // Stage 23: the item is already committed, so an enqueue failure must
+        // not turn a successful create into a 500. The processor delivers the
+        // event; Analytics can still rebuild a lost projection.
         try
         {
-            await _mediator.Publish(new ItemChangedEvent
+            await _outbox.EnqueueAsync(typeof(ItemChangedEvent).FullName!, new ItemChangedEvent
             {
                 ItemId = item.Id,
                 Code = item.Code,
@@ -70,7 +70,7 @@ public class CatalogService(
         {
             _logger.LogWarning(
                 ex,
-                "Failed to publish ItemChangedEvent for item {ItemId}. " +
+                "Failed to enqueue ItemChangedEvent for item {ItemId}. " +
                 "The read model can be rebuilt later.",
                 item.Id);
         }
