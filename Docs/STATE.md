@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–4 done; Steps 5–6 next)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–5 done; Step 6 next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,11 +12,12 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
-Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–4 done:
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–5 done:
 `core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
 publisher with `Outbox` options, Sales/Inventory/Catalog/Purchasing write paths queueing
-their side effects through the outbox, and idempotent consumers verified with replay tests
-plus an outbox backlog in the read-model status; Admin endpoints and docs are Steps 5–6).
+their side effects through the outbox, idempotent consumers verified with replay tests,
+an outbox backlog in the read-model status, and Admin-only list/status/retry/process-now/
+cleanup endpoints; frontend/docs/E2E are Step 6).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -98,7 +99,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   processor creates the Finance invoice; a failed order (no stock) writes no committed
   row; cancelling writes both committed events. Full backend suite **260/260**.
 
-### Step 4 — idempotent consumers (2026-12-04, uncommitted)
+### Step 4 - idempotent consumers (2026-12-04, committed as `473f3c7`, `8bac9bc`, `af5948d`)
 
 - Audit of every `INotificationHandler` reachable from the outbox found the existing
   guards sufficient except for one real gap in Finance:
@@ -142,12 +143,43 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Full backend suite **263/263** (260 + 3). `ERP.API` build clean; 3 pre-existing
   warnings in unrelated test files.
 
+### Step 5 — Admin outbox endpoints (2026-12-05, uncommitted)
+
+- `ERP.Core/DTOs/OutboxAdminDtos.cs` (new): `OutboxMessageDto` (id, type, derived
+  `Status` = `Processed`/`Failed`/`Pending`, timestamps, retries, error, payload),
+  `OutboxPageDto`, `OutboxQuery` (`processed`, `page`, `pageSize`), `OutboxStatusDto`,
+  `OutboxProcessNowDto` and `OutboxCleanupDto`. Core keeps its own paging shape because it
+  must not depend on the module DTOs.
+- `IOutboxAdminService` + `OutboxAdminService` (new, scoped): list/filter with
+  `pageSize` clamped to 100 and newest-first ordering; status counters
+  (`pending` = unprocessed below `MaxRetries`, `failed` = at `MaxRetries`,
+  `processed`, `lastProcessedAt`); `RetryAsync` clears `ProcessedAt`/`Error`/`Retries`
+  (replaying a processed row is allowed - consumers are idempotent, Step 4);
+  `ProcessNowAsync` delegates to the singleton `OutboxProcessor.RunOnceAsync`;
+  `DeleteProcessedAsync` removes processed rows older than N days (`0` = all, negative
+  → Ukrainian `InvalidOperationException` → 400).
+- `OutboxesController` (`ERP.API/Controllers/OutboxesController.cs`, new) at
+  `api/core/outbox` with class-level `[Authorize(Roles = "Admin")]`:
+  `GET /`, `GET /status`, `POST /{id:guid}/retry` (404 with a Ukrainian message for an
+  unknown id), `POST /process-now`, `DELETE /processed?olderThanDays=7`.
+  XML summaries double as the Swagger description; no serializer changes were needed.
+- `CoreExtension` registers `IOutboxAdminService → OutboxAdminService` (scoped).
+- `OutboxAdminTests` (9, new): 401 anonymous on list/status/process-now; 403 for Manager
+  (list/status/process-now) and WarehouseWorker (list/retry/delete); list filters
+  `processed=false`/`true` and reports `totalCount`; status counts pending/failed/
+  processed and `lastProcessedAt`; retry resets an exhausted row and the drained cycle
+  delivers it (status `Pending` in the response, row processed afterwards, retries 0,
+  error cleared); retry unknown id → 404; process-now attempts the pending row and marks
+  it processed; cleanup deletes a 30-day-old processed row but keeps a fresh one;
+  negative `olderThanDays` → 400.
+- Full backend suite **272/272** (263 + 9). Build: 0 errors, only the 3 pre-existing
+  warnings in unrelated tests.
+
 ### Next step (Stage 23)
 
-1. Step 5 — Admin outbox endpoints (`GET /api/core/outbox`, `/status`,
-   `POST /{id}/retry`, `POST /process-now`, `DELETE /processed`) behind
-   `[Authorize(Roles = "Admin")]`.
-2. Then Step 6 frontend (optional admin page), documentation and E2E.
+1. Step 6 — frontend (optional `Outbox` admin page or deferred to the Admin UI stage),
+   `README.md`/`ERP.API.http` documentation and the manual E2E.
+2. After Stage 23: the next stage plan in `Docs/Stages`.
 
 ## Stage 22 — CQRS read models
 

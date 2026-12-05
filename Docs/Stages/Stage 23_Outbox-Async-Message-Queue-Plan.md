@@ -91,14 +91,14 @@
 
 ## 🎛 Крок 5. Адмін-ендпоінти та моніторинг Outbox
 
-* [ ] `OutboxesController` (`/api/core/outbox`, `[Authorize(Roles = "Admin")]`):
-  * `GET /api/core/outbox?processed=&page=&pageSize=` — список повідомлень із типом, статусом, датою, помилкою;
-  * `GET /api/core/outbox/status` — кількість неприйнятих, кількість з помилками, остання обробка;
-  * `POST /api/core/outbox/{id}/retry` — примусовий повтор публікації одного рядка;
-  * `POST /api/core/outbox/process-now` — примусовий запуск одного циклу `OutboxProcessor`;
-  * `DELETE /api/core/outbox/processed` — очищення архіву оброблених (старше N днів).
-* [ ] Додати SWAGGER-опис для всіх ендпоінтів; українські тексти помилок.
-* [ ] Перевірити, що `WarehouseWorker`/`Manager` не мають доступу до Outbox-ендпоінтів (тільки `Admin`).
+* [x] `OutboxesController` (`/api/core/outbox`, `[Authorize(Roles = "Admin")]`):
+  * `GET /api/core/outbox?processed=&page=&pageSize=` — список повідомлень із типом, статусом, датою, помилкою (payload включно; `pageSize` обмежений 100);
+  * `GET /api/core/outbox/status` — кількість неприйнятих (`pending`), кількість з помилками (`failed`), оброблених (`processed`) і остання обробка (`lastProcessedAt`);
+  * `POST /api/core/outbox/{id}/retry` — примусовий повтор публікації одного рядка (скидає `ProcessedAt`/`Error`/`Retries`; повтор обробленого рядка безпечний, бо всі споживачі ідемпотентні);
+  * `POST /api/core/outbox/process-now` — примусовий запуск одного циклу `OutboxProcessor` (повертає `attempted`);
+  * `DELETE /api/core/outbox/processed?olderThanDays=7` — очищення архіву оброблених (за замовчуванням 7 днів, `0` — усі; від'ємне значення → 400).
+* [x] Swagger описує ендпоінти, query-параметри й DTO (`OutboxMessageDto`/`OutboxStatusDto`/`OutboxProcessNowDto`/`OutboxCleanupDto`); 404 для невідомого `id` і 400 для від'ємного `olderThanDays` мають український текст.
+* [x] `Manager`/`WarehouseWorker` отримують 403, анонім — 401 на всіх ендпоінтах (перевірено тестами).
 
 ---
 
