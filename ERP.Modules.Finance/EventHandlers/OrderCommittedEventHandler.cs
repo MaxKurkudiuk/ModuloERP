@@ -32,47 +32,68 @@ public class OrderCommittedEventHandler(FinanceDbContext financeDb, ILogger<Orde
                 return;
             }
 
-            var issuedAt = notification.CreatedAt;
-            var dueAt = issuedAt.AddDays(14);
-
-            var invoice = new Invoice
+            // The header and its lines must land together. Without a
+            // transaction a crash between the two SaveChanges leaves an
+            // invoice without items, and the replay above would skip it.
+            var transaction = _financeDb.Database.CurrentTransaction is null
+                ? await _financeDb.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            try
             {
-                Number = $"INV-{issuedAt:yyyy}-{notification.OrderId:D6}",
-                OrderId = notification.OrderId,
-                CustomerName = string.IsNullOrWhiteSpace(notification.CustomerName)
-                    ? ExtractCustomerName(notification.CustomerInfo)
-                    : notification.CustomerName,
-                CustomerInfo = notification.CustomerInfo,
-                Currency = "UAH",
-                ExchangeRate = 1m,
-                Subtotal = notification.Subtotal,
-                TotalAmount = notification.TotalAmount,
-                Status = InvoiceStatus.Issued,
-                IssuedAt = issuedAt,
-                DueAt = dueAt,
-                CreatedAt = DateTime.UtcNow,
-            };
-            _financeDb.Invoices.Add(invoice);
-            await _financeDb.SaveChangesAsync(cancellationToken);
+                var issuedAt = notification.CreatedAt;
+                var dueAt = issuedAt.AddDays(14);
 
-            foreach (var item in notification.Items)
-            {
-                _financeDb.InvoiceItems.Add(new InvoiceItem
+                var invoice = new Invoice
                 {
-                    InvoiceId = invoice.Id,
-                    ItemId = item.ItemId,
-                    ItemCode = item.Code,
-                    ItemName = item.Name,
-                    Quantity = item.Quantity,
-                    UnitPrice = item.UnitPrice,
-                    LineTotal = item.Quantity * item.UnitPrice,
-                });
-            }
-            await _financeDb.SaveChangesAsync(cancellationToken);
+                    Number = $"INV-{issuedAt:yyyy}-{notification.OrderId:D6}",
+                    OrderId = notification.OrderId,
+                    CustomerName = string.IsNullOrWhiteSpace(notification.CustomerName)
+                        ? ExtractCustomerName(notification.CustomerInfo)
+                        : notification.CustomerName,
+                    CustomerInfo = notification.CustomerInfo,
+                    Currency = "UAH",
+                    ExchangeRate = 1m,
+                    Subtotal = notification.Subtotal,
+                    TotalAmount = notification.TotalAmount,
+                    Status = InvoiceStatus.Issued,
+                    IssuedAt = issuedAt,
+                    DueAt = dueAt,
+                    CreatedAt = DateTime.UtcNow,
+                };
+                _financeDb.Invoices.Add(invoice);
+                await _financeDb.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation(
-                "Invoice {InvoiceNumber} created for order {OrderId}.",
-                invoice.Number, notification.OrderId);
+                foreach (var item in notification.Items)
+                {
+                    _financeDb.InvoiceItems.Add(new InvoiceItem
+                    {
+                        InvoiceId = invoice.Id,
+                        ItemId = item.ItemId,
+                        ItemCode = item.Code,
+                        ItemName = item.Name,
+                        Quantity = item.Quantity,
+                        UnitPrice = item.UnitPrice,
+                        LineTotal = item.Quantity * item.UnitPrice,
+                    });
+                }
+                await _financeDb.SaveChangesAsync(cancellationToken);
+
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                _logger.LogInformation(
+                    "Invoice {InvoiceNumber} created for order {OrderId}.",
+                    invoice.Number, notification.OrderId);
+            }
+            finally
+            {
+                if (transaction is not null)
+                {
+                    await transaction.DisposeAsync();
+                }
+            }
         }
         catch (Exception ex)
         {
