@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 22 — CQRS read models (Steps 1–8 done; Stage 22 complete)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–6 done; stage complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,7 +12,202 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–6 done:
+`core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
+publisher with `Outbox` options, Sales/Inventory/Catalog/Purchasing write paths queueing
+their side effects through the outbox, idempotent consumers verified with replay tests,
+an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
+endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
+outbox page is deferred to the Admin UI stage).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 23 — Transactional Outbox
+
+### Step 1 — outbox infrastructure in `ERP.Core` (2026-12-04, committed as `331e735`, `243f0ca` + tests/docs)
+
+- `ERP.Core/Entities/OutboxMessage.cs`: `Id` (Guid PK), `OccurredAt`, `ProcessedAt?`,
+  `Type` (full CLR type name, ≤200), `Payload` (JSON text), `Error?` (≤2000),
+  `Retries` (default 0), `MaxRetries` (default 5).
+- `OutboxMessageConfiguration`: `Type` ≤200 required, `Payload` text required,
+  `Error` ≤2000, DB defaults 0/5, `ProcessedAt` DESC index (NULLs first in PostgreSQL,
+  so it serves the pending scan) and an `OccurredAt` index for archive cleanup. No
+  cross-schema FK.
+- `CoreDbContext.OutboxMessages` DbSet.
+- `ERP.Core/Services/IOutbox.cs` + `Outbox.cs` (scoped): serializes with web JSON
+  defaults (`OutboxJson.Options`) and saves immediately, so an ambient transaction on
+  the same `CoreDbContext` commits/rolls back the row with the business change.
+- `ERP.API/Extensions/CoreExtension.cs` registers `IOutbox → Outbox`; `Program.cs`
+  calls `builder.ConfigureCore()` right after `ConfigureDbContext()`.
+- Migration `20261204100641_AddOutboxMessages` generated and applied to the dev DB;
+  the generated SQL confirms `core."OutboxMessages"` and the two indexes
+  (`IX_OutboxMessages_ProcessedAt` DESC, `IX_OutboxMessages_OccurredAt`).
+- `TestFixture` documents that the Core migration (run first) creates the table before
+  any Outbox use.
+- New `OutboxInfrastructureTests` (2): persists a pending serialized row with the
+  expected defaults; a rolled-back transaction leaves no row. Both green.
+- Build: `ERP.Core`/`ERP.API` 0 warnings, 0 errors; focused tests 2/2.
+
+### Step 2 — polling publisher (2026-12-04, committed as `5cbf814` + tests/docs)
+
+- `ERP.Core/Options/OutboxOptions.cs`: `Enabled` (true), `PollIntervalSeconds` (5),
+  `BatchSize` (50), `MaxRetries` (5); bound from the new `Outbox` section in
+  `appsettings.json`. `Outbox` also stamps `MaxRetries` on new rows.
+- `ERP.Core/Services/OutboxProcessor.cs` (`BackgroundService`):
+  - `PeriodicTimer` loop, first cycle immediately; interval `max(1, PollIntervalSeconds)`;
+  - batch query `ProcessedAt IS NULL && Retries < MaxRetries`, ordered by `OccurredAt`,
+    `Take(max(1, BatchSize))`;
+  - resolves the CLR type by full name (`Type.GetType` + loaded-assembly scan),
+    deserializes with `OutboxJson.Options` and publishes in a fresh DI scope;
+  - success → `ProcessedAt = UtcNow`, clears `Error`; failure → `Retries + 1`, `Error`
+    (≤2000), logs a warning and keeps going; a row at `MaxRetries` is skipped;
+  - `RunOnceAsync()` is public for tests and the future `process-now` endpoint, and a
+    `SemaphoreSlim` serializes cycles so polling and a manual run cannot double-publish;
+  - shutdown: checks cancellation between messages, lets the in-flight publish finish;
+    unprocessed rows stay pending for the next start.
+- `CoreExtension`: binds `OutboxOptions`, registers `OutboxProcessor` as a singleton and
+  exposes the same instance as the hosted service.
+- `TestFixture` sets `Outbox:Enabled=false`; suites drive `RunOnceAsync()` explicitly or
+  through the test HTTP client (see Step 3).
+- Tests `OutboxProcessorTests` (3): publish + `ProcessedAt` + Analytics inline projection;
+  unknown type → `Retries = 1` and a Ukrainian `Error`; a row already at `MaxRetries` is
+  skipped and does not block a valid row. Full backend suite **257/257**.
+
+### Step 3 — write-path wiring (2026-12-04, committed as `9d35459` + tests/docs)
+
+- `SalesService` now injects `IOutbox`:
+  - `CreateOrderAsync` keeps the transactional `mediator.Publish(OrderCreatedEvent)` for
+    the stock decrement, then queues `OrderCommittedEvent` after commit (Finance invoice,
+    CRM projection, Analytics order read model);
+  - `UpdateOrderStatusAsync` keeps `OrderCancelledEvent` inside the transaction (stock
+    return) and queues `OrderCancelledCommittedEvent` + `OrderStatusChangedCommittedEvent`
+    after commit;
+  - every enqueue is wrapped in try/catch + `ILogger`, so a committed sale/cancel never
+    turns into an HTTP 500.
+- `InventoryService` queues `WarehouseChangedEvent` and `StockLevelChangedEvent` after the
+  business save/commit; `IMediator` was removed from the service because it no longer
+  publishes inline.
+- `CatalogService` queues `ItemChangedEvent` after the item is committed.
+- `PurchaseOrderService` queues `PurchaseOrderReceivedEvent` after receive/repost;
+  `IMediator` was removed there too.
+- CRM has no publish sites of its own: its `OrderCommittedEvent` /
+  `OrderStatusChangedCommittedEvent` handlers are now fed by the processor from rows
+  written in `SalesService`.
+- Tests: `TestFixture` builds the HTTP client with a `DrainOutboxHandler` that calls
+  `OutboxProcessor.RunOnceAsync()` after every non-GET request. This preserves the Stage 22
+  guarantee that a GET after a POST sees the projection while keeping delivery through the
+  real outbox path. `DrainOutboxAsync()` is public for suites that need it explicitly.
+- New `OutboxEnqueueTests` (3): creating an order writes `OrderCommittedEvent` and the
+  processor creates the Finance invoice; a failed order (no stock) writes no committed
+  row; cancelling writes both committed events. Full backend suite **260/260**.
+
+### Step 4 - idempotent consumers (2026-12-04, committed as `473f3c7`, `8bac9bc`, `af5948d`)
+
+- Audit of every `INotificationHandler` reachable from the outbox found the existing
+  guards sufficient except for one real gap in Finance:
+  - Finance `OrderCommittedEventHandler` created the `Invoice` header and its
+    `InvoiceItems` in two `SaveChanges` calls. A failure between them (or a crash) left an
+    invoice without lines, and the replay guard (`Invoices.OrderId` exists → skip) then
+    kept it broken forever. Both writes now share one transaction (only started when the
+    context has no ambient transaction), so the header and lines land atomically.
+    `Invoices.OrderId` stays unique, so a concurrent duplicate delivery still cannot
+    create a second invoice.
+  - CRM: `CustomerOrder.OrderId` and `(OrderId, Type)` on `LoyaltyTransaction` are unique;
+    `EnsureAsync` returns the existing projection and the ledger skips an existing
+    `(OrderId, Type)`. `CustomerMetricsService.RecalculateAsync` recomputes from source,
+    so a replay is a no-op. No change needed.
+  - Analytics: the projector upserts `OrderReadModels` by `OrderId`, `StockLevelReadModels`
+    by `(WarehouseId, ItemId)` and `StockMovementReadModels` by `MovementId`, and re-reads
+    absolute source values, so a replay cannot duplicate or resurrect stale data. No change
+    needed.
+  - Inventory: `OrderCreatedEvent`/`OrderCancelledEvent` stay transactional; the
+    outbox-delivered `PurchaseOrderReceivedEvent` already no-ops when a
+    `Reference = "PO-{id}"` movement exists. No change needed.
+- Restart resilience: the outbox row itself is the durable source (`OutboxProcessor`
+  retries until the handler returns), and a lost read side is repaired by the existing
+  `POST /api/analytics/read-models/rebuild` and `/reconcile`. A second path where the
+  projector reads `core."OutboxMessages"` directly was deliberately not added - it would
+  duplicate the processor's delivery responsibility.
+- `ReadModelStatusDto.Outbox` + `OutboxBacklogDto` (new): `pending` (unprocessed and below
+  `MaxRetries`), `failed` (unprocessed at `MaxRetries`, needs an Admin retry) and
+  `lastProcessedAt`. `ReadModelStatusService` now also injects `CoreDbContext`; the Admin
+  status endpoint returns the backlog next to the per-projection diagnostics.
+- Tests:
+  - `OutboxIdempotencyTests` (2, new): after an order is fully projected, the same
+    `OrderCommittedEvent` row is replayed (clear `ProcessedAt`, run the processor) and the
+    Finance invoice/items, CRM order, loyalty ledger/balance, order/stock read models and
+    movement projection counts stay identical. The second test cancels an order with
+    redeemed points, replays both `OrderCancelledCommittedEvent` and
+    `OrderStatusChangedCommittedEvent`, and asserts the loyalty balance and ledger do not
+    move again.
+  - `ReadModelStatusTests.Status_ReportsOutboxBacklog`: seeds one pending and one at
+    `MaxRetries` row, asserts `pending >= 1` / `failed >= 1`, then deletes both.
+- Full backend suite **263/263** (260 + 3). `ERP.API` build clean; 3 pre-existing
+  warnings in unrelated test files.
+
+### Step 5 — Admin outbox endpoints (2026-12-05, committed as `d16d93a`, `1b73745`)
+
+- `ERP.Core/DTOs/OutboxAdminDtos.cs` (new): `OutboxMessageDto` (id, type, derived
+  `Status` = `Processed`/`Failed`/`Pending`, timestamps, retries, error, payload),
+  `OutboxPageDto`, `OutboxQuery` (`processed`, `page`, `pageSize`), `OutboxStatusDto`,
+  `OutboxProcessNowDto` and `OutboxCleanupDto`. Core keeps its own paging shape because it
+  must not depend on the module DTOs.
+- `IOutboxAdminService` + `OutboxAdminService` (new, scoped): list/filter with
+  `pageSize` clamped to 100 and newest-first ordering; status counters
+  (`pending` = unprocessed below `MaxRetries`, `failed` = at `MaxRetries`,
+  `processed`, `lastProcessedAt`); `RetryAsync` clears `ProcessedAt`/`Error`/`Retries`
+  (replaying a processed row is allowed - consumers are idempotent, Step 4);
+  `ProcessNowAsync` delegates to the singleton `OutboxProcessor.RunOnceAsync`;
+  `DeleteProcessedAsync` removes processed rows older than N days (`0` = all, negative
+  → Ukrainian `InvalidOperationException` → 400).
+- `OutboxesController` (`ERP.API/Controllers/OutboxesController.cs`, new) at
+  `api/core/outbox` with class-level `[Authorize(Roles = "Admin")]`:
+  `GET /`, `GET /status`, `POST /{id:guid}/retry` (404 with a Ukrainian message for an
+  unknown id), `POST /process-now`, `DELETE /processed?olderThanDays=7`.
+  XML summaries double as the Swagger description; no serializer changes were needed.
+- `CoreExtension` registers `IOutboxAdminService → OutboxAdminService` (scoped).
+- `OutboxAdminTests` (9, new): 401 anonymous on list/status/process-now; 403 for Manager
+  (list/status/process-now) and WarehouseWorker (list/retry/delete); list filters
+  `processed=false`/`true` and reports `totalCount`; status counts pending/failed/
+  processed and `lastProcessedAt`; retry resets an exhausted row and the drained cycle
+  delivers it (status `Pending` in the response, row processed afterwards, retries 0,
+  error cleared); retry unknown id → 404; process-now attempts the pending row and marks
+  it processed; cleanup deletes a 30-day-old processed row but keeps a fresh one;
+  negative `olderThanDays` → 400.
+- Full backend suite **272/272** (263 + 9). Build: 0 errors, only the 3 pre-existing
+  warnings in unrelated tests.
+
+### Step 6 — docs, durability test and manual E2E (2026-12-05, uncommitted)
+
+- `README.md`: Stage 23 status, `core."OutboxMessages"` in the schema table,
+  `OutboxMessage`/`IOutbox`/`OutboxProcessor` in the project map, a “Transactional outbox”
+  section (atomic write, polling delivery, events that move through it, consumer
+  idempotency contract, Admin endpoints, no broker until Stage 24+), the five
+  `/api/core/outbox` rows in the API reference, and the Stage 23 row in “Implemented so far”.
+  Backend-test count updated to 273.
+- `ERP.API/ERP.API.http`: new “Transactional outbox (Stage 23)” section with pending and
+  processed list calls, status, retry, process-now and cleanup examples.
+- `OutboxDurabilityTests` (1, new): seeds a `Customer` + `Sales.Order`, enqueues an
+  `OrderCommittedEvent` through `IOutbox` **without** any in-memory publish (simulating a
+  crash between the business commit and MediatR), runs `OutboxProcessor.RunOnceAsync()`
+  and asserts the Finance invoice, `crm."CustomerOrders"` row and
+  `analytics."OrderReadModels"` row all exist; cleans up every row it created.
+- Manual E2E against the dev stack (Postgres container + real API on `http://localhost:5001`):
+  order → `OrderCommittedEvent` row plus the item/stock/warehouse events; 5 s polling set
+  `ProcessedAt` and created exactly one invoice; `POST /{id}/retry` returned `Pending`,
+  replay ran and the Finance handler logged “already exists; skipping” (still one invoice);
+  a no-stock order returned 409 and added no outbox row; worker `/status` → 403;
+  `DELETE /processed?olderThanDays=3650` → 200. Demo rows were removed afterwards and the
+  outbox table is back to 0 rows.
+- The optional Admin outbox page is not implemented: the plan explicitly allows deferring it
+  to the Admin UI stage, and the API surface is complete.
+- Verification: backend **273/273**, frontend **420/420**, `ng build` succeeds.
+  `ERP.API.http`/docs changes are the only non-test diff.
+
+### Next step
+
+Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Next: pick the
+following stage plan in `Docs/Stages` (Stage 24+; an external broker belongs there, not in
+Stage 23). Remaining optional work: the Admin UI “Outbox / черга повідомлень” page.
 
 ## Stage 22 — CQRS read models
 

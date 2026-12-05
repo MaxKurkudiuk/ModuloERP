@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
+using ERP.Core.Entities;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Sales.Data;
@@ -11,7 +12,8 @@ namespace ERP.IntegrationTests;
 
 // Stage 22, Step 6: GET /api/analytics/read-models/status reports per-projection
 // counts, checkpoint flags and movement lag; a recorded projection error makes
-// the projection unhealthy without hiding its rows.
+// the projection unhealthy without hiding its rows. Stage 23, Step 4 adds the
+// outbox backlog (pending/failed rows) to the same payload.
 [Collection("integration")]
 public class ReadModelStatusTests(TestFixture fixture)
 {
@@ -114,4 +116,52 @@ public class ReadModelStatusTests(TestFixture fixture)
     private static int CountOf(IReadOnlyList<JsonElement> projections, string name)
         => projections.Single(p => p.GetProperty("name").GetString() == name)
             .GetProperty("count").GetInt32();
+
+    [Fact]
+    public async Task Status_ReportsOutboxBacklog()
+    {
+        var client = _fixture.Client;
+        await ReadModelTestSupport.LoginAsAdminAsync(_fixture, client);
+
+        var tag = ReadModelTestSupport.NewTag();
+        var pendingPayload = $"{{\"tag\":\"pending-{tag}\"}}";
+        var failedPayload = $"{{\"tag\":\"failed-{tag}\"}}";
+
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            db.OutboxMessages.Add(new OutboxMessage
+            {
+                Type = "ERP.IntegrationTests.DoesNotExist",
+                Payload = pendingPayload,
+                MaxRetries = 5,
+            });
+            db.OutboxMessages.Add(new OutboxMessage
+            {
+                Type = "ERP.IntegrationTests.DoesNotExist",
+                Payload = failedPayload,
+                Retries = 5,
+                MaxRetries = 5,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var status = await client.GetFromJsonAsync<JsonElement>(
+                "/api/analytics/read-models/status");
+
+            var outbox = status.GetProperty("outbox");
+            Assert.True(outbox.GetProperty("pending").GetInt32() >= 1);
+            Assert.True(outbox.GetProperty("failed").GetInt32() >= 1);
+        }
+        finally
+        {
+            using var scope = _fixture.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            await db.OutboxMessages
+                .Where(m => m.Payload == pendingPayload || m.Payload == failedPayload)
+                .ExecuteDeleteAsync();
+        }
+    }
 }

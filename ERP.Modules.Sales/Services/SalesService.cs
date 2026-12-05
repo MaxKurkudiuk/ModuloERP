@@ -3,6 +3,7 @@ using ERP.Core.Contracts;
 using ERP.Core.Data;
 using ERP.Core.Events;
 using ERP.Core.Exceptions;
+using ERP.Core.Services;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.DTOs;
 using ERP.Modules.Sales.Entities;
@@ -17,12 +18,14 @@ public class SalesService(
     CoreDbContext coreDb,
     ICustomerDirectory customerDirectory,
     IMediator mediator,
+    IOutbox outbox,
     ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly ICustomerDirectory _customerDirectory = customerDirectory;
     private readonly IMediator _mediator = mediator;
+    private readonly IOutbox _outbox = outbox;
     private readonly ILogger<SalesService> _logger = logger;
 
     public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
@@ -101,9 +104,10 @@ public class SalesService(
 
             await transaction.CommitAsync();
 
-            // Stage 19.2: publish post-commit event for Finance invoicing.
-            // The order is already committed, so a publishing failure must not
-            // return 500 to the client — the invoice can be generated via /sync.
+            // Stage 23: the order is committed, so queue the side effects for
+            // Finance/CRM/Analytics through the outbox. Delivery (and retries)
+            // happen in OutboxProcessor; a failure to enqueue must not turn a
+            // successful sale into a 500 — the invoice can be generated via /sync.
             try
             {
                 var itemCodes = await _coreDb.Items
@@ -112,7 +116,7 @@ public class SalesService(
                     .Select(i => new { i.Id, i.Code, i.Name })
                     .ToDictionaryAsync(i => i.Id);
 
-                await _mediator.Publish(new OrderCommittedEvent
+                await _outbox.EnqueueAsync(typeof(OrderCommittedEvent).FullName!, new OrderCommittedEvent
                 {
                     OrderId = order.Id,
                     UserId = order.UserId,
@@ -152,7 +156,7 @@ public class SalesService(
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to publish OrderCommittedEvent for order {OrderId}. " +
+                    "Failed to enqueue OrderCommittedEvent for order {OrderId}. " +
                     "Invoice can be generated via POST /api/finance/invoices/sync.",
                     order.Id);
             }
@@ -281,49 +285,53 @@ public class SalesService(
 
             await transaction.CommitAsync();
 
-            // Stage 19.2: publish post-commit cancellation event for Finance.
+            // Stage 23: queue the post-commit cancellation side effect for Finance.
             if (status == OrderStatus.Cancelled)
             {
                 try
                 {
-                    await _mediator.Publish(new OrderCancelledCommittedEvent
-                    {
-                        OrderId = order.Id,
-                        WasPaid = wasPaid,
-                        TotalAmount = order.TotalAmount,
-                        CancelledAt = DateTime.UtcNow,
-                    });
+                    await _outbox.EnqueueAsync(
+                        typeof(OrderCancelledCommittedEvent).FullName!,
+                        new OrderCancelledCommittedEvent
+                        {
+                            OrderId = order.Id,
+                            WasPaid = wasPaid,
+                            TotalAmount = order.TotalAmount,
+                            CancelledAt = DateTime.UtcNow,
+                        });
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(
                         ex,
-                        "Failed to publish OrderCancelledCommittedEvent for order {OrderId}.",
+                        "Failed to enqueue OrderCancelledCommittedEvent for order {OrderId}.",
                         order.Id);
                 }
             }
 
-            // Stage 21: CRM projects every transition (revenue, points, RFM).
-            // Published for all statuses, not just cancellation; a failure here
+            // Stage 21/23: CRM projects every transition (revenue, points, RFM).
+            // Queued for all statuses, not just cancellation; a failure here
             // must not turn a committed change into an HTTP 500.
             try
             {
-                await _mediator.Publish(new OrderStatusChangedCommittedEvent
-                {
-                    OrderId = order.Id,
-                    CustomerId = order.CustomerId,
-                    OldStatus = previousStatus.ToString(),
-                    NewStatus = status.ToString(),
-                    TotalAmount = order.TotalAmount,
-                    PointsRedeemed = order.PointsRedeemed,
-                    ChangedAt = DateTime.UtcNow,
-                });
+                await _outbox.EnqueueAsync(
+                    typeof(OrderStatusChangedCommittedEvent).FullName!,
+                    new OrderStatusChangedCommittedEvent
+                    {
+                        OrderId = order.Id,
+                        CustomerId = order.CustomerId,
+                        OldStatus = previousStatus.ToString(),
+                        NewStatus = status.ToString(),
+                        TotalAmount = order.TotalAmount,
+                        PointsRedeemed = order.PointsRedeemed,
+                        ChangedAt = DateTime.UtcNow,
+                    });
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to publish OrderStatusChangedCommittedEvent for order {OrderId}.",
+                    "Failed to enqueue OrderStatusChangedCommittedEvent for order {OrderId}.",
                     order.Id);
             }
 

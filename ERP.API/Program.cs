@@ -4,6 +4,7 @@ using ERP.API.Middleware;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.ConfigureDbContext();
+builder.ConfigureCore();
 builder.ConfigureSwagger();
 
 builder.Services.AddControllers();

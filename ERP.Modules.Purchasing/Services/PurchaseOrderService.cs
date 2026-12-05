@@ -1,12 +1,12 @@
 using ERP.Core.Data;
 using ERP.Core.Events;
 using ERP.Core.Exceptions;
+using ERP.Core.Services;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Purchasing.DTOs;
 using ERP.Modules.Purchasing.Entities;
 using ERP.Modules.Purchasing.Enums;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -22,13 +22,13 @@ public class PurchaseOrderService(
     PurchasingDbContext purchasingDb,
     CoreDbContext coreDb,
     InventoryDbContext inventoryDb,
-    IMediator mediator,
+    IOutbox outbox,
     ILogger<PurchaseOrderService> logger) : IPurchaseOrderService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly IMediator _mediator = mediator;
+    private readonly IOutbox _outbox = outbox;
     private readonly ILogger<PurchaseOrderService> _logger = logger;
 
     // Allowed transitions (terminal: Received, Cancelled).
@@ -282,27 +282,29 @@ public class PurchaseOrderService(
     {
         try
         {
-            await _mediator.Publish(new PurchaseOrderReceivedEvent
-            {
-                PurchaseOrderId = order.Id,
-                Number = order.Number,
-                WarehouseId = order.WarehouseId,
-                ReceivedBy = NormalizeActor(receivedBy),
-                ReceivedAt = receivedAt,
-                Items = order.Items.Select(i => new PurchaseOrderReceivedItem
+            await _outbox.EnqueueAsync(
+                typeof(PurchaseOrderReceivedEvent).FullName!,
+                new PurchaseOrderReceivedEvent
                 {
-                    ItemId = i.ItemId,
-                    Quantity = i.Quantity,
-                    UnitCost = i.UnitCost,
-                    Currency = order.Currency,
-                }).ToList(),
-            });
+                    PurchaseOrderId = order.Id,
+                    Number = order.Number,
+                    WarehouseId = order.WarehouseId,
+                    ReceivedBy = NormalizeActor(receivedBy),
+                    ReceivedAt = receivedAt,
+                    Items = order.Items.Select(i => new PurchaseOrderReceivedItem
+                    {
+                        ItemId = i.ItemId,
+                        Quantity = i.Quantity,
+                        UnitCost = i.UnitCost,
+                        Currency = order.Currency,
+                    }).ToList(),
+                });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
                 ex,
-                "Failed to publish PurchaseOrderReceivedEvent for {Number}. " +
+                "Failed to enqueue PurchaseOrderReceivedEvent for {Number}. " +
                 "Stock can be posted via POST /api/purchasing/orders/{OrderId}/repost.",
                 order.Number,
                 order.Id);

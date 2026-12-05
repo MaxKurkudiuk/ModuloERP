@@ -1,9 +1,9 @@
 using ERP.Core.Data;
 using ERP.Core.Events;
+using ERP.Core.Services;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Inventory.DTOs;
 using ERP.Modules.Inventory.Entities;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -12,12 +12,12 @@ namespace ERP.Modules.Inventory.Services;
 public class InventoryService(
     InventoryDbContext inventoryDb,
     CoreDbContext coreDb,
-    IMediator mediator,
+    IOutbox outbox,
     ILogger<InventoryService> logger) : IInventoryService
 {
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
     private readonly CoreDbContext _coreDb = coreDb;
-    private readonly IMediator _mediator = mediator;
+    private readonly IOutbox _outbox = outbox;
     private readonly ILogger<InventoryService> _logger = logger;
 
     public async Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync() 
@@ -257,27 +257,29 @@ public class InventoryService(
         Location = warehouse.Location,
     };
 
-    // Stage 22: projections are eventual and must never break the write path.
-    // AuditNotificationPublisher rethrows handler failures, so every publish is
-    // wrapped here; a lost invalidation is repaired by the rebuild/reconcile step.
+    // Stage 22/23: projections are eventual and must never break the write path.
+    // The outbox persists the event after the business change is committed, so a
+    // failure to enqueue only means the read side waits for a rebuild/reconcile.
     private async Task PublishWarehouseChangedAsync(Warehouse warehouse, WarehouseChangeType changeType)
     {
         try
         {
-            await _mediator.Publish(new WarehouseChangedEvent
-            {
-                WarehouseId = warehouse.Id,
-                Name = warehouse.Name,
-                Location = warehouse.Location,
-                ChangeType = changeType,
-                OccurredAt = DateTime.UtcNow,
-            });
+            await _outbox.EnqueueAsync(
+                typeof(WarehouseChangedEvent).FullName!,
+                new WarehouseChangedEvent
+                {
+                    WarehouseId = warehouse.Id,
+                    Name = warehouse.Name,
+                    Location = warehouse.Location,
+                    ChangeType = changeType,
+                    OccurredAt = DateTime.UtcNow,
+                });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
                 ex,
-                "Failed to publish WarehouseChangedEvent ({ChangeType}) for warehouse {WarehouseId}.",
+                "Failed to enqueue WarehouseChangedEvent ({ChangeType}) for warehouse {WarehouseId}.",
                 changeType,
                 warehouse.Id);
         }
@@ -287,18 +289,20 @@ public class InventoryService(
     {
         try
         {
-            await _mediator.Publish(new StockLevelChangedEvent
-            {
-                WarehouseId = warehouseId,
-                ItemId = itemId,
-                OccurredAt = DateTime.UtcNow,
-            });
+            await _outbox.EnqueueAsync(
+                typeof(StockLevelChangedEvent).FullName!,
+                new StockLevelChangedEvent
+                {
+                    WarehouseId = warehouseId,
+                    ItemId = itemId,
+                    OccurredAt = DateTime.UtcNow,
+                });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
                 ex,
-                "Failed to publish StockLevelChangedEvent for warehouse {WarehouseId}, item {ItemId}.",
+                "Failed to enqueue StockLevelChangedEvent for warehouse {WarehouseId}, item {ItemId}.",
                 warehouseId,
                 itemId);
         }

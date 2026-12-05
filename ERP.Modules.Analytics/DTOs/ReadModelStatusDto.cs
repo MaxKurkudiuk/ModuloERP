@@ -9,6 +9,28 @@ public class ReadModelStatusDto
 {
     public DateTime CheckedAt { get; set; }
     public IReadOnlyList<ProjectionStatusDto> Projections { get; set; } = Array.Empty<ProjectionStatusDto>();
+
+    /// <summary>
+    /// Backlog of the transactional outbox (Stage 23): the source events that
+    /// feed these projections. A growing queue here explains a lagging read model.
+    /// </summary>
+    public OutboxBacklogDto Outbox { get; set; } = new();
+}
+
+/// <summary>
+/// Pending/failed <c>core."OutboxMessages"</c> rows. A row counts as failed once
+/// it exhausted <c>MaxRetries</c> and needs an Admin retry.
+/// </summary>
+public class OutboxBacklogDto
+{
+    /// <summary>Rows waiting for their first successful publish.</summary>
+    public int Pending { get; set; }
+
+    /// <summary>Rows that reached the retry limit and are no longer polled.</summary>
+    public int Failed { get; set; }
+
+    /// <summary>Last successful publish, <c>null</c> when nothing was published yet.</summary>
+    public DateTime? LastProcessedAt { get; set; }
 }
 
 public class ProjectionStatusDto
