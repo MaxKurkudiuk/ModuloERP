@@ -13,6 +13,9 @@ public static class CoreExtension
 
         builder.Services.AddScoped<IOutbox, Outbox>();
 
+        // Stage 23, Step 5: Admin listing/retry/cleanup over the same rows.
+        builder.Services.AddScoped<IOutboxAdminService, OutboxAdminService>();
+
         // Register the concrete processor once and expose the same instance as
         // the hosted service, so tests and the Admin process-now endpoint can
         // call RunOnceAsync() directly.
