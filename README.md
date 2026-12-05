@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1–22 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, and CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency).
+> **Status:** Stages 1-23 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, and a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints — still in-process, with no external broker until the Stage 24+ migration).
 
 ## Tech Stack
 
@@ -17,7 +17,7 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
 | Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 420 tests passing at Stage 22 closeout) |
-| Backend tests | `ERP.IntegrationTests` — HTTP-level tests over shared Testcontainers PostgreSQL (252 tests passing at Stage 22 closeout) |
+| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (273 tests passing at Stage 23 closeout) |
 
 ## Architecture
 
@@ -26,11 +26,11 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
-├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
-│   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName migrations
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
+│   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
 ├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
@@ -56,7 +56,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 
 | Schema | Tables | Owner |
 |---|---|---|
-| `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2) | `CoreDbContext` |
+| `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2), `"OutboxMessages"` (transactional outbox: `Type` = full CLR event name, `Payload` JSON, `ProcessedAt?`, `Retries`/`MaxRetries`, `Error?`, `OccurredAt`; `ProcessedAt` DESC + `OccurredAt` indexes, no cross-schema FK) | `CoreDbContext` |
 | `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`, nullable `Reference` such as `PO-{id}` for purchase receipts; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
 | `sales` | `"Orders"` (string `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` logical reference to `crm."Customers"`, `CustomerName`/`CustomerPhone` snapshots, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
 | `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
@@ -101,7 +101,37 @@ stock-movement GETs is served by `AnalyticsDbContext` from the `analytics` schem
   when they were projected (a later stock projection may pick up the new name). Movement and
   order rows are never rewritten.
 
-## Implemented so far (Stages 1–22)
+### Transactional outbox (`core`, Stage 23)
+
+Post-commit side effects are delivered through `core."OutboxMessages"` instead of an inline
+`mediator.Publish`:
+
+- **Atomic write**: `IOutbox.EnqueueAsync` serializes the event (`OutboxJson`, camelCase) and
+  saves it on the same `CoreDbContext` transaction as the business change. A rolled-back sale
+  leaves no row; a committed sale always leaves one.
+- **Delivery**: `OutboxProcessor` (a `BackgroundService`; the `Outbox` section configures
+  `Enabled`, `PollIntervalSeconds`, `BatchSize`, `MaxRetries`) polls pending rows, resolves the
+  CLR type from `Type`, deserializes the payload and publishes it through MediatR in a fresh DI
+  scope. Success sets `ProcessedAt`; failure increments `Retries` and records `Error` until
+  `MaxRetries`. Delivery is at-least-once and survives an API restart because pending rows stay
+  in the table.
+- **What moves through it**: `OrderCommittedEvent`, `OrderCancelledCommittedEvent`,
+  `OrderStatusChangedCommittedEvent`, `WarehouseChangedEvent`, `StockLevelChangedEvent`,
+  `ItemChangedEvent`, `PurchaseOrderReceivedEvent`. The stock-critical `OrderCreatedEvent` /
+  `OrderCancelledEvent` stay transactional, because their failure must roll the order back.
+- **Consumer contract**: every handler is idempotent (unique `Invoices.OrderId`,
+  `CustomerOrders.OrderId`, `LoyaltyTransactions (OrderId, Type)`, read-model upsert keys,
+  `StockMovement.Reference = "PO-{id}"`), so a duplicate delivery is a no-op. The Finance
+  invoice header and its lines are written in one transaction.
+- **Admin** (`/api/core/outbox`, Admin only): `GET /` (paged, `processed` filter),
+  `GET /status` (pending/failed/processed + last publish), `POST /{id}/retry`,
+  `POST /process-now` and `DELETE /processed?olderThanDays=7`. The read-model status endpoint
+  (`GET /api/analytics/read-models/status`) also reports the outbox backlog.
+- **No broker**: this stage is PostgreSQL outbox + polling + MediatR. MassTransit/RabbitMQ
+  belongs to the Stage 24+ microservices migration; delivery is at-least-once, not
+  exactly-once.
+
+## Implemented so far (Stages 1–23)
 
 | Stage | What was built |
 |---|---|
@@ -127,6 +157,7 @@ stock-movement GETs is served by `AnalyticsDbContext` from the `analytics` schem
 | 20. Purchasing & suppliers | `ERP.Modules.Purchasing` (`purchasing` schema): suppliers with terms + soft delete, per-supplier price lists (`SupplierItem`, currency inherited from the supplier), purchase orders (`Draft → Ordered → Received`/`Cancelled`, `PO-{yyyy}-{id:D6}` numbers, price-list or manual costs, duplicate-line grouping), receipts that post Inbound stock through `PurchaseOrderReceivedEvent` with document-level idempotency (`StockMovement.Reference = "PO-{id}"`, Admin-only `/repost` repair path), reorder rules (unique warehouse+item pair) with per-rule suggestions and auto-generated `Draft` orders grouped by supplier+warehouse, plus an opt-in background worker (`Purchasing:AutoReorderEnabled`); `/purchasing` lazy frontend (suppliers, supplier details/price list, order list with receive/repost, create/edit, reorder rules + suggestions); 140 backend / 320 frontend tests green |
 | 21. CRM & loyalty | `ERP.Modules.CRM` (`crm` schema): customers (`CUS-{sequence:D6}`, Ukrainian phone normalization, duplicate phone/email → 409, Active/Inactive/Blocked), append-only interaction timeline, loyalty accounts + ledger (Bronze/Silver/Gold/Platinum tiers with 0/3/5/7 % base discounts, 1 point = 1 UAH, redemption capped at 20 % of subtotal and the balance), discount rules (percent/fixed, tier/segment/min-amount/validity targeting, priority, soft delete), RFM scoring + LTV metrics recomputed from the `CustomerOrders` projection, Admin reconcile/metrics endpoints and an opt-in segment-refresh worker; Sales checkout now takes `customerId` + `redeemPoints`, persists the customer snapshot and price breakdown, and the read-only quote endpoint prices the order; post-commit handlers reserve/earn/restore points and sync statuses; `/crm` lazy frontend (customer list/card, discount rules, shared `CustomerPicker`) plus Sales order create/list integration; 222 backend / 416 frontend tests green |
 | 22. CQRS read models | `ERP.Modules.Analytics` gained `AnalyticsDbContext` (`analytics` schema: item, warehouse, stock-level, stock-movement and order read models + projection checkpoints). Dashboard/low-stock/stock/movement GETs moved to MediatR queries over the read models (no cross-context joins in the request path). `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent` and the post-commit order/purchase events feed idempotent projection handlers with a bounded queue and a stock-journal safety-net sweep (`Analytics:ProjectionMode=Background`; `Inline` in tests). Admin `/api/analytics/read-models/status|rebuild|reconcile` report and repair drift; rebuild is dependency-ordered and idempotent. Reads are eventually consistent, command responses carry the committed row, and `StockManagement` updates locally instead of reloading; 252 backend / 420 frontend tests green |
+| 23. Transactional outbox | `core."OutboxMessages"` + `IOutbox`/`Outbox` (the row is written on the business transaction) + `OutboxProcessor` polling publisher (fresh DI scope per message, `ProcessedAt`/`Retries`/`Error`, retry limit). Sales/Inventory/Catalog/Purchasing queue their post-commit events through it, while stock-critical order events stay transactional. Every consumer is idempotent and the Finance invoice header + lines are atomic. Admin `/api/core/outbox` (list/status/retry/process-now/cleanup) plus an outbox backlog in the read-model status. Delivery is at-least-once; no broker until the Stage 24+ migration; 273 backend / 420 frontend tests green |
 
 ## Getting Started
 
@@ -234,6 +265,11 @@ Base URL: `http://localhost:5001`
 | GET | `/api/analytics/read-models/status` | Admin | Per-projection counts, `IsInitialized`, `LastSuccessAt`, `LastError`, movement lag and `IsHealthy` |
 | POST | `/api/analytics/read-models/rebuild` | Admin | Rebuild all projections (`null` body) or `{ "projections": ["StockLevels", "StockMovements"] }`; dependency-ordered, idempotent, 409 while a rebuild is running |
 | POST | `/api/analytics/read-models/reconcile` | Admin | Compare every projection with its source, repair missing/stale rows and delete orphaned read rows without writing source schemas |
+| GET | `/api/core/outbox?processed=&page=&pageSize=` | Admin | Paged outbox rows, newest first (`processed=true/false` filter; `pageSize` ≤ 100): type, derived status, timestamps, retries, error and payload |
+| GET | `/api/core/outbox/status` | Admin | `pending` / `failed` / `processed` counters and `lastProcessedAt` |
+| POST | `/api/core/outbox/{id}/retry` | Admin | Requeue one row (clears `ProcessedAt`/`Error`/`Retries`); replaying a processed row is safe because consumers are idempotent; 404 for an unknown id |
+| POST | `/api/core/outbox/process-now` | Admin | Run one `OutboxProcessor` cycle immediately; returns `attempted` |
+| DELETE | `/api/core/outbox/processed?olderThanDays=7` | Admin | Delete processed rows older than N days (`0` = all; negative → 400) |
 | GET | `/api/finance/invoices` | Admin,Manager | List invoices (filters: status, from, to, page, pageSize) |
 | GET | `/api/finance/invoices/{id}` | Admin,Manager | Invoice details |
 | GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Invoice line items |

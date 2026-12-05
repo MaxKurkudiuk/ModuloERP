@@ -315,3 +315,36 @@ Authorization: Bearer {{token}}
 ### Reconcile every projection with its source and repair drift (Admin)
 POST {{ERP.API_HostAddress}}/api/analytics/read-models/reconcile
 Authorization: Bearer {{token}}
+
+### --- Transactional outbox (Stage 23) ---
+# Business writes whose side effects are not stock-critical enqueue an event into
+# core."OutboxMessages" on the same transaction; OutboxProcessor publishes it
+# through MediatR after the commit (at-least-once). Use the Admin token (@token):
+# these endpoints expose payloads and can redeliver messages.
+
+### Pending rows (processed=false; filters: processed, page, pageSize <= 100)
+GET {{ERP.API_HostAddress}}/api/core/outbox?processed=false&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Processed archive (newest first; includes type, timestamps, retries, error)
+GET {{ERP.API_HostAddress}}/api/core/outbox?processed=true&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Backlog counters (pending / failed / processed / lastProcessedAt)
+GET {{ERP.API_HostAddress}}/api/core/outbox/status
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Requeue one row (clears ProcessedAt/Error/Retries; unknown id -> 404)
+POST {{ERP.API_HostAddress}}/api/core/outbox/00000000-0000-0000-0000-000000000000/retry
+Authorization: Bearer {{token}}
+
+### Run one publish cycle now instead of waiting for the poll interval
+POST {{ERP.API_HostAddress}}/api/core/outbox/process-now
+Authorization: Bearer {{token}}
+
+### Delete processed rows older than 7 days (0 = all; negative -> 400)
+DELETE {{ERP.API_HostAddress}}/api/core/outbox/processed?olderThanDays=7
+Authorization: Bearer {{token}}
