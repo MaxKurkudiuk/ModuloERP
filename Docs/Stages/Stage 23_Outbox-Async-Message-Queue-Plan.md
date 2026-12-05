@@ -79,13 +79,13 @@
 
 ## 🔁 Крок 4. Ідемпотентність обробників подій
 
-* [ ] Перевірити/додати ідемпотентність усіх `INotificationHandler`, що споживають події через Outbox:
-  * Finance `OrderCommittedEventHandler`: пропускати, якщо інвойс із таким `OrderId` уже є (унікальний індекс `Invoices.OrderId`).
+* [x] Перевірити/додати ідемпотентність усіх `INotificationHandler`, що споживають події через Outbox:
+  * Finance `OrderCommittedEventHandler`: пропускати, якщо інвойс із таким `OrderId` уже є (унікальний індекс `Invoices.OrderId`). Заголовок і позиції тепер створюються в одній транзакції: збій між двома `SaveChanges` більше не лишає інвойс без `InvoiceItems`, які replay уже пропустив би.
   * CRM `OrderCommittedEventHandler` / `OrderStatusChangedCommittedEventHandler`: `EnsureCustomerOrderAsync` — не перезаписувати існуючий `CustomerOrder`, резервувати бали одноразово.
   * Analytics `OrderCommittedEventHandler` / `OrderCancelledCommittedEventHandler`: upsert `OrderReadModels` за `OrderId`; `StockLevelReadModels` за `(WarehouseId, ItemId)`.
-  * Inventory `OrderCreatedEventHandler`/`OrderCancelledEventHandler` залишаються транзакційними (список/повернення залишків) — вони й такідмпотентні за станом залишків, але повторне публікування через Outbox не повинно подвоювати рухи без перевірки.
-* [ ] Додати у `ReadModelProjector` (Stage 22) обробку джерела з Outbox: натомість чистої черги повідомлень проєктор може читати `core."OutboxMessages"` за типом, що робить доставку стійкою до рестарту API.
-* [ ] Додати у `ReadModelStatus`/`GET /api/core/outbox` інформацію про неопрацьовані рядки Outbox.
+  * Inventory `OrderCreatedEventHandler`/`OrderCancelledEventHandler` залишаються транзакційними (список/повернення залишків) — вони й так ідемпотентні за станом залишків, а повторне публікування `PurchaseOrderReceivedEvent` через Outbox не подвоює рухи завдяки перевірці `Reference = "PO-{id}"`.
+* [x] Стійкість проєкцій до рестарту забезпечує сам Outbox: рядок лишається неприйнятим, доки `OutboxProcessor` не доставить його в проєктор, а після втрати/переповнення черги read-side відновлюється наявними `POST /api/analytics/read-models/rebuild` і `/reconcile`. Окремий другий шлях «проєктор читає `core.OutboxMessages`» свідомо не додано, щоб не дублювати відповідальність за доставку.
+* [x] Додати у `ReadModelStatus` інформацію про неопрацьовані рядки Outbox: `ReadModelStatusDto.Outbox` (`pending`, `failed`, `lastProcessedAt`) у `GET /api/analytics/read-models/status`.
 
 ---
 

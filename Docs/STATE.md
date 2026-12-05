@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–3 done; Steps 4–6 next)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–4 done; Steps 5–6 next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,10 +12,11 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
-Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–3 done:
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–4 done:
 `core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
-publisher with `Outbox` options, and Sales/Inventory/Catalog/Purchasing write paths queue
-their side effects through the outbox; idempotency, Admin endpoints and docs are Steps 4–6).
+publisher with `Outbox` options, Sales/Inventory/Catalog/Purchasing write paths queueing
+their side effects through the outbox, and idempotent consumers verified with replay tests
+plus an outbox backlog in the read-model status; Admin endpoints and docs are Steps 5–6).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -97,14 +98,56 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   processor creates the Finance invoice; a failed order (no stock) writes no committed
   row; cancelling writes both committed events. Full backend suite **260/260**.
 
+### Step 4 — idempotent consumers (2026-12-04, uncommitted)
+
+- Audit of every `INotificationHandler` reachable from the outbox found the existing
+  guards sufficient except for one real gap in Finance:
+  - Finance `OrderCommittedEventHandler` created the `Invoice` header and its
+    `InvoiceItems` in two `SaveChanges` calls. A failure between them (or a crash) left an
+    invoice without lines, and the replay guard (`Invoices.OrderId` exists → skip) then
+    kept it broken forever. Both writes now share one transaction (only started when the
+    context has no ambient transaction), so the header and lines land atomically.
+    `Invoices.OrderId` stays unique, so a concurrent duplicate delivery still cannot
+    create a second invoice.
+  - CRM: `CustomerOrder.OrderId` and `(OrderId, Type)` on `LoyaltyTransaction` are unique;
+    `EnsureAsync` returns the existing projection and the ledger skips an existing
+    `(OrderId, Type)`. `CustomerMetricsService.RecalculateAsync` recomputes from source,
+    so a replay is a no-op. No change needed.
+  - Analytics: the projector upserts `OrderReadModels` by `OrderId`, `StockLevelReadModels`
+    by `(WarehouseId, ItemId)` and `StockMovementReadModels` by `MovementId`, and re-reads
+    absolute source values, so a replay cannot duplicate or resurrect stale data. No change
+    needed.
+  - Inventory: `OrderCreatedEvent`/`OrderCancelledEvent` stay transactional; the
+    outbox-delivered `PurchaseOrderReceivedEvent` already no-ops when a
+    `Reference = "PO-{id}"` movement exists. No change needed.
+- Restart resilience: the outbox row itself is the durable source (`OutboxProcessor`
+  retries until the handler returns), and a lost read side is repaired by the existing
+  `POST /api/analytics/read-models/rebuild` and `/reconcile`. A second path where the
+  projector reads `core."OutboxMessages"` directly was deliberately not added - it would
+  duplicate the processor's delivery responsibility.
+- `ReadModelStatusDto.Outbox` + `OutboxBacklogDto` (new): `pending` (unprocessed and below
+  `MaxRetries`), `failed` (unprocessed at `MaxRetries`, needs an Admin retry) and
+  `lastProcessedAt`. `ReadModelStatusService` now also injects `CoreDbContext`; the Admin
+  status endpoint returns the backlog next to the per-projection diagnostics.
+- Tests:
+  - `OutboxIdempotencyTests` (2, new): after an order is fully projected, the same
+    `OrderCommittedEvent` row is replayed (clear `ProcessedAt`, run the processor) and the
+    Finance invoice/items, CRM order, loyalty ledger/balance, order/stock read models and
+    movement projection counts stay identical. The second test cancels an order with
+    redeemed points, replays both `OrderCancelledCommittedEvent` and
+    `OrderStatusChangedCommittedEvent`, and asserts the loyalty balance and ledger do not
+    move again.
+  - `ReadModelStatusTests.Status_ReportsOutboxBacklog`: seeds one pending and one at
+    `MaxRetries` row, asserts `pending >= 1` / `failed >= 1`, then deletes both.
+- Full backend suite **263/263** (260 + 3). `ERP.API` build clean; 3 pre-existing
+  warnings in unrelated test files.
+
 ### Next step (Stage 23)
 
-1. Step 4 — verify/add idempotency for every handler that can now receive at-least-once
-   delivery (Finance invoice per `OrderId`, CRM `CustomerOrder`/points ledger, Analytics
-   upserts, Inventory movement guards) and consider feeding the Stage 22 projections from
-   the outbox.
-2. Then Step 5 Admin endpoints (list/status/retry/process-now/cleanup, Admin only) and
-   Step 6 frontend/docs/E2E.
+1. Step 5 — Admin outbox endpoints (`GET /api/core/outbox`, `/status`,
+   `POST /{id}/retry`, `POST /process-now`, `DELETE /processed`) behind
+   `[Authorize(Roles = "Admin")]`.
+2. Then Step 6 frontend (optional admin page), documentation and E2E.
 
 ## Stage 22 — CQRS read models
 
