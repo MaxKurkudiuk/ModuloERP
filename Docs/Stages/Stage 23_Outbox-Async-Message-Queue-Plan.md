@@ -104,42 +104,41 @@
 
 ## 🎨 Крок 6. Frontend (мінімальне)
 
-* [ ] Не змінювати існуючі сторінки продажів/складів/дашборду: контракти API не змінюються.
-* [ ] Опційно: адмін-сторінка «Outbox / черга повідомлень» у `ERP.API` (як планується в «Розширення інтерфейсу адміністратора»), де можна переглядати неприйняті повідомлення і повторити їх. Це можна віднести до наступного етапу Admin UI.
-* [ ] Перевірити темну тему для будь-яких нових таблиць.
+* [x] Існуючі сторінки продажів/складів/дашборду не змінюються: контракти API не змінюються.
+* [x] Адмін-сторінку «Outbox / черга повідомлень» свідомо відкладено до етапу Admin UI (рішення користувача). API вже готовий: список/статус/retry/process-now/cleanup, тож сторінка зводиться до таблиці над `/api/core/outbox`.
+* [x] Темна тема: нових таблиць/сторінок немає (UI у цьому етапі не додавався).
 
 ---
 
 ## 🧪 План тестів (backend)
 
-* [ ] `OutboxEnqueueTests`:
-  * створення замовлення через API → рядок у `core."OutboxMessages"` з типом `OrderCommittedEvent` і payload;
+* [x] `OutboxEnqueueTests` (`ERP.IntegrationTests/OutboxEnqueueTests.cs`, 3):
+  * створення замовлення через API → рядок у `core."OutboxMessages"` з типом `OrderCommittedEvent` і payload (рядок одразу доставлено фікстурою);
   * відкат транзакції (недостатньо товару) → жодного Outbox-рядка не створюється;
-  * публікація помилки не робить HTTP 500.
-* [ ] `OutboxProcessorTests`:
+  * помилка публікації не робить HTTP 500: обробник падає вже після коміту, клієнт отримує успішну відповідь, а рядок лишається з `Error`/`Retries`.
+* [x] `OutboxProcessorTests` (`OutboxProcessorTests.cs` + `OutboxInfrastructureTests.cs`, 5):
   * неприйнятий рядок публікується через MediatR і позначується `ProcessedAt`;
-  * повторне публікування того ж обробника ідемпотентно (read-model не подволюється);
+  * повторне публікування того ж обробника ідемпотентно (`OutboxIdempotencyTests`: read-model, CRM і Finance не подвоюються);
   * рядок з `Retries >= MaxRetries` не блокує інші рядки;
   * `GET /api/core/outbox/status` повертає коректні лічильники.
-* [ ] `OutboxReadModelTests` (Stage 22 + 23):
-  * після рестарту API/App читаємо неприйняті Outbox-рядки і проєктуємо їх у read models (delivery survives restart).
-* [ ] `OutboxAuthTests`: анонім → 401; `WarehouseWorker`/`Manager` → 403 на `/api/core/outbox/*`; `Admin` → 200.
-* [ ] Оновити існуючі інтеграційні тести, якщо вони сповнюються на миттєву публікацію подій (тепер доставка асинхронна через OutboxProcessor); у тестах можна викликати `process-now` або очікувати polling.
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси, без абсолютних COUNT.
+* [x] `OutboxReadModelTests` (Stage 22 + 23): `OutboxDurabilityTests.PendingCommittedEvent_IsProjectedAfterRestart` — pending-рядок без жодної in-memory публікації проєктується в Finance, CRM і `analytics."OrderReadModels"` після `RunOnceAsync` (delivery survives restart).
+* [x] `OutboxAuthTests`: анонім → 401; `WarehouseWorker`/`Manager` → 403 на `/api/core/outbox/*`; `Admin` → 200 (у `OutboxAdminTests`).
+* [x] Існуючі інтеграційні тести оновлено: `TestFixture.DrainOutboxHandler` викликає `OutboxProcessor.RunOnceAsync()` після кожного не-GET запиту, тому POST→GET-асерти лишаються детермінованими (`Outbox:Enabled=false`).
+* [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси, без абсолютних COUNT.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stages 1–23, таблиця `core."OutboxMessages"`, сервіс `IOutbox`, `OutboxProcessor`, ендпоінти `/api/core/outbox/*`, гарантія доставки після коміту, відношення до Stage 22 (CQRS read models).
-* [ ] Оновити `ERP.API.http`: приклади `GET /api/core/outbox`, `POST /api/core/outbox/{id}/retry`, `POST /api/core/outbox/process-now`.
-* [ ] Зафіксувати, що Stage 23 не вводить MassTransit/RabbitMQ (це внесок Stage 24+); поточна реалізація — PostgreSQL Outbox + polling + MediatR.
-* [ ] Ручний E2E:
-  1. створити замовлення → Outbox-рядок з'явився у `core."OutboxMessages"` одною транзакцією;
-  2. почекати polling (або викликати `process-now`) → обробник Finance/CRM/Analytics виконався, рядок позначений `ProcessedAt`;
-  3. викликати `/api/core/outbox/{id}/retry` для рядка з помилкою → повторна спроба публікації;
-  4. перевірити темну тему й консистентність таблиць.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 22.
+* [x] Оновлено `README.md`: Stage 23 у статусі, таблиця `core."OutboxMessages"`, секція «Transactional outbox», `IOutbox`/`OutboxProcessor`, ендпоінти `/api/core/outbox/*`, гарантія доставки після коміту та зв'язок зі Stage 22.
+* [x] Оновлено `ERP.API.http`: приклади `GET /api/core/outbox` (pending/processed), `GET /status`, `POST /{id}/retry`, `POST /process-now`, `DELETE /processed`.
+* [x] Зафіксовано, що Stage 23 не вводить MassTransit/RabbitMQ (це Stage 24+); поточна реалізація — PostgreSQL Outbox + polling + MediatR, доставка at-least-once.
+* [x] Ручний E2E (2026-12-05, dev-стек + реальний API на `http://localhost:5001`):
+  1. замовлення 39 → у `core."OutboxMessages"` з'явився рядок `OrderCommittedEvent` (retries 0, error null) разом із `ItemChangedEvent`/`StockLevelChangedEvent`/`WarehouseChangedEvent`;
+  2. polling (5 с) доставив рядок → `processedAt` заповнено, Finance створив рівно 1 інвойс;
+  3. `POST /{id}/retry` повернув `Pending`, повторна доставка пройшла, інвойс залишився один («already exists; skipping» у лозі);
+  4. замовлення без запасу → 409 і жодного нового Outbox-рядка (атомарний відкат); worker на `/status` → 403; `DELETE /processed?olderThanDays=3650` → 200.
+* [x] `dotnet test` — 273/273; `ng test` — 420/420; `ng build` — успішно (frontend не змінювався). Baseline Stage 22: 252 backend / 420 frontend.
 
 ---
 
@@ -148,7 +147,7 @@
 * Впровадження зовнішнього брокера повідомлень (MassTransit + RabbitMQ, Azure Service Bus, Kafka) — Stage 24+.
 * Постачальники повідомлень (email/SMS) і шаблони листів — функціональне розширення, не інфраструктура.
 * Розподілений saga/orchestrator між модулями.
-* Збезпечення доставки «до прид attained» (exactly-once) зовнішнім системам — лише at-least-once з ідемпотентними обробниками.
+* Збезпечення доставки «рівно один раз» (exactly-once) зовнішнім системам — лише at-least-once з ідемпотентними обробниками.
 * Чистка архіву Outbox через фонове завдання без адмін-ендпоінта (може бути додано пізніше).
 * Резервне копіювання/відновлення Outbox таблиці окремо від основних даних.
 
@@ -156,11 +155,11 @@
 
 ## ✅ Критерії готовності
 
-* [ ] Створено `core."OutboxMessages"`, сервіс `IOutbox`/`Outbox`, `OutboxProcessor` background-сервіс; міграція застосована.
-* [ ] Бізнес-запис і Outbox-повідомлення коммітяться атомарно (одна транзакція); відкат бізнесу — жодного повідомлення.
-* [ ] Повідомлення публікуються через MediatR після коміту; неопрацьовані рядки переприймаються після рестарту API.
-* [ ] Усі обробники подій, що споживають Outbox-повідомлення, ідемпотентні; повторне публікування не подвоює дані.
-* [ ] Є адмін-ендпоінти перегляду/повтору/очистки Outbox, лише для `Admin`.
-* [ ] `SalesService`, `InventoryService`, `CatalogService` надсилають побічні події через `IOutbox`.
-* [ ] Усі існуючі та нові backend-тести зелені; `dotnet test` проходить.
-* [ ] `README.md` та `ERP.API.http` оновлено; Stage 23 не обіцяє зовнішній брокер повідомлень.
+* [x] Створено `core."OutboxMessages"`, сервіс `IOutbox`/`Outbox`, `OutboxProcessor` background-сервіс; міграція застосована.
+* [x] Бізнес-запис і Outbox-повідомлення коммітяться атомарно (одна транзакція); відкат бізнесу — жодного повідомлення.
+* [x] Повідомлення публікуються через MediatR після коміту; неопрацьовані рядки переприймаються після рестарту API.
+* [x] Усі обробники подій, що споживають Outbox-повідомлення, ідемпотентні; повторне публікування не подвоює дані.
+* [x] Є адмін-ендпоінти перегляду/повтору/очистки Outbox, лише для `Admin`.
+* [x] `SalesService`, `InventoryService`, `CatalogService` надсилають побічні події через `IOutbox`.
+* [x] Усі існуючі та нові backend-тести зелені; `dotnet test` проходить.
+* [x] `README.md` та `ERP.API.http` оновлено; Stage 23 не обіцяє зовнішній брокер повідомлень.

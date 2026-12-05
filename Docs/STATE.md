@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–5 done; Step 6 next)
+## Current work: Stage 23 — Transactional Outbox (Steps 1–6 done; stage complete)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -12,12 +12,13 @@ read models and retired the cross-schema read services; Step 6 added rebuild, re
 the status service and the optional startup backfill; Step 7 updated `StockManagement` to
 apply the POST response locally and refreshed `ARCHITECTURE.md`; Step 8 documented the
 CQRS boundary in `README.md`/`ERP.API.http` and completed the manual API E2E).
-Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–5 done:
+Stage 23 plan: `Docs/Stages/Stage 23_Outbox-Async-Message-Queue-Plan.md` (Steps 1–6 done:
 `core."OutboxMessages"`, `IOutbox`/`Outbox`, migration applied, `OutboxProcessor` polling
 publisher with `Outbox` options, Sales/Inventory/Catalog/Purchasing write paths queueing
 their side effects through the outbox, idempotent consumers verified with replay tests,
-an outbox backlog in the read-model status, and Admin-only list/status/retry/process-now/
-cleanup endpoints; frontend/docs/E2E are Step 6).
+an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
+endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
+outbox page is deferred to the Admin UI stage).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -143,7 +144,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Full backend suite **263/263** (260 + 3). `ERP.API` build clean; 3 pre-existing
   warnings in unrelated test files.
 
-### Step 5 — Admin outbox endpoints (2026-12-05, uncommitted)
+### Step 5 — Admin outbox endpoints (2026-12-05, committed as `d16d93a`, `1b73745`)
 
 - `ERP.Core/DTOs/OutboxAdminDtos.cs` (new): `OutboxMessageDto` (id, type, derived
   `Status` = `Processed`/`Failed`/`Pending`, timestamps, retries, error, payload),
@@ -175,11 +176,38 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Full backend suite **272/272** (263 + 9). Build: 0 errors, only the 3 pre-existing
   warnings in unrelated tests.
 
-### Next step (Stage 23)
+### Step 6 — docs, durability test and manual E2E (2026-12-05, uncommitted)
 
-1. Step 6 — frontend (optional `Outbox` admin page or deferred to the Admin UI stage),
-   `README.md`/`ERP.API.http` documentation and the manual E2E.
-2. After Stage 23: the next stage plan in `Docs/Stages`.
+- `README.md`: Stage 23 status, `core."OutboxMessages"` in the schema table,
+  `OutboxMessage`/`IOutbox`/`OutboxProcessor` in the project map, a “Transactional outbox”
+  section (atomic write, polling delivery, events that move through it, consumer
+  idempotency contract, Admin endpoints, no broker until Stage 24+), the five
+  `/api/core/outbox` rows in the API reference, and the Stage 23 row in “Implemented so far”.
+  Backend-test count updated to 273.
+- `ERP.API/ERP.API.http`: new “Transactional outbox (Stage 23)” section with pending and
+  processed list calls, status, retry, process-now and cleanup examples.
+- `OutboxDurabilityTests` (1, new): seeds a `Customer` + `Sales.Order`, enqueues an
+  `OrderCommittedEvent` through `IOutbox` **without** any in-memory publish (simulating a
+  crash between the business commit and MediatR), runs `OutboxProcessor.RunOnceAsync()`
+  and asserts the Finance invoice, `crm."CustomerOrders"` row and
+  `analytics."OrderReadModels"` row all exist; cleans up every row it created.
+- Manual E2E against the dev stack (Postgres container + real API on `http://localhost:5001`):
+  order → `OrderCommittedEvent` row plus the item/stock/warehouse events; 5 s polling set
+  `ProcessedAt` and created exactly one invoice; `POST /{id}/retry` returned `Pending`,
+  replay ran and the Finance handler logged “already exists; skipping” (still one invoice);
+  a no-stock order returned 409 and added no outbox row; worker `/status` → 403;
+  `DELETE /processed?olderThanDays=3650` → 200. Demo rows were removed afterwards and the
+  outbox table is back to 0 rows.
+- The optional Admin outbox page is not implemented: the plan explicitly allows deferring it
+  to the Admin UI stage, and the API surface is complete.
+- Verification: backend **273/273**, frontend **420/420**, `ng build` succeeds.
+  `ERP.API.http`/docs changes are the only non-test diff.
+
+### Next step
+
+Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Next: pick the
+following stage plan in `Docs/Stages` (Stage 24+; an external broker belongs there, not in
+Stage 23). Remaining optional work: the Admin UI “Outbox / черга повідомлень” page.
 
 ## Stage 22 — CQRS read models
 
