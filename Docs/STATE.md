@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–6 done; stage complete)
+## Current work: Stage 24 — Interactive charts & dashboards (Step 1 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -19,6 +19,9 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Step 1 done:
+chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
+route made lazy so the chart bundle stays out of the initial payload).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -205,9 +208,46 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Next step
 
-Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Next: pick the
-following stage plan in `Docs/Stages` (Stage 24+; an external broker belongs there, not in
-Stage 23). Remaining optional work: the Admin UI “Outbox / черга повідомлень” page.
+Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Stage 24 has started
+on the same branch; Step 1 (chart library + frontend infrastructure) is done and Step 2
+(backend analytics endpoints) is next. Remaining optional Stage 23 work: the Admin UI
+“Outbox / черга повідомлень” page, now planned in Stage 25.
+
+## Stage 24 — interactive charts & dashboards
+
+### Step 1 — chart library and frontend infrastructure (2026-12-05, uncommitted)
+
+- `erp-frontend/package.json`: `chart.js@^4.6.2` and `ng2-charts@^10.0.0`. v10 is the newest
+  ng2-charts branch whose peer range is `@angular/core >=21`; v11 requires Angular 22.
+  `@types/chart.js` is intentionally skipped — it is a deprecated stub, `chart.js` ships its
+  own types.
+- `src/app/core/utils/chart-colors.ts`: `ChartColors` interface (line/bar/pie palettes plus
+  text, muted text, grid, tooltip and pie-border colours for both themes),
+  `getChartColors(isDark)`, `chartColorAt(palette, index)` (wraps around) and
+  `withAlpha(hex, alpha)` (non-`#rrggbb` input is returned unchanged).
+- `src/app/shared/components/ui-chart/` (`ui-chart.ts`/`.html`/`.css`/`.spec.ts`): `UiChart`
+  wraps ng2-charts `BaseChartDirective`.
+  - inputs `type`, `data`, `options`, `height`, `loading`, `error`, `emptyMessage`, `id`;
+  - the theme comes from the `ThemeService.theme()` signal, so toggling the theme recolours
+    the chart without a reload (no `classList` sniffing);
+  - explicit states: skeleton (`erp-skeleton`), inline error (`erp-alert--error`), empty state
+    (`.erp-chart-empty`) and the canvas when data exists;
+  - theme-aware default options (axes, grid, legend, tooltip) are deep-merged with caller
+    options; palette colours are applied only to datasets that do not set their own, so a
+    chart can still override a series colour.
+- Bundle strategy: `provideCharts(withDefaultRegisterables())` is provided by the `Dashboard`
+  component and `/dashboard` switched from `component:` to `loadComponent` in
+  `app.routes.ts`. The `dashboard` chunk is 179 kB raw / 54 kB transfer and the initial bundle
+  stays under the 500 kB budget; registering charts in `app.config.ts` pushed it over.
+- Tests: `ui-chart.spec.ts` (6) — empty state, custom empty message, skeleton, inline error,
+  light/dark palette difference and `withAlpha` hex-only behaviour. Frontend **426/426**
+  (420 + 6); `ng build` succeeds with no budget warnings.
+- No backend changes in this step.
+
+### Next step
+
+Stage 24 Step 2: add the sales-dynamics and orders-by-warehouse analytics DTOs, queries and
+`AnalyticsController` endpoints reading the Stage 22 read models.
 
 ## Stage 22 — CQRS read models
 

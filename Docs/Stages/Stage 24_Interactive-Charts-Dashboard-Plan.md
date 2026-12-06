@@ -22,21 +22,31 @@
 
 ## 🏗 Крок 1. Бібліотека графіків та інфраструктура фронтенду
 
-* [ ] Встановити пакети:
+* [x] Встановити пакети:
   ```bash
   npm install chart.js ng2-charts
-  npm install -D @types/chart.js
   ```
-  (Або переглянути `ngx-charts`, якщо команда обере ту альтернативу.)
-* [ ] Створити shared-компонент `UiChart` (`erp-frontend/src/app/shared/components/ui-chart/ui-chart.ts` + `.html`):
+  Встановлено `chart.js@^4.6.2` і `ng2-charts@^10.0.0` (v10 — остання гілка з peer
+  `@angular/core >=21`; v11 вимагає Angular 22). `@types/chart.js` **не** ставимо: пакет
+  deprecated, бо `chart.js` постачає власні типи.
+* [x] Створити shared-компонент `UiChart` (`erp-frontend/src/app/shared/components/ui-chart/ui-chart.ts` + `.html` + `.css`):
   * обгортка над `BaseChartDirective` з `ng2-charts`;
-  * приймає `type`, `data`, `options`, `height?`, `loading?`, `error?`;
-  * підтримує темну/світлу тему через перевірку `document.documentElement.classList.contains('dark')` або через ін'єкцію сервісу теми (якщо є);
-  * повертає порожній стан (скелет/повідомлення), коли даних немає.
-* [ ] Створити утиліти кольорів у `erp-frontend/src/app/core/utils/chart-colors.ts` (або в `shared/utils`):
-  * масиви кольорів для ліній, стовпців і сегментів кругової діаграми, адаптовані під світлу/темну тему;
-  * функція `getChartColors(isDark: boolean)`.
-* [ ] Перевірити, що `ng build` проходить після додавання залежностей.
+  * приймає `type`, `data`, `options`, `height?`, `loading?`, `error?`, `emptyMessage?`, `id?`;
+  * тему бере з `ThemeService` (signal `theme()`), а не з `classList`, тож перемикання теми
+    перефарбовує графік без перезавантаження;
+  * має стани: скелетон (`erp-skeleton`), інлайн-помилка (`erp-alert--error`), порожній стан
+    (`.erp-chart-empty`) і сам `canvas`, коли є дані;
+  * дефолтні `options` (вісь, сітка, легенда, тултип) зливаються з переданими через
+    `mergeChartOptions`, а колір серії застосовується лише якщо датасет його не задав.
+* [x] Створити утиліти кольорів у `erp-frontend/src/app/core/utils/chart-colors.ts`:
+  * палітри `line`/`bar`/`pie` + кольори тексту, сітки й тултипа для світлої/темної теми;
+  * `getChartColors(isDark: boolean)`, `chartColorAt(palette, index)` і `withAlpha(hex, alpha)`
+    для заливки ліній.
+* [x] `provideCharts(withDefaultRegisterables())` реєструється **у провайдерах `Dashboard`**,
+  а маршрут `/dashboard` став `loadComponent`, щоб Chart.js потрапив у лінивий чанк
+  (`dashboard` ≈ 179 kB raw / 54 kB transfer) і не роздував initial bundle понад 500 kB.
+* [x] Перевірити, що `ng build` проходить після додавання залежностей: build успішний, без
+  budget-попереджень; `ng test` — 426/426 (додано 6 спеків `UiChart`).
 
 ---
 
