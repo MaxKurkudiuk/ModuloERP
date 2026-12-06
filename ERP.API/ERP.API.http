@@ -283,6 +283,18 @@ GET {{ERP.API_HostAddress}}/api/analytics/low-stock?threshold=5
 Accept: application/json
 Authorization: Bearer {{token}}
 
+### Sales dynamics (Stage 24): orders + revenue per bucket; cancelled orders excluded.
+# groupBy=day (default) or month. Date-only `to` covers the whole day; from > to -> 400.
+# Omit from/to to default to the current UTC month.
+GET {{ERP.API_HostAddress}}/api/analytics/sales-dynamics?from=2026-01-01&to=2026-12-31&groupBy=month
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Orders by warehouse (Stage 24): count + revenue per warehouse, count descending
+GET {{ERP.API_HostAddress}}/api/analytics/orders-by-warehouse?from=2026-01-01&to=2026-12-31
+Accept: application/json
+Authorization: Bearer {{token}}
+
 ### Warehouse stocks from the read models (snapshot item names/codes; 404 unknown warehouse)
 GET {{ERP.API_HostAddress}}/api/stocks/1
 Accept: application/json

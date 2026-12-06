@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-23 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, and a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints — still in-process, with no external broker until the Stage 24+ migration).
+> **Status:** Stages 1-24 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, and theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard — still in-process, with no external broker until the Stage 24+ migration).
 
 ## Tech Stack
 
@@ -15,9 +15,10 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | Validation | FluentValidation 12 (every module, registered per assembly) |
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
+| Charts | Chart.js 4 + ng2-charts 10 behind the shared theme-aware `UiChart` (Stage 24) |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 420 tests passing at Stage 22 closeout) |
-| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (273 tests passing at Stage 23 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 447 tests passing at Stage 24 closeout) |
+| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (284 tests passing at Stage 24 closeout) |
 
 ## Architecture
 
@@ -131,7 +132,30 @@ Post-commit side effects are delivered through `core."OutboxMessages"` instead o
   belongs to the Stage 24+ microservices migration; delivery is at-least-once, not
   exactly-once.
 
-## Implemented so far (Stages 1–23)
+### Interactive charts (Stage 24)
+
+The dashboard renders two charts from read-model aggregates; no business rules are added and
+nothing is written on the read path:
+
+- **Endpoints** (`[Authorize]`): `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day|month`
+  (order count + revenue per UTC day/month bucket, cancelled orders excluded, defaults to the
+  current UTC month; a date-only `to` covers the whole day; `to < from` → 400) and
+  `GET /api/analytics/orders-by-warehouse?from=&to=` (order count + revenue per warehouse,
+  ordered by count descending; warehouses without orders are omitted).
+- **Queries** read only `OrderReadModels` in `AnalyticsDbContext` — no cross-schema joins on the
+  request path, so Stage 24 depends on the Stage 22 read models and the Stage 23 delivery
+  guarantees but owns no projection of its own.
+- **Frontend**: `chart.js` + `ng2-charts` are loaded with the lazy `/dashboard` chunk (initial
+  bundle budget unaffected). The shared `UiChart` owns the theme-aware defaults (line/bar/pie
+  palettes, axis/grid/legend/tooltip colours from `core/utils/chart-colors.ts`), plus the
+  loading skeleton, empty state and inline error. `SalesDynamicsChart` is a revenue line chart
+  with a `day`/`month` toggle; `OrdersByWarehouseChart` is a doughnut of order counts with
+  revenue in the tooltip. A range selector (current month / 3 / 6 / 12 months) computes an
+  inclusive UTC window, and each chart loads independently so one failing endpoint never blanks
+  the other chart or the KPI cards. Chart height is a CSS custom property capped at 240px below
+  640px, and flipping the theme recolours charts without a reload.
+
+## Implemented so far (Stages 1–24)
 
 | Stage | What was built |
 |---|---|
@@ -158,6 +182,7 @@ Post-commit side effects are delivered through `core."OutboxMessages"` instead o
 | 21. CRM & loyalty | `ERP.Modules.CRM` (`crm` schema): customers (`CUS-{sequence:D6}`, Ukrainian phone normalization, duplicate phone/email → 409, Active/Inactive/Blocked), append-only interaction timeline, loyalty accounts + ledger (Bronze/Silver/Gold/Platinum tiers with 0/3/5/7 % base discounts, 1 point = 1 UAH, redemption capped at 20 % of subtotal and the balance), discount rules (percent/fixed, tier/segment/min-amount/validity targeting, priority, soft delete), RFM scoring + LTV metrics recomputed from the `CustomerOrders` projection, Admin reconcile/metrics endpoints and an opt-in segment-refresh worker; Sales checkout now takes `customerId` + `redeemPoints`, persists the customer snapshot and price breakdown, and the read-only quote endpoint prices the order; post-commit handlers reserve/earn/restore points and sync statuses; `/crm` lazy frontend (customer list/card, discount rules, shared `CustomerPicker`) plus Sales order create/list integration; 222 backend / 416 frontend tests green |
 | 22. CQRS read models | `ERP.Modules.Analytics` gained `AnalyticsDbContext` (`analytics` schema: item, warehouse, stock-level, stock-movement and order read models + projection checkpoints). Dashboard/low-stock/stock/movement GETs moved to MediatR queries over the read models (no cross-context joins in the request path). `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent` and the post-commit order/purchase events feed idempotent projection handlers with a bounded queue and a stock-journal safety-net sweep (`Analytics:ProjectionMode=Background`; `Inline` in tests). Admin `/api/analytics/read-models/status|rebuild|reconcile` report and repair drift; rebuild is dependency-ordered and idempotent. Reads are eventually consistent, command responses carry the committed row, and `StockManagement` updates locally instead of reloading; 252 backend / 420 frontend tests green |
 | 23. Transactional outbox | `core."OutboxMessages"` + `IOutbox`/`Outbox` (the row is written on the business transaction) + `OutboxProcessor` polling publisher (fresh DI scope per message, `ProcessedAt`/`Retries`/`Error`, retry limit). Sales/Inventory/Catalog/Purchasing queue their post-commit events through it, while stock-critical order events stay transactional. Every consumer is idempotent and the Finance invoice header + lines are atomic. Admin `/api/core/outbox` (list/status/retry/process-now/cleanup) plus an outbox backlog in the read-model status. Delivery is at-least-once; no broker until the Stage 24+ migration; 273 backend / 420 frontend tests green |
+| 24. Interactive charts & dashboards | `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day|month` (order count + revenue per UTC bucket, cancelled excluded, whole-day `to`, 400 on a reversed range) and `GET /api/analytics/orders-by-warehouse` (per-warehouse count + revenue, count-descending) over the Stage 22 `OrderReadModels`. Frontend `chart.js` 4 + `ng2-charts` 10 behind the theme-aware `UiChart` (line/bar/pie palettes, axis/grid/legend/tooltip colours, skeleton/empty/error states), loaded with the lazy `/dashboard` chunk; revenue line chart with a `day`/`month` toggle, orders-by-warehouse doughnut, range selector (current month/3/6/12) on an inclusive UTC window, independent loading per chart and a 240px height cap below 640px; the dark-theme switch recolours charts live; 284 backend / 447 frontend tests green |
 
 ## Getting Started
 
@@ -262,6 +287,8 @@ Base URL: `http://localhost:5001`
 | POST | `/api/items` | any authenticated | Create catalog item (quick-create from the stock modal) |
 | GET | `/api/analytics/summary` | any authenticated | Dashboard KPIs from `analytics` read models: items count, warehouses count, active orders this month |
 | GET | `/api/analytics/low-stock?threshold=5` | any authenticated | Positions with `quantity <= threshold` (default 5), thinnest-first, from `analytics` read models |
+| GET | `/api/analytics/sales-dynamics?from=&to=&groupBy=day` | any authenticated | Order count + revenue per UTC day (`groupBy=day`, default) or month bucket; cancelled orders excluded; defaults to the current month; date-only `to` covers the whole day; reversed range → 400 |
+| GET | `/api/analytics/orders-by-warehouse?from=&to=` | any authenticated | Order count + revenue per warehouse from `analytics` read models, count-descending; warehouses without orders are omitted |
 | GET | `/api/analytics/read-models/status` | Admin | Per-projection counts, `IsInitialized`, `LastSuccessAt`, `LastError`, movement lag and `IsHealthy` |
 | POST | `/api/analytics/read-models/rebuild` | Admin | Rebuild all projections (`null` body) or `{ "projections": ["StockLevels", "StockMovements"] }`; dependency-ordered, idempotent, 409 while a rebuild is running |
 | POST | `/api/analytics/read-models/reconcile` | Admin | Compare every projection with its source, repair missing/stale rows and delete orphaned read rows without writing source schemas |
@@ -326,7 +353,7 @@ Base URL: `http://localhost:5001`
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false.
 
 ## Configuration Notes
 
@@ -386,6 +413,6 @@ Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/S
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–22 implemented, Stages 23–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–24 implemented, Stages 25–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas
