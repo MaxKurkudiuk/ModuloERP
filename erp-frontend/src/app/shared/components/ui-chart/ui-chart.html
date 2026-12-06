@@ -1,4 +1,4 @@
-<div class="erp-chart" [attr.id]="id" [style.height]="height">
+<div class="erp-chart" [attr.id]="id" [style.--erp-chart-height]="height">
   @if (loading) {
     <div
       [attr.id]="id ? 'loading-' + id : null"

@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { UiChart } from './ui-chart';
 import { getChartColors, withAlpha } from '../../../core/utils/chart-colors';
+import { ThemeService } from '../../../core/services/theme.service';
 
 describe('UiChart', () => {
   let fixture: ComponentFixture<UiChart>;
@@ -56,5 +57,25 @@ describe('UiChart', () => {
   it('adds an alpha channel to hex colours only', () => {
     expect(withAlpha('#2563eb', 0.5)).toBe('rgba(37, 99, 235, 0.5)');
     expect(withAlpha('rgba(1, 2, 3, 0.4)', 0.5)).toBe('rgba(1, 2, 3, 0.4)');
+  });
+
+  it('exposes the height as a CSS custom property so the stylesheet can cap it', async () => {
+    component.height = 280;
+    await fixture.whenStable();
+
+    const chart = (fixture.nativeElement as HTMLElement).querySelector('.erp-chart') as HTMLElement;
+    expect(chart.style.getPropertyValue('--erp-chart-height')).toBe('280px');
+  });
+
+  it('recolours the chart when the theme flips', async () => {
+    const theme = TestBed.inject(ThemeService);
+    expect(component.chartOptions().color).toBe(getChartColors(false).text);
+
+    theme.setTheme('dark');
+    await fixture.whenStable();
+
+    expect(component.isDark()).toBe(true);
+    expect(component.colors().grid).toBe(getChartColors(true).grid);
+    expect(component.chartOptions().color).toBe(getChartColors(true).text);
   });
 });
