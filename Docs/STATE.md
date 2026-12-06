@@ -19,12 +19,13 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
-Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–4 done:
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–5 done:
 chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
 route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
 `orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
 models and `AnalyticsService` methods for both endpoints; line and doughnut chart components
-plus a period selector on the dashboard).
+plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
+README/`ERP.API.http` updated. Manual browser E2E is still pending).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -247,7 +248,7 @@ on the same branch; Step 1 (chart library + frontend infrastructure) is done and
   (420 + 6); `ng build` succeeds with no budget warnings.
 - No backend changes in this step.
 
-### Step 2 — backend chart endpoints (2026-12-06, uncommitted)
+### Step 2 — backend chart endpoints (2026-12-06, committed as `02b5996`, `d50bf11`, `37698c5`)
 
 - `ERP.Modules.Analytics/DTOs/SalesDynamicsDto.cs` (`period`, `ordersCount`, `revenue`) and
   `OrdersByWarehouseDto.cs` (`warehouseId`, `warehouseName`, `orderCount`, `revenue`).
@@ -277,7 +278,7 @@ on the same branch; Step 1 (chart library + frontend infrastructure) is done and
 
 Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new endpoints.
 
-### Step 3 — dashboard models and service methods (2026-12-06, uncommitted)
+### Step 3 — dashboard models and service methods (2026-12-06, committed as `44a5787`, `8f3e7ab`)
 
 - `features/dashboard/models/dashboard.models.ts`: `SalesDynamicsPoint` (`period`,
   `ordersCount`, `revenue`; `period` is `yyyy-MM-dd` or `yyyy-MM`), `OrdersByWarehouse`
@@ -299,7 +300,7 @@ Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new 
 Stage 24 Step 4: `SalesDynamicsChart` and `OrdersByWarehouseChart` components on the
 dashboard (period/window selector, skeleton/empty/error states per chart).
 
-### Step 4 — chart components on the dashboard (2026-12-06, uncommitted)
+### Step 4 — chart components on the dashboard (2026-12-06, committed as `f4ffdca`, `3576137`, `e6f22da`)
 
 - `features/dashboard/components/sales-dynamics-chart/` (`ts`/`html`/`css`/`spec`): a
   presentational line chart of `revenue`; the tooltip adds `formatMoney(revenue)` plus
@@ -326,10 +327,32 @@ dashboard (period/window selector, skeleton/empty/error states per chart).
   independent failure, both empty states). Frontend **447/447** (429 + 18); `ng build`
   succeeds, `dashboard` chunk 232.7 kB raw / 68.1 kB transfer with no budget warning.
 
+### Step 5 — dark theme, adaptive height and docs (2026-12-06, uncommitted)
+
+- Adaptive height in `shared/components/ui-chart`: the `height` input now travels as the CSS
+  custom property `--erp-chart-height` (`[style.--erp-chart-height]`) instead of an inline
+  `height`, so the stylesheet can cap it. `.erp-chart` reads `var(--erp-chart-height, 320px)`,
+  and `@media (max-width: 640px)` uses `min(var(--erp-chart-height), 240px)` — a smaller
+  caller height is preserved and the media query is not defeated by inline styles.
+- Theme switching already flows through `ThemeService.theme()` → `UiChart`'s computed
+  `isDark`/`colors`/`chartData`/`chartOptions`, so `setTheme`/`toggle` recolours every chart
+  without a reload; the palettes (lines/bars/pie, axis/legend/tooltip colours, grid, segment
+  borders) live in `core/utils/chart-colors.ts`.
+- Tests: `ui-chart.spec.ts` +2 — the height is exposed as the custom property, and flipping
+  `ThemeService` to dark changes `isDark`, `colors().grid` and `chartOptions().color`.
+  Frontend **449/449** (447 + 2); `ng build` clean.
+- Docs: `README.md` now lists Stage 24 (chart endpoints, Chart.js/ng2-charts, lazy dashboard
+  chunk, theme-aware `UiChart`, range selector, mobile height cap, 284/447 baseline) and
+  `ERP.API/ERP.API.http` gained `sales-dynamics`/`orders-by-warehouse` examples; the plan
+  records the Stage 22 read-model / Stage 23 delivery dependency and no new business rules.
+- Manual browser E2E (dashboard loads both charts, theme toggle, range switch, mobile width)
+  is still pending — it needs the API and `npm start` running.
+
 ### Next step
 
-Stage 24 Step 5: dark-theme/adaptive pass (chart colours already theme-aware via
-`UiChart`) and the responsive check at narrow widths.
+Stage 24 Step 6: confirm dashboard routing/navigation (no new route; the sidebar already
+highlights «Дашборд», charts stay on the main page) and close out the plan checkboxes after a
+manual E2E.
 
 ## Stage 22 — CQRS read models
 
