@@ -50,26 +50,34 @@
 
 ## 🔌 Крок 2. Бекенд: DTO, валідатори і сервіс управління користувачами
 
-* [ ] Додати DTO у `ERP.Core/DTOs/` (або локально в контролері, як за зразком профілю):
+* [x] Додати DTO у `ERP.Core/DTOs/UserAdminDtos.cs`:
   * `UserListDto`: `Id`, `Email`, `DisplayName`, `Role`, `Status`, `CreatedAt`.
   * `UserDetailsDto`: `Id`, `FirstName`, `LastName`, `Email`, `Role`, `Status`, `CreatedAt`.
-  * `UpdateUserStatusDto`: `Status` (`Active` | `Blocked`).
-  * `UpdateUserRoleDto`: `Role` (`Admin` | `Manager` | `WarehouseWorker`).
-  * `UserQuery`: `Page`, `PageSize`, `Search?` (за email/ім'ям), `Status?`, `Role?`.
-  * `PagedResult<UserListDto>` — використати існуючий `PagedResult<T>`, якщо він доступний у `ERP.Core`, або локальний за зразком `ERP.Modules.Inventory.DTOs.PagedResult`.
-* [ ] Додати валідатори (FluentValidation):
-  * `UpdateUserStatusValidator`: статус обов'язковий, має бути одним із дозволених.
-  * `UpdateUserRoleValidator`: роль обов'язкова, має бути однією з відомих.
-  * Українські повідомлення помилок.
-* [ ] Додати сервіс `IUserAdminService` / `UserAdminService` (у `ERP.Core/Services` або безпосередньо в контролері, якщо проста логіка):
-  * `GetUsersAsync(query)` — paged список із фільтрами;
-  * `GetUserAsync(id)` — деталі;
-  * `ActivateUserAsync(id)` — `PendingApproval → Active`;
-  * `BlockUserAsync(id)` — `Active/PendingApproval → Blocked`;
-  * `UnblockUserAsync(id)` — `Blocked → Active`;
-  * `UpdateUserRoleAsync(id, role)` — зміна ролі;
-  * захист: не можна заблокувати/змінити роль себе (перевірка за поточним `UserId` з JWT).
-* [ ] Реєстрація сервісу у DI (`CoreExtension` або безпосередньо в `Program.cs`).
+  * `UpdateUserStatusDto`: `Status` (`UserStatus?`; `null` → помилка валідації, а не тихе
+    `Active`).
+  * `UpdateUserRoleDto`: `Role` (`UserRole?`; `null` → помилка, а не тихе `Admin`).
+  * `UserQuery`: `Page` (1), `PageSize` (25), `Search?`, `Status?`, `Role?`.
+  * `PagedResult<T>` додано в `ERP.Core/DTOs/PagedResult.cs` за зразком модульних
+    `PagedResult<T>` (`Items`/`TotalCount`/`Page`/`PageSize`).
+* [x] Додати валідатори (FluentValidation) у `ERP.Core/Validators/`:
+  * `UpdateUserStatusValidator` — `CascadeMode.Stop`, `NotNull`, лише `Active`/`Blocked`;
+  * `UpdateUserRoleValidator` — `CascadeMode.Stop`, `NotNull`, `IsInEnum()`;
+  * українські повідомлення. Реєстрація не потрібна окремо:
+    `ConfigureCatalog` викликає `AddValidatorsFromAssemblyContaining<CreateItemValidator>()`,
+    що сканує всю збірку `ERP.Core`.
+* [x] Додати `IUserAdminService` / `UserAdminService` (`ERP.Core/Services`):
+  * `GetUsersAsync` — paged + `ILike` по email/імені/прізвищу, фільтри статусу/ролі,
+    сортування `CreatedAt DESC, Id`; розмір сторінки клампиться 1..100;
+  * `GetUserAsync` — деталі, `null` → 404 у контролері;
+  * `ActivateAsync` — лише `PendingApproval → Active` (вже активний або заблокований →
+    `InvalidOperationException` з підказкою розблокувати);
+  * `BlockAsync` — `Active/PendingApproval → Blocked`, самоблокування → помилка;
+  * `UnblockAsync` — `Blocked → Active`, інакше помилка;
+  * `UpdateRoleAsync` — зміна ролі, самозміна → помилка;
+  * невідомий id → `KeyNotFoundException` (мапиться middleware у 404), порушений перехід →
+    `InvalidOperationException` (400) з українським `detail`.
+* [x] Реєстрація сервісу: `CoreExtension.ConfigureCore` →
+  `AddScoped<IUserAdminService, UserAdminService>()`. Збірка `ERP.API` чиста (0 warnings).
 
 ---
 

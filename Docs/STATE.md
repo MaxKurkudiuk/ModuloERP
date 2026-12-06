@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Step 1 done
+## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–2 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -29,8 +29,8 @@ README/`ERP.API.http` updated; routing/navigation confirmed with no new route; m
 E2E passed 2026-12-06).
 Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done: `UserStatus`
 gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
-covers it; Steps 2–6 pending — user DTOs/service, `UsersController`, the lazy `/admin` area,
-guards, and the outbox page).
+covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Steps 3–6 pending —
+`UsersController`, the lazy `/admin` area, guards, and the outbox page).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
@@ -52,6 +52,26 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   `Login_BlockedAccount_Returns403WithUkrainianMessage` registers, blocks via the fixture and
   asserts the 403 message.
 - Backend baseline is now **285/285** (`dotnet test ERP.IntegrationTests`, 1 m 46 s).
+
+### Step 2 — DTOs, validators and the admin service (2026-12-06, uncommitted)
+
+- `ERP.Core/DTOs/PagedResult.cs`: Core-local `PagedResult<T>` (same shape as the module ones)
+  so the admin endpoint does not depend on a module assembly.
+- `ERP.Core/DTOs/UserAdminDtos.cs`: `UserListDto`, `UserDetailsDto`, `UserQuery`, plus
+  `UpdateUserStatusDto`/`UpdateUserRoleDto` with **nullable** values — a missing JSON property
+  becomes a validation error instead of silently defaulting to `Active`/`Admin`.
+- `ERP.Core/Validators/UpdateUserStatusValidator.cs` + `UpdateUserRoleValidator.cs`: stop-on-first
+  cascade, `NotNull` then `Active|Blocked` / `IsInEnum()`, Ukrainian messages. They are picked up
+  by the existing `AddValidatorsFromAssemblyContaining<CreateItemValidator>()` scan in
+  `ConfigureCatalog`, so no new registration was needed.
+- `ERP.Core/Services/IUserAdminService.cs` + `UserAdminService.cs`: paged list with `ILike`
+  search over email/first/last name, status/role filters, `CreatedAt DESC, Id` ordering and a
+  1..100 page-size clamp; details; `Activate` (PendingApproval only), `Block` (self-block
+  rejected), `Unblock`, `UpdateRole` (self-role change rejected). Unknown id →
+  `KeyNotFoundException` (404 via middleware), invalid transition → `InvalidOperationException`
+  (400) with a Ukrainian `detail`.
+- `ERP.API/Extensions/CoreExtension.cs`: `AddScoped<IUserAdminService, UserAdminService>()`.
+- `dotnet build ERP.API` clean (0 warnings, 0 errors). Endpoints and HTTP tests land in Step 3.
 
 ## Stage 23 — Transactional Outbox
 
