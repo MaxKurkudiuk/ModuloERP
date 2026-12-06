@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–3 done)
+## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–4 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -19,11 +19,12 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
-Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–3 done:
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–4 done:
 chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
 route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
 `orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
-models and `AnalyticsService` methods for both endpoints).
+models and `AnalyticsService` methods for both endpoints; line and doughnut chart components
+plus a period selector on the dashboard).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -297,6 +298,38 @@ Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new 
 
 Stage 24 Step 4: `SalesDynamicsChart` and `OrdersByWarehouseChart` components on the
 dashboard (period/window selector, skeleton/empty/error states per chart).
+
+### Step 4 — chart components on the dashboard (2026-12-06, uncommitted)
+
+- `features/dashboard/components/sales-dynamics-chart/` (`ts`/`html`/`css`/`spec`): a
+  presentational line chart of `revenue`; the tooltip adds `formatMoney(revenue)` plus
+  `formatQuantity(ordersCount)`. A `select-sales-grouping` emits `groupingChange`
+  (`day`/`month`) and the dashboard reloads. Bucket labels are formatted in UTC
+  (`dd.MM` for day buckets, `MMM yyyy` for month buckets) so they never shift a day west
+  of Greenwich.
+- `features/dashboard/components/orders-by-warehouse-chart/`: doughnut (`cutout: 55%`,
+  legend at the bottom) of `orderCount` per warehouse; the tooltip shows the count and the
+  revenue.
+- `Dashboard`: new signals for both datasets plus per-chart loading/error flags, loaded by
+  `loadCharts()` from `ngOnInit` with `salesGrouping` defaulting to `month`. A new
+  `select-dashboard-range` offers current month / 3 / 6 (default) / 12 months and computes
+  an inclusive UTC window from the first day of the earliest month to now; a single-month
+  range defaults the grouping to `day`, longer ranges to `month`. Each chart loads
+  independently, so a failing endpoint leaves the other chart and the KPI cards intact.
+- `dashboard.html`: range selector under the KPI cards, then both charts in
+  `grid grid-cols-1 md:grid-cols-2 gap-6`, each inside `erp-card`.
+- Chart.js typing note: `ChartOptions<'line'>`/`ChartOptions<'doughnut'>` are not assignable
+  to the wrapper's `ChartOptions` (per-type narrowing), so the components type their
+  computed options with the shared `ChartOptions` shape.
+- Tests: `sales-dynamics-chart.spec.ts` (7), `orders-by-warehouse-chart.spec.ts` (6) and
+  five new dashboard tests (default window, range switch, grouping reload isolation,
+  independent failure, both empty states). Frontend **447/447** (429 + 18); `ng build`
+  succeeds, `dashboard` chunk 232.7 kB raw / 68.1 kB transfer with no budget warning.
+
+### Next step
+
+Stage 24 Step 5: dark-theme/adaptive pass (chart colours already theme-aware via
+`UiChart`) and the responsive check at narrow widths.
 
 ## Stage 22 — CQRS read models
 
