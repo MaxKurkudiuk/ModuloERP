@@ -19,13 +19,14 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
-Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–5 done:
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–6 done:
 chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
 route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
 `orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
 models and `AnalyticsService` methods for both endpoints; line and doughnut chart components
 plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
-README/`ERP.API.http` updated. Manual browser E2E is still pending).
+README/`ERP.API.http` updated; routing/navigation confirmed with no new route. Manual browser
+E2E is still pending).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -348,11 +349,18 @@ dashboard (period/window selector, skeleton/empty/error states per chart).
 - Manual browser E2E (dashboard loads both charts, theme toggle, range switch, mobile width)
   is still pending — it needs the API and `npm start` running.
 
+### Step 6 — routing and navigation (2026-12-06, uncommitted)
+
+- No code change: `/dashboard` already redirects from `''`, stays lazy under `authGuard` inside
+  `AppLayout`, and `#nav-dashboard` keeps `routerLinkActive="bg-slate-800 text-white"`.
+- Deliberately did not add an `/analytics` route — the plan keeps both charts on the main page.
+- Remaining Stage 24 item: the manual browser E2E (dashboard load, theme toggle, day/month and
+  range switch, mobile width). It needs the API + `npm start`, so it was not run in this session.
+
 ### Next step
 
-Stage 24 Step 6: confirm dashboard routing/navigation (no new route; the sidebar already
-highlights «Дашборд», charts stay on the main page) and close out the plan checkboxes after a
-manual E2E.
+Stage 24 closeout after the manual browser E2E; otherwise the stage is code-complete with
+backend 284/284 and frontend 449/449.
 
 ## Stage 22 — CQRS read models
 
