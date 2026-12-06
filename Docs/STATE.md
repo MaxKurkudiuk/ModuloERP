@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 24 — Interactive charts & dashboards (Step 1 done)
+## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–2 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -19,9 +19,10 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
-Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Step 1 done:
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–2 done:
 chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
-route made lazy so the chart bundle stays out of the initial payload).
+route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
+`orders-by-warehouse` endpoints with UTC period handling and 11 integration tests).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -244,10 +245,35 @@ on the same branch; Step 1 (chart library + frontend infrastructure) is done and
   (420 + 6); `ng build` succeeds with no budget warnings.
 - No backend changes in this step.
 
+### Step 2 — backend chart endpoints (2026-12-06, uncommitted)
+
+- `ERP.Modules.Analytics/DTOs/SalesDynamicsDto.cs` (`period`, `ordersCount`, `revenue`) and
+  `OrdersByWarehouseDto.cs` (`warehouseId`, `warehouseName`, `orderCount`, `revenue`).
+- `Queries/AnalyticsPeriod.cs` (internal): `MonthStart`, `Resolve(from, to)` and `EnsureUtc`.
+  Defaults to the current UTC month, widens a bare `to` date (midnight) to the end of that
+  day so `to=today` does not drop today's orders, and throws a Ukrainian
+  `InvalidOperationException` when `to < from` (mapped to HTTP 400).
+- `Queries/GetSalesDynamicsQuery.cs`: groups `OrderReadModels` by UTC year/month/day (or
+  year/month), counts orders and sums `TotalAmount` in SQL, formats the bucket label
+  (`yyyy-MM-dd` / `yyyy-MM`) in memory; `groupBy` accepts `day` (default) and `month`
+  case-insensitively, anything else is a 400.
+- `Queries/GetOrdersByWarehouseQuery.cs`: groups by `WarehouseId`/`WarehouseName`, counts
+  orders, sums revenue, orders by count descending then name; warehouses without orders
+  never appear.
+- Both queries exclude `Cancelled` orders (they produce no revenue; same rule as the KPI
+  summary) and use `AsNoTracking`.
+- `AnalyticsController`: `GET /api/analytics/sales-dynamics?from=&to=&groupBy=` and
+  `GET /api/analytics/orders-by-warehouse?from=&to=`; the class-level `[Authorize]` applies.
+- `TopItemDto` / `top-items` deliberately not implemented: Stage 22 shipped no
+  `OrderLineReadModel`, and the plan allows skipping that optional step.
+- Tests: `AnalyticsSalesDynamicsTests` (6) and `AnalyticsOrdersByWarehouseTests` (5) — day/
+  month buckets, default grouping, whole-day `to`, empty window 1970, invalid `groupBy` and
+  reversed range → 400, anonymous → 401, cancelled orders excluded, warehouse ordering.
+  Backend **284/284** (273 + 11).
+
 ### Next step
 
-Stage 24 Step 2: add the sales-dynamics and orders-by-warehouse analytics DTOs, queries and
-`AnalyticsController` endpoints reading the Stage 22 read models.
+Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new endpoints.
 
 ## Stage 22 — CQRS read models
 

@@ -52,42 +52,29 @@
 
 ## 🔎 Крок 2. Бекенд: ендпоінти аналітики для графіків
 
-* [ ] У `ERP.Modules.Analytics` додати DTO:
-  ```csharp
-  public class SalesDynamicsDto
-  {
-      public string Period { get; set; } = string.Empty; // "2026-10-01" або "2026-10"
-      public int OrdersCount { get; set; }
-      public decimal Revenue { get; set; }
-  }
-
-  public class OrdersByWarehouseDto
-  {
-      public int WarehouseId { get; set; }
-      public string WarehouseName { get; set; } = string.Empty;
-      public int OrderCount { get; set; }
-      public decimal Revenue { get; set; }
-  }
-
-  public class TopItemDto
-  {
-      public int ItemId { get; set; }
-      public string ItemCode { get; set; } = string.Empty;
-      public string ItemName { get; set; } = string.Empty;
-      public int QuantitySold { get; set; }
-      public decimal Revenue { get; set; }
-  }
-  ```
-* [ ] Додати query-handleri (MediatR, як у Stage 22):
-  * `GetSalesDynamicsQuery` (`from`, `to`, `groupBy = day|month`) → групує `OrderReadModels` за періодом, рахує кількість замовлень та суму `TotalAmount` (у UAH, як і в замовленні);
-  * `GetOrdersByWarehouseQuery` (`from`, `to`) → групує за `WarehouseId`/`WarehouseName`;
-  * опціонально `GetTopItemsQuery` (`from`, `to`, `limit`) → топ товарів за кількістю/сумі з `OrderLineReadModel` (якщо створено в Stage 22, інакше пропустити крок).
-* [ ] Контролер `AnalyticsController`:
-  * `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day` — `[Authorize]`;
-  * `GET /api/analytics/orders-by-warehouse?from=&to=` — `[Authorize]`;
-  * `GET /api/analytics/top-items?from=&to=&limit=10` — `[Authorize]` (опціонально).
-* [ ] Дати нормалізувати в UTC (`EnsureUtc`, як у Stage 15); період за замовчуванням — поточний місяць UTC; `groupBy` валідується (`day`/`month`).
-* [ ] Всі запити — `AsNoTracking`, без Include у циклі, транслюються в SQL через `AnalyticsDbContext`.
+* [x] У `ERP.Modules.Analytics` додати DTO — `DTOs/SalesDynamicsDto.cs` і `DTOs/OrdersByWarehouseDto.cs`.
+  Полів рівно за планом (`period`, `ordersCount`, `revenue`; `warehouseId`, `warehouseName`,
+  `orderCount`, `revenue`).
+* [x] `TopItemDto` / `GET /api/analytics/top-items` **не** реалізовано: Stage 22 не створив
+  `OrderLineReadModel`, а план дозволяє пропустити цей опціональний крок. Повертатися до нього
+  можна лише разом із новою read-model-проєкцією ліній замовлення.
+* [x] Додати query-handlers (MediatR, як у Stage 22):
+  * `GetSalesDynamicsQuery` (`from`, `to`, `groupBy = day|month`) → групує `OrderReadModels`
+    за роком/місяцем/днем (або роком/місяцем), рахує кількість замовлень і суму `TotalAmount`;
+  * `GetOrdersByWarehouseQuery` (`from`, `to`) → групує за `WarehouseId`/`WarehouseName`,
+    сортує за кількістю замовлень спадно;
+  * спільний `Queries/AnalyticsPeriod.cs` нормалізує межі в UTC, типово бере поточний
+    місяць UTC і розширює «голу» дату `to` до кінця дня (інакше `to=сьогодні` відкидало б
+    сьогоднішні замовлення); `to < from` → `InvalidOperationException` (HTTP 400).
+* [x] Контролер `AnalyticsController`:
+  * `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day` — `[Authorize]` (на класі);
+  * `GET /api/analytics/orders-by-warehouse?from=&to=` — `[Authorize]`.
+* [x] Дати нормалізовано в UTC; `groupBy` валідується (`day`/`month`, без урахування регістру;
+  невідоме значення → 400 з українським `detail`). Скасовані замовлення (`Cancelled`)
+  виключені з обох графіків: вони не дають виручки, як і в KPI `summary`.
+* [x] Всі запити — `AsNoTracking`, агрегація та сортування транслюються в SQL; у пам'яті
+  формується лише підпис бакета (`yyyy-MM-dd` / `yyyy-MM`), бо конкатенація рядків у
+  `GroupBy` не транслюється.
 
 ---
 
@@ -141,22 +128,22 @@
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `AnalyticsSalesDynamicsTests`:
-  * перевірити формат відповіді (`period`, `ordersCount`, `revenue`);
-  * фільтри `from`/`to`, `groupBy=day|month`;
-  * порожній результат, якщо замовлень немає;
-  * 401 анонімно.
-* [ ] `AnalyticsOrdersByWarehouseTests`:
-  * перевірити формат (`warehouseId`, `warehouseName`, `orderCount`, `revenue`);
-  * групування по складах, склади без замовлень не потрапляють у діаграму (або потрапляють з 0 — узгодженімо);
-  * 401 анонімно.
-* [ ] `AnalyticsTopItemsTests` (якщо ендпоінт реалізовано).
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`SKU-DASH-`, `WH-dash-`), без абсолютних COUNT.
+* [x] `AnalyticsSalesDynamicsTests` (6): формат `period`/`ordersCount`/`revenue`, `groupBy=day`
+  і `groupBy=month`, типове групування = `day`, `to`-дата включає весь день, порожній
+  результат (вікно 1970), `groupBy=week` → 400, анонім → 401. Скасовані замовлення не
+  потрапляють у суму/кількість.
+* [x] `AnalyticsOrdersByWarehouseTests` (5): формат `warehouseId`/`warehouseName`/`orderCount`/
+  `revenue`, групування по складах (склад без замовлень відсутній у відповіді), сортування
+  за `orderCount` спадно, порожній результат, `from > to` → 400, анонім → 401.
+* [x] `AnalyticsTopItemsTests` — не потрібні, ендпоінт не реалізовано (немає `OrderLineReadModel`).
+* [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`WH-chart-`,
+  `WH-byw-`), без абсолютних COUNT.
 
 ### Frontend
-* [ ] Спеки на `UiChart`: рендер, порожні дані, помилка, темна/світла тема.
+* [x] Спеки на `UiChart` (6): порожній стан, кастомне повідомлення, скелетон, інлайн-помилка,
+  різниця палітр світлої/темної теми, `withAlpha` лише для hex.
 * [ ] Спеки на `SalesDynamicsChart` і `OrdersByWarehouseChart`: рендер, порожній стан, обробка помилки API.
-* [ ] Існуючі dashboard спеки проходять без змін.
+* [x] Існуючі dashboard спеки проходять без змін (`ng test` — 426/426).
 * [ ] `ng test`, `ng build` — чисто; перевірити темну тему.
 
 ---
