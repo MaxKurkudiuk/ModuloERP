@@ -1,0 +1,23 @@
+<div class="erp-chart" [attr.id]="id" [style.height]="height">
+  @if (loading) {
+    <div
+      [attr.id]="id ? 'loading-' + id : null"
+      class="erp-skeleton h-full w-full"
+      aria-label="Завантаження графіка"
+    ></div>
+  } @else if (error) {
+    <div
+      [attr.id]="id ? 'error-' + id : null"
+      class="erp-alert erp-alert--error flex h-full items-center justify-center text-center"
+      role="alert"
+    >
+      {{ error }}
+    </div>
+  } @else if (!hasData()) {
+    <div [attr.id]="id ? 'empty-' + id : null" class="erp-chart-empty h-full">
+      <span>{{ emptyMessage }}</span>
+    </div>
+  } @else {
+    <canvas baseChart [type]="type" [data]="chartData()" [options]="chartOptions()"></canvas>
+  }
+</div>

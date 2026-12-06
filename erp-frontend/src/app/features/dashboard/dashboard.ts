@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { provideCharts, withDefaultRegisterables } from 'ng2-charts';
 import { UiTable } from '../../shared/components/ui-table/ui-table';
 import { AnalyticsSummary, LowStockItem } from './models/dashboard.models';
 import { AnalyticsService } from './services/analytics';
@@ -9,6 +10,9 @@ import { AnalyticsService } from './services/analytics';
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // Stage 24: register Chart.js with the lazy dashboard chunk so the charts
+  // do not inflate the initial bundle.
+  providers: [provideCharts(withDefaultRegisterables())],
 })
 export class Dashboard implements OnInit {
   private readonly analytics = inject(AnalyticsService);

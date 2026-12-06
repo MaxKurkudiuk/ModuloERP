@@ -1,0 +1,24 @@
+:host {
+  display: block;
+}
+
+.erp-chart {
+  position: relative;
+  width: 100%;
+}
+
+.erp-chart canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.erp-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--erp-border);
+  border-radius: 0.5rem;
+  color: var(--erp-text-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}

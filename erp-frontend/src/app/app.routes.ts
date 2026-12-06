@@ -4,7 +4,6 @@ import { guestGuard } from './core/guards/guest.guard';
 import { Login } from './features/auth/pages/login/login';
 import { Register } from './features/auth/pages/register/register';
 import { AppLayout } from './layout/app-layout/app-layout';
-import { Dashboard } from './features/dashboard/dashboard';
 
 export const routes: Routes = [
   { path: 'login', title: 'Вхід', component: Login, canActivate: [guestGuard] },
@@ -15,7 +14,13 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
-      { path: 'dashboard', title: 'Дашборд', component: Dashboard },
+      {
+        path: 'dashboard',
+        title: 'Дашборд',
+        // Stage 24: the dashboard owns the chart bundle, so keep it lazy and
+        // out of the initial payload.
+        loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.Dashboard),
+      },
       {
         path: 'inventory',
         loadChildren: () =>
