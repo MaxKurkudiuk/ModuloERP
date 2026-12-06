@@ -25,8 +25,8 @@ route made lazy so the chart bundle stays out of the initial payload; `sales-dyn
 `orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
 models and `AnalyticsService` methods for both endpoints; line and doughnut chart components
 plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
-README/`ERP.API.http` updated; routing/navigation confirmed with no new route. Manual browser
-E2E is still pending).
+README/`ERP.API.http` updated; routing/navigation confirmed with no new route; manual browser
+E2E passed 2026-12-06).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -354,13 +354,19 @@ dashboard (period/window selector, skeleton/empty/error states per chart).
 - No code change: `/dashboard` already redirects from `''`, stays lazy under `authGuard` inside
   `AppLayout`, and `#nav-dashboard` keeps `routerLinkActive="bg-slate-800 text-white"`.
 - Deliberately did not add an `/analytics` route — the plan keeps both charts on the main page.
-- Remaining Stage 24 item: the manual browser E2E (dashboard load, theme toggle, day/month and
-  range switch, mobile width). It needs the API + `npm start`, so it was not run in this session.
+- Manual browser E2E passed 2026-12-06 (API on :7001 + `npm start` on :4200): dashboard loads
+  the KPI cards and both charts, the theme toggle recolours them, the day/month and range
+  switches reload data (current month shows the empty states), and a 375px viewport keeps the
+  single-column layout with the 240px chart cap. API-level check beforehand returned one
+  `2026-11` month bucket (3 orders / 28 854 ₴) and `Main Warehouse` (3 / 28 854 ₴).
+- Unrelated dev-data note: some seeded `core."Users"` names are stored as `????` (Cyrillic was
+  sent in a non-UTF-8 request when those accounts were created), so old `CreatedBy` snapshots
+  show question marks; the local rows were corrected by hand and it is not a Stage 24 defect.
 
 ### Next step
 
-Stage 24 closeout after the manual browser E2E; otherwise the stage is code-complete with
-backend 284/284 and frontend 449/449.
+Stage 24 is complete and ready for a PR into `master` (backend 284/284, frontend 449/449,
+manual E2E passed).
 
 ## Stage 22 — CQRS read models
 
