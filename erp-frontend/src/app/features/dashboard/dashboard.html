@@ -34,6 +34,42 @@
     </div>
   </div>
 
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <h3 id="heading-dashboard-analytics" class="erp-section-title">Аналітика продажів</h3>
+    <div>
+      <label class="erp-label" for="select-dashboard-range">Період</label>
+      <select
+        id="select-dashboard-range"
+        class="erp-field w-56"
+        [value]="range()"
+        (change)="onRangeChange($event)"
+      >
+        @for (option of rangeOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div id="section-sales-dynamics" class="erp-card">
+      <app-sales-dynamics-chart
+        [points]="salesDynamics()"
+        [grouping]="salesGrouping()"
+        [loading]="isLoadingSalesDynamics()"
+        [error]="salesDynamicsError()"
+        (groupingChange)="onSalesGroupingChange($event)"
+      />
+    </div>
+    <div id="section-orders-by-warehouse" class="erp-card">
+      <app-orders-by-warehouse-chart
+        [rows]="ordersByWarehouse()"
+        [loading]="isLoadingOrdersByWarehouse()"
+        [error]="ordersByWarehouseError()"
+      />
+    </div>
+  </div>
+
   <div id="section-low-stock" class="erp-card">
     <h3 id="heading-low-stock" class="erp-section-title">Критичні залишки (Потребують оприбуткування)</h3>
     @if (lowStockError() !== null) {
