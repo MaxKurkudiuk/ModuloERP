@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 23 — Transactional Outbox (Steps 1–6 done; stage complete)
+## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–4 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -19,6 +19,14 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–6 done:
+chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
+route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
+`orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
+models and `AnalyticsService` methods for both endpoints; line and doughnut chart components
+plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
+README/`ERP.API.http` updated; routing/navigation confirmed with no new route; manual browser
+E2E passed 2026-12-06).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -205,9 +213,160 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 
 ### Next step
 
-Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Next: pick the
-following stage plan in `Docs/Stages` (Stage 24+; an external broker belongs there, not in
-Stage 23). Remaining optional work: the Admin UI “Outbox / черга повідомлень” page.
+Stage 23 is complete on `features/stage-23_outbox-async-message-queue`. Stage 24 has started
+on the same branch; Step 1 (chart library + frontend infrastructure) is done and Step 2
+(backend analytics endpoints) is next. Remaining optional Stage 23 work: the Admin UI
+“Outbox / черга повідомлень” page, now planned in Stage 25.
+
+## Stage 24 — interactive charts & dashboards
+
+### Step 1 — chart library and frontend infrastructure (2026-12-05, uncommitted)
+
+- `erp-frontend/package.json`: `chart.js@^4.6.2` and `ng2-charts@^10.0.0`. v10 is the newest
+  ng2-charts branch whose peer range is `@angular/core >=21`; v11 requires Angular 22.
+  `@types/chart.js` is intentionally skipped — it is a deprecated stub, `chart.js` ships its
+  own types.
+- `src/app/core/utils/chart-colors.ts`: `ChartColors` interface (line/bar/pie palettes plus
+  text, muted text, grid, tooltip and pie-border colours for both themes),
+  `getChartColors(isDark)`, `chartColorAt(palette, index)` (wraps around) and
+  `withAlpha(hex, alpha)` (non-`#rrggbb` input is returned unchanged).
+- `src/app/shared/components/ui-chart/` (`ui-chart.ts`/`.html`/`.css`/`.spec.ts`): `UiChart`
+  wraps ng2-charts `BaseChartDirective`.
+  - inputs `type`, `data`, `options`, `height`, `loading`, `error`, `emptyMessage`, `id`;
+  - the theme comes from the `ThemeService.theme()` signal, so toggling the theme recolours
+    the chart without a reload (no `classList` sniffing);
+  - explicit states: skeleton (`erp-skeleton`), inline error (`erp-alert--error`), empty state
+    (`.erp-chart-empty`) and the canvas when data exists;
+  - theme-aware default options (axes, grid, legend, tooltip) are deep-merged with caller
+    options; palette colours are applied only to datasets that do not set their own, so a
+    chart can still override a series colour.
+- Bundle strategy: `provideCharts(withDefaultRegisterables())` is provided by the `Dashboard`
+  component and `/dashboard` switched from `component:` to `loadComponent` in
+  `app.routes.ts`. The `dashboard` chunk is 179 kB raw / 54 kB transfer and the initial bundle
+  stays under the 500 kB budget; registering charts in `app.config.ts` pushed it over.
+- Tests: `ui-chart.spec.ts` (6) — empty state, custom empty message, skeleton, inline error,
+  light/dark palette difference and `withAlpha` hex-only behaviour. Frontend **426/426**
+  (420 + 6); `ng build` succeeds with no budget warnings.
+- No backend changes in this step.
+
+### Step 2 — backend chart endpoints (2026-12-06, committed as `02b5996`, `d50bf11`, `37698c5`)
+
+- `ERP.Modules.Analytics/DTOs/SalesDynamicsDto.cs` (`period`, `ordersCount`, `revenue`) and
+  `OrdersByWarehouseDto.cs` (`warehouseId`, `warehouseName`, `orderCount`, `revenue`).
+- `Queries/AnalyticsPeriod.cs` (internal): `MonthStart`, `Resolve(from, to)` and `EnsureUtc`.
+  Defaults to the current UTC month, widens a bare `to` date (midnight) to the end of that
+  day so `to=today` does not drop today's orders, and throws a Ukrainian
+  `InvalidOperationException` when `to < from` (mapped to HTTP 400).
+- `Queries/GetSalesDynamicsQuery.cs`: groups `OrderReadModels` by UTC year/month/day (or
+  year/month), counts orders and sums `TotalAmount` in SQL, formats the bucket label
+  (`yyyy-MM-dd` / `yyyy-MM`) in memory; `groupBy` accepts `day` (default) and `month`
+  case-insensitively, anything else is a 400.
+- `Queries/GetOrdersByWarehouseQuery.cs`: groups by `WarehouseId`/`WarehouseName`, counts
+  orders, sums revenue, orders by count descending then name; warehouses without orders
+  never appear.
+- Both queries exclude `Cancelled` orders (they produce no revenue; same rule as the KPI
+  summary) and use `AsNoTracking`.
+- `AnalyticsController`: `GET /api/analytics/sales-dynamics?from=&to=&groupBy=` and
+  `GET /api/analytics/orders-by-warehouse?from=&to=`; the class-level `[Authorize]` applies.
+- `TopItemDto` / `top-items` deliberately not implemented: Stage 22 shipped no
+  `OrderLineReadModel`, and the plan allows skipping that optional step.
+- Tests: `AnalyticsSalesDynamicsTests` (6) and `AnalyticsOrdersByWarehouseTests` (5) — day/
+  month buckets, default grouping, whole-day `to`, empty window 1970, invalid `groupBy` and
+  reversed range → 400, anonymous → 401, cancelled orders excluded, warehouse ordering.
+  Backend **284/284** (273 + 11).
+
+### Next step
+
+Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new endpoints.
+
+### Step 3 — dashboard models and service methods (2026-12-06, committed as `44a5787`, `8f3e7ab`)
+
+- `features/dashboard/models/dashboard.models.ts`: `SalesDynamicsPoint` (`period`,
+  `ordersCount`, `revenue`; `period` is `yyyy-MM-dd` or `yyyy-MM`), `OrdersByWarehouse`
+  (`warehouseId`, `warehouseName`, `orderCount`, `revenue`) and `ChartPeriod`
+  (`day` | `month` | `all`). `TopItem` omitted — no matching endpoint. `all` is a UI range
+  value and never reaches `groupBy`.
+- `features/dashboard/services/analytics.ts`: `getSalesDynamics(from?, to?, groupBy?)` and
+  `getOrdersByWarehouse(from?, to?)` through `ApiService`, with ISO-string bounds; the
+  `groupBy` parameter is typed `'day' | 'month'` so `all` cannot leak to the API, and empty
+  values are dropped by `ApiService` (the backend then defaults to the current UTC month).
+- Tests: `analytics.spec.ts` +3 — sales dynamics sends `from`/`to`/`groupBy`, drops empty
+  parameters, and orders-by-warehouse sends only the date bounds. Frontend **429/429**
+  (426 + 3); `ng build` succeeds.
+- `formatNumber` does not exist in this repo; counts use `formatQuantity` and money uses
+  `formatMoney`/`formatCurrency`. Wiring those into chart labels/tooltips belongs to Step 4.
+
+### Next step
+
+Stage 24 Step 4: `SalesDynamicsChart` and `OrdersByWarehouseChart` components on the
+dashboard (period/window selector, skeleton/empty/error states per chart).
+
+### Step 4 — chart components on the dashboard (2026-12-06, committed as `f4ffdca`, `3576137`, `e6f22da`)
+
+- `features/dashboard/components/sales-dynamics-chart/` (`ts`/`html`/`css`/`spec`): a
+  presentational line chart of `revenue`; the tooltip adds `formatMoney(revenue)` plus
+  `formatQuantity(ordersCount)`. A `select-sales-grouping` emits `groupingChange`
+  (`day`/`month`) and the dashboard reloads. Bucket labels are formatted in UTC
+  (`dd.MM` for day buckets, `MMM yyyy` for month buckets) so they never shift a day west
+  of Greenwich.
+- `features/dashboard/components/orders-by-warehouse-chart/`: doughnut (`cutout: 55%`,
+  legend at the bottom) of `orderCount` per warehouse; the tooltip shows the count and the
+  revenue.
+- `Dashboard`: new signals for both datasets plus per-chart loading/error flags, loaded by
+  `loadCharts()` from `ngOnInit` with `salesGrouping` defaulting to `month`. A new
+  `select-dashboard-range` offers current month / 3 / 6 (default) / 12 months and computes
+  an inclusive UTC window from the first day of the earliest month to now; a single-month
+  range defaults the grouping to `day`, longer ranges to `month`. Each chart loads
+  independently, so a failing endpoint leaves the other chart and the KPI cards intact.
+- `dashboard.html`: range selector under the KPI cards, then both charts in
+  `grid grid-cols-1 md:grid-cols-2 gap-6`, each inside `erp-card`.
+- Chart.js typing note: `ChartOptions<'line'>`/`ChartOptions<'doughnut'>` are not assignable
+  to the wrapper's `ChartOptions` (per-type narrowing), so the components type their
+  computed options with the shared `ChartOptions` shape.
+- Tests: `sales-dynamics-chart.spec.ts` (7), `orders-by-warehouse-chart.spec.ts` (6) and
+  five new dashboard tests (default window, range switch, grouping reload isolation,
+  independent failure, both empty states). Frontend **447/447** (429 + 18); `ng build`
+  succeeds, `dashboard` chunk 232.7 kB raw / 68.1 kB transfer with no budget warning.
+
+### Step 5 — dark theme, adaptive height and docs (2026-12-06, uncommitted)
+
+- Adaptive height in `shared/components/ui-chart`: the `height` input now travels as the CSS
+  custom property `--erp-chart-height` (`[style.--erp-chart-height]`) instead of an inline
+  `height`, so the stylesheet can cap it. `.erp-chart` reads `var(--erp-chart-height, 320px)`,
+  and `@media (max-width: 640px)` uses `min(var(--erp-chart-height), 240px)` — a smaller
+  caller height is preserved and the media query is not defeated by inline styles.
+- Theme switching already flows through `ThemeService.theme()` → `UiChart`'s computed
+  `isDark`/`colors`/`chartData`/`chartOptions`, so `setTheme`/`toggle` recolours every chart
+  without a reload; the palettes (lines/bars/pie, axis/legend/tooltip colours, grid, segment
+  borders) live in `core/utils/chart-colors.ts`.
+- Tests: `ui-chart.spec.ts` +2 — the height is exposed as the custom property, and flipping
+  `ThemeService` to dark changes `isDark`, `colors().grid` and `chartOptions().color`.
+  Frontend **449/449** (447 + 2); `ng build` clean.
+- Docs: `README.md` now lists Stage 24 (chart endpoints, Chart.js/ng2-charts, lazy dashboard
+  chunk, theme-aware `UiChart`, range selector, mobile height cap, 284/447 baseline) and
+  `ERP.API/ERP.API.http` gained `sales-dynamics`/`orders-by-warehouse` examples; the plan
+  records the Stage 22 read-model / Stage 23 delivery dependency and no new business rules.
+- Manual browser E2E (dashboard loads both charts, theme toggle, range switch, mobile width)
+  is still pending — it needs the API and `npm start` running.
+
+### Step 6 — routing and navigation (2026-12-06, uncommitted)
+
+- No code change: `/dashboard` already redirects from `''`, stays lazy under `authGuard` inside
+  `AppLayout`, and `#nav-dashboard` keeps `routerLinkActive="bg-slate-800 text-white"`.
+- Deliberately did not add an `/analytics` route — the plan keeps both charts on the main page.
+- Manual browser E2E passed 2026-12-06 (API on :7001 + `npm start` on :4200): dashboard loads
+  the KPI cards and both charts, the theme toggle recolours them, the day/month and range
+  switches reload data (current month shows the empty states), and a 375px viewport keeps the
+  single-column layout with the 240px chart cap. API-level check beforehand returned one
+  `2026-11` month bucket (3 orders / 28 854 ₴) and `Main Warehouse` (3 / 28 854 ₴).
+- Unrelated dev-data note: some seeded `core."Users"` names are stored as `????` (Cyrillic was
+  sent in a non-UTF-8 request when those accounts were created), so old `CreatedBy` snapshots
+  show question marks; the local rows were corrected by hand and it is not a Stage 24 defect.
+
+### Next step
+
+Stage 24 is complete and ready for a PR into `master` (backend 284/284, frontend 449/449,
+manual E2E passed).
 
 ## Stage 22 — CQRS read models
 

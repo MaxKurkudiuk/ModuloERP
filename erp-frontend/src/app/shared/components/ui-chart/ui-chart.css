@@ -1,0 +1,35 @@
+:host {
+  display: block;
+}
+
+.erp-chart {
+  position: relative;
+  width: 100%;
+  /* The caller's height travels as a custom property so a media query can
+     cap it without fighting an inline style. */
+  height: var(--erp-chart-height, 320px);
+}
+
+/* Phones get a shorter chart: a fixed 320px card would push the legend and
+   the next section off-screen. `min()` keeps a caller's smaller height. */
+@media (max-width: 640px) {
+  .erp-chart {
+    height: min(var(--erp-chart-height, 320px), 240px);
+  }
+}
+
+.erp-chart canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.erp-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--erp-border);
+  border-radius: 0.5rem;
+  color: var(--erp-text-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}

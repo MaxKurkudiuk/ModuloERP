@@ -22,146 +22,185 @@
 
 ## 🏗 Крок 1. Бібліотека графіків та інфраструктура фронтенду
 
-* [ ] Встановити пакети:
+* [x] Встановити пакети:
   ```bash
   npm install chart.js ng2-charts
-  npm install -D @types/chart.js
   ```
-  (Або переглянути `ngx-charts`, якщо команда обере ту альтернативу.)
-* [ ] Створити shared-компонент `UiChart` (`erp-frontend/src/app/shared/components/ui-chart/ui-chart.ts` + `.html`):
+  Встановлено `chart.js@^4.6.2` і `ng2-charts@^10.0.0` (v10 — остання гілка з peer
+  `@angular/core >=21`; v11 вимагає Angular 22). `@types/chart.js` **не** ставимо: пакет
+  deprecated, бо `chart.js` постачає власні типи.
+* [x] Створити shared-компонент `UiChart` (`erp-frontend/src/app/shared/components/ui-chart/ui-chart.ts` + `.html` + `.css`):
   * обгортка над `BaseChartDirective` з `ng2-charts`;
-  * приймає `type`, `data`, `options`, `height?`, `loading?`, `error?`;
-  * підтримує темну/світлу тему через перевірку `document.documentElement.classList.contains('dark')` або через ін'єкцію сервісу теми (якщо є);
-  * повертає порожній стан (скелет/повідомлення), коли даних немає.
-* [ ] Створити утиліти кольорів у `erp-frontend/src/app/core/utils/chart-colors.ts` (або в `shared/utils`):
-  * масиви кольорів для ліній, стовпців і сегментів кругової діаграми, адаптовані під світлу/темну тему;
-  * функція `getChartColors(isDark: boolean)`.
-* [ ] Перевірити, що `ng build` проходить після додавання залежностей.
+  * приймає `type`, `data`, `options`, `height?`, `loading?`, `error?`, `emptyMessage?`, `id?`;
+  * тему бере з `ThemeService` (signal `theme()`), а не з `classList`, тож перемикання теми
+    перефарбовує графік без перезавантаження;
+  * має стани: скелетон (`erp-skeleton`), інлайн-помилка (`erp-alert--error`), порожній стан
+    (`.erp-chart-empty`) і сам `canvas`, коли є дані;
+  * дефолтні `options` (вісь, сітка, легенда, тултип) зливаються з переданими через
+    `mergeChartOptions`, а колір серії застосовується лише якщо датасет його не задав.
+* [x] Створити утиліти кольорів у `erp-frontend/src/app/core/utils/chart-colors.ts`:
+  * палітри `line`/`bar`/`pie` + кольори тексту, сітки й тултипа для світлої/темної теми;
+  * `getChartColors(isDark: boolean)`, `chartColorAt(palette, index)` і `withAlpha(hex, alpha)`
+    для заливки ліній.
+* [x] `provideCharts(withDefaultRegisterables())` реєструється **у провайдерах `Dashboard`**,
+  а маршрут `/dashboard` став `loadComponent`, щоб Chart.js потрапив у лінивий чанк
+  (`dashboard` ≈ 179 kB raw / 54 kB transfer) і не роздував initial bundle понад 500 kB.
+* [x] Перевірити, що `ng build` проходить після додавання залежностей: build успішний, без
+  budget-попереджень; `ng test` — 426/426 (додано 6 спеків `UiChart`).
 
 ---
 
 ## 🔎 Крок 2. Бекенд: ендпоінти аналітики для графіків
 
-* [ ] У `ERP.Modules.Analytics` додати DTO:
-  ```csharp
-  public class SalesDynamicsDto
-  {
-      public string Period { get; set; } = string.Empty; // "2026-10-01" або "2026-10"
-      public int OrdersCount { get; set; }
-      public decimal Revenue { get; set; }
-  }
-
-  public class OrdersByWarehouseDto
-  {
-      public int WarehouseId { get; set; }
-      public string WarehouseName { get; set; } = string.Empty;
-      public int OrderCount { get; set; }
-      public decimal Revenue { get; set; }
-  }
-
-  public class TopItemDto
-  {
-      public int ItemId { get; set; }
-      public string ItemCode { get; set; } = string.Empty;
-      public string ItemName { get; set; } = string.Empty;
-      public int QuantitySold { get; set; }
-      public decimal Revenue { get; set; }
-  }
-  ```
-* [ ] Додати query-handleri (MediatR, як у Stage 22):
-  * `GetSalesDynamicsQuery` (`from`, `to`, `groupBy = day|month`) → групує `OrderReadModels` за періодом, рахує кількість замовлень та суму `TotalAmount` (у UAH, як і в замовленні);
-  * `GetOrdersByWarehouseQuery` (`from`, `to`) → групує за `WarehouseId`/`WarehouseName`;
-  * опціонально `GetTopItemsQuery` (`from`, `to`, `limit`) → топ товарів за кількістю/сумі з `OrderLineReadModel` (якщо створено в Stage 22, інакше пропустити крок).
-* [ ] Контролер `AnalyticsController`:
-  * `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day` — `[Authorize]`;
-  * `GET /api/analytics/orders-by-warehouse?from=&to=` — `[Authorize]`;
-  * `GET /api/analytics/top-items?from=&to=&limit=10` — `[Authorize]` (опціонально).
-* [ ] Дати нормалізувати в UTC (`EnsureUtc`, як у Stage 15); період за замовчуванням — поточний місяць UTC; `groupBy` валідується (`day`/`month`).
-* [ ] Всі запити — `AsNoTracking`, без Include у циклі, транслюються в SQL через `AnalyticsDbContext`.
+* [x] У `ERP.Modules.Analytics` додати DTO — `DTOs/SalesDynamicsDto.cs` і `DTOs/OrdersByWarehouseDto.cs`.
+  Полів рівно за планом (`period`, `ordersCount`, `revenue`; `warehouseId`, `warehouseName`,
+  `orderCount`, `revenue`).
+* [x] `TopItemDto` / `GET /api/analytics/top-items` **не** реалізовано: Stage 22 не створив
+  `OrderLineReadModel`, а план дозволяє пропустити цей опціональний крок. Повертатися до нього
+  можна лише разом із новою read-model-проєкцією ліній замовлення.
+* [x] Додати query-handlers (MediatR, як у Stage 22):
+  * `GetSalesDynamicsQuery` (`from`, `to`, `groupBy = day|month`) → групує `OrderReadModels`
+    за роком/місяцем/днем (або роком/місяцем), рахує кількість замовлень і суму `TotalAmount`;
+  * `GetOrdersByWarehouseQuery` (`from`, `to`) → групує за `WarehouseId`/`WarehouseName`,
+    сортує за кількістю замовлень спадно;
+  * спільний `Queries/AnalyticsPeriod.cs` нормалізує межі в UTC, типово бере поточний
+    місяць UTC і розширює «голу» дату `to` до кінця дня (інакше `to=сьогодні` відкидало б
+    сьогоднішні замовлення); `to < from` → `InvalidOperationException` (HTTP 400).
+* [x] Контролер `AnalyticsController`:
+  * `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day` — `[Authorize]` (на класі);
+  * `GET /api/analytics/orders-by-warehouse?from=&to=` — `[Authorize]`.
+* [x] Дати нормалізовано в UTC; `groupBy` валідується (`day`/`month`, без урахування регістру;
+  невідоме значення → 400 з українським `detail`). Скасовані замовлення (`Cancelled`)
+  виключені з обох графіків: вони не дають виручки, як і в KPI `summary`.
+* [x] Всі запити — `AsNoTracking`, агрегація та сортування транслюються в SQL; у пам'яті
+  формується лише підпис бакета (`yyyy-MM-dd` / `yyyy-MM`), бо конкатенація рядків у
+  `GroupBy` не транслюється.
 
 ---
 
 ## 🎨 Крок 3. Frontend: моделі і сервіс дашборду
 
-* [ ] `erp-frontend/src/app/features/dashboard/models/dashboard.models.ts`: додати
-  * `SalesDynamicsPoint` (`period`, `ordersCount`, `revenue`);
+* [x] `erp-frontend/src/app/features/dashboard/models/dashboard.models.ts`: додано
+  * `SalesDynamicsPoint` (`period`, `ordersCount`, `revenue`; `period` — `yyyy-MM-dd` для
+    денних бакетів і `yyyy-MM` для місячних);
   * `OrdersByWarehouse` (`warehouseId`, `warehouseName`, `orderCount`, `revenue`);
-  * `TopItem` (опціонально);
-  * `ChartPeriod` (`day` | `month` | `all`).
-* [ ] `erp-frontend/src/app/features/dashboard/services/analytics.ts`: додати методи
-  * `getSalesDynamics(from?, to?, groupBy?): Observable<SalesDynamicsPoint[]>` → `GET analytics/sales-dynamics`;
-  * `getOrdersByWarehouse(from?, to?): Observable<OrdersByWarehouse[]>` → `GET analytics/orders-by-warehouse`;
-  * `getTopItems(from?, to?, limit?): Observable<TopItem[]>` → `GET analytics/top-items` (опціонально).
-* [ ] Використовувати `formatCurrency` (Stage 19) для підписів значень у тултипах/лейблах; `formatNumber` для кількостей.
+  * `ChartPeriod` (`day` | `month` | `all`); `all` — суто UI-значення діапазону, у `groupBy`
+    ніколи не потрапляє;
+  * `TopItem` **не** додано: відповідного ендпоінта немає (див. Крок 2).
+* [x] `erp-frontend/src/app/features/dashboard/services/analytics.ts`: додано
+  * `getSalesDynamics(from?, to?, groupBy?: 'day' | 'month')` → `GET analytics/sales-dynamics`;
+  * `getOrdersByWarehouse(from?, to?)` → `GET analytics/orders-by-warehouse`;
+  * межі — ISO-рядки; порожні значення `ApiService.get` відкидає, тож без параметрів
+    бекенд бере поточний місяць UTC.
+* [x] Використовувати `formatCurrency` (Stage 19) для підписів значень у тултипах/лейблах;
+  `formatNumber` для кількостей. Уточнення: у проєкті немає `formatNumber` — кількості
+  форматує `formatQuantity`, суми — `formatMoney` (UAH) або `formatCurrency(value, currency)`.
+  У Кроці 4 тултипи обох графіків використовують `formatMoney` (суми замовлень зберігаються
+  в UAH) і `formatQuantity` (кількості).
 
 ---
 
 ## 📊 Крок 4. Компоненти графіків на сторінці дашборду
 
-* [ ] `SalesDynamicsChartComponent` (`erp-frontend/src/app/features/dashboard/components/sales-dynamics-chart/`):
-  * лінійний графік динаміки продажів (замовлення/виручка по днях або місяцях);
-  * перемикання групи `day`/`month`;
-  * заголовок «Динаміка продажів» українською.
-* [ ] `OrdersByWarehouseChartComponent` (`erp-frontend/src/app/features/dashboard/components/orders-by-warehouse-chart/`):
-  * кругова діаграма частоти замовлень по складах (кількість замовлень або виручка за складом);
+* [x] `SalesDynamicsChartComponent` (`erp-frontend/src/app/features/dashboard/components/sales-dynamics-chart/`):
+  * лінійний графік виручки по днях або місяцях (дані — `revenue`), тултип показує
+    `formatMoney(revenue)` і `formatQuantity(ordersCount)`;
+  * перемикання групи `day`/`month` через `select-sales-grouping`; компонент презентаційний
+    і лише емітить `groupingChange`, дані вантажить дашборд;
+  * заголовок «Динаміка продажів» українською; підписи бакетів форматуються в UTC
+    (`dd.MM` / `MMM yyyy`), щоб не з'їжджати на день на захід від Гринвіча.
+* [x] `OrdersByWarehouseChartComponent` (`erp-frontend/src/app/features/dashboard/components/orders-by-warehouse-chart/`):
+  * `doughnut` частоти замовлень по складах (`cutout: 55%`), тултип — кількість і виручка;
   * заголовок «Замовлення по складах» українською.
-* [ ] Додати обидва компоненти на сторінку дашборду (`dashboard.html`) під KPI-картками у сітці (`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6`), зберігаючи стиль `bg-white rounded-lg border p-6` та темну тему.
-* [ ] Селектор періоду (поточний місяць / останні 3 місяці / останні 6 місяців / рік) — опціонально, якщо буде час.
-* [ ] Скелетони/порожні стани і інлайн-помилки для кожного графіка; не блокувати дашборд при помилці одного графіка.
+* [x] Додати обидва компоненти на сторінку дашборду (`dashboard.html`) під KPI-картками в
+  сітці `grid grid-cols-1 md:grid-cols-2 gap-6`, кожен у `erp-card` (два графіки, тому
+  дво- а не триколонкова сітка); темна тема успадковується з `UiChart`.
+* [x] Селектор періоду `select-dashboard-range`: «Поточний місяць», «Останні 3 місяці»,
+  «Останні 6 місяців» (типово), «Останній рік». Вікно — з 1-го числа найранішого місяця
+  до `now` у UTC; для одного місяця типове групування `day`, для довших — `month`.
+* [x] Скелетони/порожні стани і інлайн-помилки для кожного графіка (`UiChart`): обидва
+  запити незалежні, тож помилка одного не блокує ні інший графік, ні KPI-картки.
 
 ---
 
 ## 🌙 Крок 5. Темна тема та адаптивність
 
-* [ ] Налаштувати кольори графіків для світлої/темної теми (лінії, заповнення, сегменти кругової діаграми, текст осей, сітка);
-* [ ] Адаптивна висота графіків (`height` через CSS, не перекриває контент на мобільних);
-* [ ] Перевірити, що графіки виглядають консистентно з `UiTable` та іншими компонентами в обох темах;
-* [ ] Додати перемикання теми графіків при зміні системної/користувацької теми (якщо проєкт має такий перемикач).
+* [x] Налаштувати кольори графіків для світлої/темної теми (лінії, заповнення, сегменти кругової діаграми, текст осей, сітка):
+  палітри й кольори осей/легенди/тултипів живуть у `core/utils/chart-colors.ts`
+  (`LIGHT`/`DARK`), `UiChart` бере їх із `ThemeService.theme()` і застосовує до дефолтних
+  опцій, а колір серії/сегмента — лише якщо датасет не задав свій.
+* [x] Адаптивна висота графіків (`height` через CSS, не перекриває контент на мобільних):
+  висота передається кастомною властивістю `--erp-chart-height`, `.erp-chart` читає її з
+  фолбеком `320px`, а `@media (max-width: 640px)` обмежує `min(var(--erp-chart-height), 240px)`
+  — менша явна висота виклику зберігається, інлайн-стиль не перемагає медіазапит.
+* [x] Перевірити, що графіки виглядають консистентно з `UiTable` та іншими компонентами в обох темах:
+  палітра узгоджена з токенами (текст/сітка/тултип, `pieBorder` = колір поверхні картки),
+  контейнер графіка — звичайний блок у `erp-card`; спека `UiChart` перевіряє перефарбування
+  при перемиканні теми. Візуальна перевірка в браузері лишається ручним E2E нижче.
+* [x] Додати перемикання теми графіків при зміні системної/користувацької теми (якщо проєкт має такий перемикач):
+  проєкт має `ThemeService` з сигналом; `UiChart` обчислює `isDark`/`colors`/`chartData`/
+  `chartOptions` від нього, тож `setTheme`/`toggle` перефарбовує всі графіки без перезавантаження.
 
 ---
 
 ## 🗺 Крок 6. Маршрутизація та навігація
 
-* [ ] Дашборд вже має маршрут (головна сторінка); нових маршрутів додавати не потрібно.
-* [ ] У сайдбарі (як є) підсвічувати «Дашборд» активним; графіки — частина головної сторінки, а не окрема сторінка «Аналітика».
-* [ ] Якщо команда вирішить винести графіки на окрему сторінку `/analytics`, додати lazy-маршрут у `app.routes.ts` (опціонально).
+* [x] Дашборд вже має маршрут (головна сторінка); нових маршрутів додавати не потрібно:
+  `app.routes.ts` редиректить `''` → `dashboard`, а `/dashboard` лишається `loadComponent`
+  під `authGuard` у `AppLayout` (Stage 24 зробив його lazy).
+* [x] У сайдбарі (як є) підсвічувати «Дашборд» активним: `#nav-dashboard` має
+  `routerLink="/dashboard"` + `routerLinkActive="bg-slate-800 text-white"`; графіки — частина
+  головної сторінки, а не окрема сторінка «Аналітика».
+* [x] Якщо команда вирішить винести графіки на окрему сторінку `/analytics`, додати lazy-маршрут
+  у `app.routes.ts` (опціонально) — **свідомо не робили**: план лишає графіки на головній.
 
 ---
 
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `AnalyticsSalesDynamicsTests`:
-  * перевірити формат відповіді (`period`, `ordersCount`, `revenue`);
-  * фільтри `from`/`to`, `groupBy=day|month`;
-  * порожній результат, якщо замовлень немає;
-  * 401 анонімно.
-* [ ] `AnalyticsOrdersByWarehouseTests`:
-  * перевірити формат (`warehouseId`, `warehouseName`, `orderCount`, `revenue`);
-  * групування по складах, склади без замовлень не потрапляють у діаграму (або потрапляють з 0 — узгодженімо);
-  * 401 анонімно.
-* [ ] `AnalyticsTopItemsTests` (якщо ендпоінт реалізовано).
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`SKU-DASH-`, `WH-dash-`), без абсолютних COUNT.
+* [x] `AnalyticsSalesDynamicsTests` (6): формат `period`/`ordersCount`/`revenue`, `groupBy=day`
+  і `groupBy=month`, типове групування = `day`, `to`-дата включає весь день, порожній
+  результат (вікно 1970), `groupBy=week` → 400, анонім → 401. Скасовані замовлення не
+  потрапляють у суму/кількість.
+* [x] `AnalyticsOrdersByWarehouseTests` (5): формат `warehouseId`/`warehouseName`/`orderCount`/
+  `revenue`, групування по складах (склад без замовлень відсутній у відповіді), сортування
+  за `orderCount` спадно, порожній результат, `from > to` → 400, анонім → 401.
+* [x] `AnalyticsTopItemsTests` — не потрібні, ендпоінт не реалізовано (немає `OrderLineReadModel`).
+* [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`WH-chart-`,
+  `WH-byw-`), без абсолютних COUNT.
 
 ### Frontend
-* [ ] Спеки на `UiChart`: рендер, порожні дані, помилка, темна/світла тема.
-* [ ] Спеки на `SalesDynamicsChart` і `OrdersByWarehouseChart`: рендер, порожній стан, обробка помилки API.
-* [ ] Існуючі dashboard спеки проходять без змін.
-* [ ] `ng test`, `ng build` — чисто; перевірити темну тему.
+* [x] Спеки на `UiChart` (6): порожній стан, кастомне повідомлення, скелетон, інлайн-помилка,
+  різниця палітр світлої/темної теми, `withAlpha` лише для hex.
+* [x] Спеки на `SalesDynamicsChart` (7) і `OrdersByWarehouseChart` (6): рендер заголовків,
+  порожній стан, скелетон, інлайн-помилка, формування даних/підписів (UTC), тултипи,
+  емісія `groupingChange`.
+* [x] Існуючі dashboard спеки проходять без змін (`ng test` — 447/447): додано перевірки
+  типового вікна, перемикання діапазону, незалежності завантаження графіків і обох
+  порожніх станів.
+* [x] `ng test`, `ng build` — чисто; темну тему перевірено автоматично (спека `UiChart`
+  перемикає `ThemeService` і звіряє кольори/сітку). Ручна візуальна перевірка — у кроці E2E нижче.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stages 1–24, нові ендпоінти `analytics/sales-dynamics`, `analytics/orders-by-warehouse` (і `top-items`), бібліотека графіків, темна тема.
-* [ ] Оновити `ERP.API.http`: приклади `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day`, `GET /api/analytics/orders-by-warehouse`, `GET /api/analytics/top-items`.
-* [ ] Зафіксувати, що Stage 24 залежить від Stage 22 (read models) і Stage 23 (надійність подій), але не вводить власних бізнес-правил.
-* [ ] Ручний E2E:
+* [x] Оновити `README.md`: Stages 1–24, нові ендпоінти `analytics/sales-dynamics`,
+  `analytics/orders-by-warehouse`, бібліотека графіків (Chart.js + ng2-charts),
+  theme-aware `UiChart` і темна тема (деталі — у секції «Interactive charts»).
+* [x] Оновити `ERP.API.http`: приклади `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day`
+  і `GET /api/analytics/orders-by-warehouse` (без `top-items` — ендпоінта немає).
+* [x] Зафіксувати, що Stage 24 залежить від Stage 22 (read models) і Stage 23 (надійність подій),
+  але не вводить власних бізнес-правил: обидва запити лише читають `OrderReadModels`, а графіки
+  не пишуть даних.
+* [x] Ручний E2E (2026-12-06, усі 4 пункти підтверджено):
   1. Відкрити дашборд → KPI-картки + дві діаграми завантажуються без помилок;
   2. Перемкнути темну тему → графіки коректно відображаються;
   3. Перемкнути період (day/month) → дані оновлюються;
   4. Перевірити мобільну ширину → графіки не ламають верстку.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 23.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; фактичний baseline після Stage 24:
+  backend **284/284**, frontend **447/447**.
 
 ---
 
@@ -178,10 +217,10 @@
 
 ## ✅ Критерії готовності
 
-* [ ] `chart.js` + `ng2-charts` встановлені, `ng build` проходить чисто.
-* [ ] Створено shared-компонент `UiChart` з підтримкою світлої/темної теми.
-* [ ] Ендпоінти `GET /api/analytics/sales-dynamics` і `GET /api/analytics/orders-by-warehouse` працюють, читають лише з `AnalyticsDbContext` (read models Stage 22), крос-контекстних join-ів у запиті немає.
-* [ ] На дашборді є лінійний графік динаміки продажів і кругова діаграма замовлень по складах, українські лейбли, скелетони/порожні стани.
-* [ ] Графіки коректно виглядають у світлій і темній темі, адаптивні на мобільних.
-* [ ] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
-* [ ] `README.md` і `ERP.API.http` оновлено.
+* [x] `chart.js` + `ng2-charts` встановлені, `ng build` проходить чисто.
+* [x] Створено shared-компонент `UiChart` з підтримкою світлої/темної теми.
+* [x] Ендпоінти `GET /api/analytics/sales-dynamics` і `GET /api/analytics/orders-by-warehouse` працюють, читають лише з `AnalyticsDbContext` (read models Stage 22), крос-контекстних join-ів у запиті немає.
+* [x] На дашборді є лінійний графік динаміки продажів і кругова діаграма замовлень по складах, українські лейбли, скелетони/порожні стани.
+* [x] Графіки коректно виглядають у світлій і темній темі, адаптивні на мобільних (перефарбування перевірено спекою, висота обмежується медіазапитом; ручна візуальна перевірка — у кроці E2E вище).
+* [x] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
+* [x] `README.md` і `ERP.API.http` оновлено.

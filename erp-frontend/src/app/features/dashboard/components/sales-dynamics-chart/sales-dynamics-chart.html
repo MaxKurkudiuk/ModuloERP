@@ -1,0 +1,28 @@
+<div class="space-y-4">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <h3 id="heading-sales-dynamics" class="erp-section-title">Динаміка продажів</h3>
+    <div>
+      <label class="erp-label" for="select-sales-grouping">Групування</label>
+      <select
+        id="select-sales-grouping"
+        class="erp-field w-40"
+        [value]="grouping()"
+        (change)="onGroupingChange($event)"
+      >
+        <option value="day">По днях</option>
+        <option value="month">По місяцях</option>
+      </select>
+    </div>
+  </div>
+
+  <app-ui-chart
+    id="chart-sales-dynamics"
+    type="line"
+    height="320px"
+    [data]="chartData()"
+    [options]="chartOptions()"
+    [loading]="loading()"
+    [error]="error()"
+    emptyMessage="Немає продажів за обраний період."
+  />
+</div>

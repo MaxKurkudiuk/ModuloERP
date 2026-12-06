@@ -53,4 +53,43 @@ describe('AnalyticsService', () => {
     ]);
     http.verify();
   });
+
+  it('fetches sales dynamics with the requested window and grouping', () => {
+    service.getSalesDynamics('2019-02-01', '2019-02-28', 'month').subscribe((rows) => {
+      expect(rows).toHaveLength(1);
+    });
+
+    const req = http.expectOne((r) => r.url.endsWith('analytics/sales-dynamics'));
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('from')).toBe('2019-02-01');
+    expect(req.request.params.get('to')).toBe('2019-02-28');
+    expect(req.request.params.get('groupBy')).toBe('month');
+    req.flush([{ period: '2019-02', ordersCount: 3, revenue: 240 }]);
+    http.verify();
+  });
+
+  it('omits empty sales-dynamics parameters', () => {
+    service.getSalesDynamics().subscribe((rows) => {
+      expect(rows).toEqual([]);
+    });
+
+    const req = http.expectOne((r) => r.url.endsWith('analytics/sales-dynamics'));
+    expect(req.request.params.keys()).toEqual([]);
+    req.flush([]);
+    http.verify();
+  });
+
+  it('fetches orders by warehouse', () => {
+    service.getOrdersByWarehouse('2019-02-01', '2019-02-28').subscribe((rows) => {
+      expect(rows[0].warehouseName).toBe('WH-1');
+    });
+
+    const req = http.expectOne((r) => r.url.endsWith('analytics/orders-by-warehouse'));
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('from')).toBe('2019-02-01');
+    expect(req.request.params.get('to')).toBe('2019-02-28');
+    expect(req.request.params.has('groupBy')).toBe(false);
+    req.flush([{ warehouseId: 1, warehouseName: 'WH-1', orderCount: 2, revenue: 300 }]);
+    http.verify();
+  });
 });
