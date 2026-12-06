@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–2 done)
+## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–3 done)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -19,10 +19,11 @@ their side effects through the outbox, idempotent consumers verified with replay
 an outbox backlog in the read-model status, Admin-only list/status/retry/process-now/cleanup
 endpoints, and the docs/API examples, durability test and manual E2E; the optional Admin
 outbox page is deferred to the Admin UI stage).
-Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–2 done:
+Stage 24 plan: `Docs/Stages/Stage 24_Interactive-Charts-Dashboard-Plan.md` (Steps 1–3 done:
 chart.js + ng2-charts installed, theme-aware `UiChart`, `chart-colors` utilities, dashboard
 route made lazy so the chart bundle stays out of the initial payload; `sales-dynamics` and
-`orders-by-warehouse` endpoints with UTC period handling and 11 integration tests).
+`orders-by-warehouse` endpoints with UTC period handling and 11 integration tests; dashboard
+models and `AnalyticsService` methods for both endpoints).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 23 — Transactional Outbox
@@ -274,6 +275,28 @@ on the same branch; Step 1 (chart library + frontend infrastructure) is done and
 ### Next step
 
 Stage 24 Step 3: frontend models and `AnalyticsService` methods for the two new endpoints.
+
+### Step 3 — dashboard models and service methods (2026-12-06, uncommitted)
+
+- `features/dashboard/models/dashboard.models.ts`: `SalesDynamicsPoint` (`period`,
+  `ordersCount`, `revenue`; `period` is `yyyy-MM-dd` or `yyyy-MM`), `OrdersByWarehouse`
+  (`warehouseId`, `warehouseName`, `orderCount`, `revenue`) and `ChartPeriod`
+  (`day` | `month` | `all`). `TopItem` omitted — no matching endpoint. `all` is a UI range
+  value and never reaches `groupBy`.
+- `features/dashboard/services/analytics.ts`: `getSalesDynamics(from?, to?, groupBy?)` and
+  `getOrdersByWarehouse(from?, to?)` through `ApiService`, with ISO-string bounds; the
+  `groupBy` parameter is typed `'day' | 'month'` so `all` cannot leak to the API, and empty
+  values are dropped by `ApiService` (the backend then defaults to the current UTC month).
+- Tests: `analytics.spec.ts` +3 — sales dynamics sends `from`/`to`/`groupBy`, drops empty
+  parameters, and orders-by-warehouse sends only the date bounds. Frontend **429/429**
+  (426 + 3); `ng build` succeeds.
+- `formatNumber` does not exist in this repo; counts use `formatQuantity` and money uses
+  `formatMoney`/`formatCurrency`. Wiring those into chart labels/tooltips belongs to Step 4.
+
+### Next step
+
+Stage 24 Step 4: `SalesDynamicsChart` and `OrdersByWarehouseChart` components on the
+dashboard (period/window selector, skeleton/empty/error states per chart).
 
 ## Stage 22 — CQRS read models
 

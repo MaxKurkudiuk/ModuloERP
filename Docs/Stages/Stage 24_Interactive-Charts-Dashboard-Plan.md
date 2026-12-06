@@ -80,16 +80,22 @@
 
 ## 🎨 Крок 3. Frontend: моделі і сервіс дашборду
 
-* [ ] `erp-frontend/src/app/features/dashboard/models/dashboard.models.ts`: додати
-  * `SalesDynamicsPoint` (`period`, `ordersCount`, `revenue`);
+* [x] `erp-frontend/src/app/features/dashboard/models/dashboard.models.ts`: додано
+  * `SalesDynamicsPoint` (`period`, `ordersCount`, `revenue`; `period` — `yyyy-MM-dd` для
+    денних бакетів і `yyyy-MM` для місячних);
   * `OrdersByWarehouse` (`warehouseId`, `warehouseName`, `orderCount`, `revenue`);
-  * `TopItem` (опціонально);
-  * `ChartPeriod` (`day` | `month` | `all`).
-* [ ] `erp-frontend/src/app/features/dashboard/services/analytics.ts`: додати методи
-  * `getSalesDynamics(from?, to?, groupBy?): Observable<SalesDynamicsPoint[]>` → `GET analytics/sales-dynamics`;
-  * `getOrdersByWarehouse(from?, to?): Observable<OrdersByWarehouse[]>` → `GET analytics/orders-by-warehouse`;
-  * `getTopItems(from?, to?, limit?): Observable<TopItem[]>` → `GET analytics/top-items` (опціонально).
-* [ ] Використовувати `formatCurrency` (Stage 19) для підписів значень у тултипах/лейблах; `formatNumber` для кількостей.
+  * `ChartPeriod` (`day` | `month` | `all`); `all` — суто UI-значення діапазону, у `groupBy`
+    ніколи не потрапляє;
+  * `TopItem` **не** додано: відповідного ендпоінта немає (див. Крок 2).
+* [x] `erp-frontend/src/app/features/dashboard/services/analytics.ts`: додано
+  * `getSalesDynamics(from?, to?, groupBy?: 'day' | 'month')` → `GET analytics/sales-dynamics`;
+  * `getOrdersByWarehouse(from?, to?)` → `GET analytics/orders-by-warehouse`;
+  * межі — ISO-рядки; порожні значення `ApiService.get` відкидає, тож без параметрів
+    бекенд бере поточний місяць UTC.
+* [ ] Використовувати `formatCurrency` (Stage 19) для підписів значень у тултипах/лейблах;
+  `formatNumber` для кількостей. Уточнення: у проєкті немає `formatNumber` — кількості
+  форматує `formatQuantity`, суми — `formatMoney` (UAH) або `formatCurrency(value, currency)`.
+  Застосовується у Кроці 4 разом із самими графіками, тому пункт лишається відкритим.
 
 ---
 
