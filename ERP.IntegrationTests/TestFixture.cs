@@ -358,4 +358,17 @@ public class TestFixture : IAsyncLifetime
         user.Status = UserStatus.Active;
         await db.SaveChangesAsync();
     }
+
+    /// <summary>
+    /// Sets an account status directly (Stage 25). Used before the admin API
+    /// exists in tests; later stages drive this through <c>UsersController</c>.
+    /// </summary>
+    public async Task SetUserStatusAsync(string email, UserStatus status)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Email == email);
+        user.Status = status;
+        await db.SaveChangesAsync();
+    }
 }

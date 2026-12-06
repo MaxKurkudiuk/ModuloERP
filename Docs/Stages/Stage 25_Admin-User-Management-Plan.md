@@ -23,7 +23,7 @@
 
 ## 🏗 Крок 1. Бекенд: модель користувача та статус `Blocked`
 
-* [ ] У `ERP.Core/Enums/UserStatus.cs` додати `Blocked`:
+* [x] У `ERP.Core/Enums/UserStatus.cs` додати `Blocked`:
   ```csharp
   public enum UserStatus
   {
@@ -32,10 +32,19 @@
       Blocked,
   }
   ```
-  * Коментар оновити: заблокований користувач не може увійти; активування/блокування робить лише адміністратор.
-* [ ] Згенерувати міграцію для `CoreDbContext` (нове значення enum зберігається як рядок/число за поточною конфігурацією; якщо `HasConversion<string>()` — потрібно перевірити конфігурацію користувача; якщо немає — додати).
-* [ ] У `AuthController.Login` додати перевірку `Blocked` (вже є перевірка `!= Active`, тому `Blocked` автоматично дає `403`; оновити текст помилки optional: "Акаунт заблокований адміністратором.").
-* [ ] Оновити `TestFixture` і інтеграційні тести, якщо вони залежать від точного списку статусів (за потреби, якщо тести створюють користувачів і очікують `PendingApproval`).
+  * Коментар оновлено: заблокований користувач не може увійти; активування/блокування
+    робить лише адміністратор (Stage 25).
+* [x] Згенерувати міграцію для `CoreDbContext`: **не потрібна**. `UserConfiguration` уже
+  має `Status.HasConversion<string>().HasMaxLength(32)`, тож `Blocked` лягає в наявний
+  `character varying(32)` без зміни схеми. Перевірено
+  `dotnet ef migrations has-pending-model-changes --context CoreDbContext` →
+  «No changes have been made to the model since the last migration».
+* [x] У `AuthController.Login` додати перевірку `Blocked`: окрема гілка повертає `403`
+  «Акаунт заблокований адміністратором.», а `PendingApproval` — «Акаунт очікує підтвердження
+  адміністратора.» (раніше англійський текст; жоден тест на нього не спирався).
+* [x] Оновити `TestFixture` і інтеграційні тести: додано `SetUserStatusAsync(email, status)`
+  (пряма зміна статусу до появи адмін-API) і тест
+  `RegistrationTests.Login_BlockedAccount_Returns403WithUkrainianMessage`.
 
 ---
 

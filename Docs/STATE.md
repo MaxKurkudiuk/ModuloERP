@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 24 — Interactive charts & dashboards (Steps 1–4 done)
+## Current work: Stage 25 — Admin UI (users + outbox), Step 1 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -27,7 +27,31 @@ models and `AnalyticsService` methods for both endpoints; line and doughnut char
 plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
 README/`ERP.API.http` updated; routing/navigation confirmed with no new route; manual browser
 E2E passed 2026-12-06).
+Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done: `UserStatus`
+gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
+covers it; Steps 2–6 pending — user DTOs/service, `UsersController`, the lazy `/admin` area,
+guards, and the outbox page).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 25 — Admin UI (users + outbox)
+
+### Step 1 — `Blocked` status and login guard (2026-12-06, uncommitted)
+
+- `ERP.Core/Enums/UserStatus.cs`: added `Blocked` after `PendingApproval`; comment notes that
+  blocking/activation is admin-only (Stage 25).
+- No migration needed: `UserConfiguration.Status` already uses
+  `HasConversion<string>().HasMaxLength(32)`, so `Blocked` fits the existing
+  `character varying(32)` column. Verified with
+  `dotnet ef migrations has-pending-model-changes --context CoreDbContext` → no changes.
+- `ERP.API/Controllers/AuthController.cs`: `Login` now returns `403`
+  «Акаунт заблокований адміністратором.» for `Blocked`, and the pending branch says
+  «Акаунт очікує підтвердження адміністратора.» (previously English; no test asserted it).
+- `ERP.IntegrationTests/TestFixture.cs`: `SetUserStatusAsync(email, status)` for direct status
+  changes until the admin API exists.
+- `ERP.IntegrationTests/RegistrationTests.cs`:
+  `Login_BlockedAccount_Returns403WithUkrainianMessage` registers, blocks via the fixture and
+  asserts the 403 message.
+- Backend baseline is now **285/285** (`dotnet test ERP.IntegrationTests`, 1 m 46 s).
 
 ## Stage 23 — Transactional Outbox
 

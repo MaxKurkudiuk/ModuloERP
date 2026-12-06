@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Core.Enums;
 
 namespace ERP.IntegrationTests;
 
@@ -76,6 +77,30 @@ public class RegistrationTests(TestFixture fixture)
         var login = await _fixture.Client.PostAsJsonAsync(
             "/api/auth/login", new { email, password = Password });
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_BlockedAccount_Returns403WithUkrainianMessage()
+    {
+        var email = UniqueEmail("blocked");
+
+        var register = await _fixture.Client.PostAsJsonAsync("/api/auth/register", new
+        {
+            firstName = "Іван",
+            lastName = "Петренко",
+            email,
+            password = Password,
+            role = 2,
+        });
+        register.EnsureSuccessStatusCode();
+
+        await _fixture.SetUserStatusAsync(email, UserStatus.Blocked);
+
+        var login = await _fixture.Client.PostAsJsonAsync(
+            "/api/auth/login", new { email, password = Password });
+
+        Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
+        Assert.Contains("заблокований", await login.Content.ReadAsStringAsync());
     }
 
     [Fact]
