@@ -1,0 +1,14 @@
+<div class="space-y-4">
+  <h3 id="heading-orders-by-warehouse" class="erp-section-title">Замовлення по складах</h3>
+
+  <app-ui-chart
+    id="chart-orders-by-warehouse"
+    type="doughnut"
+    height="320px"
+    [data]="chartData()"
+    [options]="chartOptions()"
+    [loading]="loading()"
+    [error]="error()"
+    emptyMessage="Немає замовлень за обраний період."
+  />
+</div>
