@@ -61,6 +61,13 @@ export const routes: Routes = [
         loadChildren: () =>
           import('./features/purchasing/purchasing.routes').then((m) => m.PURCHASING_ROUTES),
       },
+      {
+        path: 'admin',
+        // Stage 25: the admin area is lazy so its pages stay out of the initial
+        // payload. Step 5 adds the Admin-only guard.
+        loadChildren: () =>
+          import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),
+      },
     ]
   }
 ];
