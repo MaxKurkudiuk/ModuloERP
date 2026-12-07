@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { adminGuard } from './core/guards/admin.guard';
 import { authGuard } from './core/guards/auth.guard';
 import { guestGuard } from './core/guards/guest.guard';
 import { Login } from './features/auth/pages/login/login';
@@ -60,6 +61,13 @@ export const routes: Routes = [
         path: 'purchasing',
         loadChildren: () =>
           import('./features/purchasing/purchasing.routes').then((m) => m.PURCHASING_ROUTES),
+      },
+      {
+        path: 'admin',
+        // Stage 25: lazy admin area, Admin-only on top of the layout authGuard.
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),
       },
     ]
   }

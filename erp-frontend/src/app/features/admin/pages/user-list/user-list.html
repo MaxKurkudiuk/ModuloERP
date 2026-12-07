@@ -1,0 +1,246 @@
+<div id="page-users" class="erp-page">
+  <div class="erp-page-header">
+    <div>
+      <h2 id="heading-users" class="erp-page-title">Користувачі</h2>
+      <p class="erp-muted">
+        Підтвердження нових акаунтів, блокування та зміна ролей.
+      </p>
+    </div>
+  </div>
+
+  <form id="form-user-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
+    <div>
+      <label class="erp-label" for="input-user-search">Пошук</label>
+      <input
+        id="input-user-search"
+        type="search"
+        [value]="search()"
+        (input)="onSearchInput($event)"
+        placeholder="Email або імʼя"
+        class="erp-field w-64"
+      />
+    </div>
+    <div>
+      <label class="erp-label" for="select-user-status">Статус</label>
+      <select
+        id="select-user-status"
+        [value]="statusFilter() ?? ''"
+        (change)="onStatusChange($event)"
+        class="erp-field w-52"
+      >
+        <option value="">Усі</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusLabel(status) }}</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="erp-label" for="select-user-role">Роль</label>
+      <select
+        id="select-user-role"
+        [value]="roleFilter() ?? ''"
+        (change)="onRoleFilterChange($event)"
+        class="erp-field w-48"
+      >
+        <option value="">Усі</option>
+        @for (role of roles; track role) {
+          <option [value]="role">{{ roleLabel(role) }}</option>
+        }
+      </select>
+    </div>
+    <button id="btn-show-users" type="submit" class="erp-btn erp-btn--primary">
+      Показати
+    </button>
+  </form>
+
+  @if (loadError()) {
+    <p id="error-users" class="erp-alert erp-alert--error">{{ loadError() }}</p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-users" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-users" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Email</th>
+            <th class="erp-th">Імʼя</th>
+            <th class="erp-th">Роль</th>
+            <th class="erp-th erp-th--center">Статус</th>
+            <th class="erp-th">Дата реєстрації</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (row of rows(); track row.id) {
+            <tr class="erp-tr">
+              <td class="erp-td">{{ row.email }}</td>
+              <td class="erp-td erp-td--wrap">{{ row.displayName }}</td>
+              <td class="erp-td">
+                <span [id]="'role-user-' + row.id" class="erp-badge" [class]="roleBadge(row.role)">
+                  {{ roleLabel(row.role) }}
+                </span>
+              </td>
+              <td class="erp-td erp-td--center">
+                <span
+                  [id]="'status-user-' + row.id"
+                  class="erp-badge"
+                  [class]="statusBadge(row.status)"
+                >
+                  {{ statusLabel(row.status) }}
+                </span>
+              </td>
+              <td class="erp-td">{{ dateTime(row.createdAt) }}</td>
+              <td class="erp-td">
+                @if (isSelf(row)) {
+                  <span [id]="'self-user-' + row.id" class="erp-muted">Ваш акаунт</span>
+                } @else {
+                  @if (isPending(row)) {
+                    <button
+                      [id]="'btn-user-activate-' + row.id"
+                      type="button"
+                      [disabled]="actingId() === row.id"
+                      (click)="activate(row)"
+                      class="erp-link disabled:opacity-60"
+                    >
+                      Активувати
+                    </button>
+                  } @else if (isActive(row)) {
+                    <button
+                      [id]="'btn-user-block-' + row.id"
+                      type="button"
+                      [disabled]="actingId() === row.id"
+                      (click)="askBlock(row)"
+                      class="erp-link erp-link--danger disabled:opacity-60"
+                    >
+                      Заблокувати
+                    </button>
+                  } @else {
+                    <button
+                      [id]="'btn-user-unblock-' + row.id"
+                      type="button"
+                      [disabled]="actingId() === row.id"
+                      (click)="unblock(row)"
+                      class="erp-link erp-link--success disabled:opacity-60"
+                    >
+                      Розблокувати
+                    </button>
+                  }
+                  <button
+                    [id]="'btn-user-role-' + row.id"
+                    type="button"
+                    [disabled]="actingId() === row.id"
+                    (click)="openRole(row)"
+                    class="erp-link ml-3 disabled:opacity-60"
+                  >
+                    Змінити роль
+                  </button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-users" colspan="6" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-users" class="erp-text flex items-center justify-between">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-users-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-users-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
+</div>
+
+<app-ui-modal
+  id="modal-user-block"
+  [(isOpen)]="showBlockModal"
+  title="Заблокувати користувача?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      Акаунт «{{ blockTarget()?.email }}» одразу втратить доступ до системи.
+      Розблокувати його можна буде в будь-який момент.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-user-block"
+        variant="secondary"
+        (click)="showBlockModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-user-block"
+        variant="danger"
+        [isLoading]="actingId() !== null"
+        [disabled]="actingId() !== null"
+        (click)="confirmBlock()"
+      >
+        Заблокувати
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal id="modal-user-role" [(isOpen)]="showRoleModal" title="Змінити роль">
+  <div class="space-y-4">
+    <p class="erp-text">
+      Користувач: <span class="font-medium">{{ roleTarget()?.email }}</span>
+    </p>
+    <div>
+      <label class="erp-label" for="select-user-role-change">Нова роль</label>
+      <select
+        id="select-user-role-change"
+        [value]="selectedRole() ?? ''"
+        (change)="onRoleSelect($event)"
+        class="erp-field w-full"
+      >
+        @for (role of roles; track role) {
+          <option [value]="role">{{ roleLabel(role) }}</option>
+        }
+      </select>
+    </div>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-user-role"
+        variant="secondary"
+        (click)="showRoleModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-user-role"
+        [isLoading]="actingId() !== null"
+        [disabled]="actingId() !== null || selectedRole() === roleTarget()?.role"
+        (click)="confirmRole()"
+      >
+        Зберегти
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>

@@ -5,7 +5,7 @@ with an Angular 21 SPA. Business capabilities are split into module class librar
 share a small kernel but own their data, while a thin shared API host exposes them.
 
 This document is generated from the GitNexus knowledge graph for **ModuloERP** (indexed
-at HEAD on 2026-12-02): 713 files, 7,875 nodes, 22,738 edges, 228 clusters, and 345
+at HEAD on 2026-12-07): 779 files, 8,766 nodes, 19,073 edges, 508 clusters, and 395
 execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary.
 
@@ -31,22 +31,22 @@ PostgreSQL 17 — one database, six source schemas + analytics
 
 ## Functional areas
 
-GitNexus reports 228 Leiden clusters. They mostly separate implementation layers and
+GitNexus reports 508 Leiden clusters. They mostly separate implementation layers and
 individual Angular pages (`Services`, `Controllers`, `DTOs`, `Order-list`,
 `Stock-management`, `Invoice-list`, `Transactions`, `Customer-details`, etc.), so the
 module/project boundaries below are the reliable architectural unit.
 
 | Area | Location | Owns / responsibility |
 |---|---|---|
-| API host | `ERP.API/` | HTTP endpoints, JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
-| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users`, catalog `Items`), JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions |
+| API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
+| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions |
 | Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events |
 | Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM), status/payment transitions, cancellation compensation; publishes order events |
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
 | Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
 | Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`; invoice sync, payment-status propagation, NBU rates, profit summary |
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
-| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, …), auth/guest guards, JWT interceptor, global error/toast handling |
+| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
 
 ### Project dependencies
@@ -87,6 +87,9 @@ arbitrary joins.
   `PointsDiscountAmount`, `TotalAmount`).
 - Cross-schema references (`ItemId`, `OrderId`, `InvoiceId`, `CustomerId`, …) are plain
   integers, not foreign keys. Referential integrity across modules is application-level.
+- User accounts are never deleted: `core."Users"."Status"`
+  (`Active`/`PendingApproval`/`Blocked`, stored as a string) is the soft lifecycle, and
+  an administrator cannot block themselves or change their own role.
 - PostgreSQL identifiers are PascalCase and quoted (`core."Users"`); Npgsql folds
   unquoted identifiers to lowercase.
 - Timestamps crossing the API are UTC (`timestamptz`); Npgsql rejects
@@ -95,7 +98,7 @@ arbitrary joins.
 ## Key execution flows
 
 The knowledge graph’s process list is dominated by Angular state transitions
-(`OnTypeChange`, `NextPage`, filter handlers). The seven flows below were selected for
+(`OnTypeChange`, `NextPage`, filter handlers). The eight flows below were selected for
 business importance, with their graph traces and the event fan-out that static analysis
 does not follow.
 
@@ -173,11 +176,11 @@ does not follow.
 
 1. `AuthController` loads the user by email and verifies the BCrypt hash.
 2. Accounts in `PendingApproval` are rejected with HTTP 403 until an administrator
-   activates them.
+   activates them; `Blocked` accounts are rejected with their own 403 message.
 3. `JwtTokenService` issues an HMAC-SHA256 token with `sub`, email, display name, and
    role claims.
-4. The SPA stores the token and attaches it through `authInterceptor`; `authGuard` and
-   `guestGuard` control route access.
+4. The SPA stores the token and attaches it through `authInterceptor`; `authGuard`,
+   `guestGuard` and `adminGuard` control route access.
 
 ### 6. Preview a CRM quote and redeem points
 
@@ -235,6 +238,30 @@ does not follow.
    reports counts, movement lag and the last error. A singleton gate returns 409
    (`OperationInProgressException`) while a rebuild is already running.
 
+### 9. Administer users (Stage 25)
+
+**Graph trace:** `GetUsers`/`Block`/`UpdateRole` (`UsersController`) →
+`GetUsersAsync`/`BlockAsync`/`UpdateRoleAsync` (`UserAdminService`) → `CoreDbContext`.
+
+1. `UsersController` is `[Authorize(Roles = "Admin")]`; it reads the current user id from
+   the JWT `sub`/`NameIdentifier` claim (the same helper as `ProfileController`).
+2. `UserAdminService` pages `core."Users"` with `ILike` search over email/first/last name
+   plus optional status/role filters, newest first, with the page size clamped to 100.
+3. Mutations are status/role transitions only: `PendingApproval → Active` (activate),
+   `Active|PendingApproval → Blocked` (block), `Blocked → Active` (unblock) and a role
+   set. There is no delete path; blocking is the soft alternative.
+4. Self-protection lives in the service: blocking yourself or changing your own role
+   throws `InvalidOperationException` → 400, unknown ids throw `KeyNotFoundException` →
+   404. `PATCH /api/users/{id}/status` is the unified setter the admin table uses.
+5. The SPA `/admin` area is lazy and sits behind `adminGuard` (Admin → pages, other roles
+   → dashboard, anonymous → login with `returnUrl`); the sidebar shows «Користувачі» and
+   «Черга повідомлень» only for Admin. `/admin/outbox` reuses the Stage 23 Admin outbox
+   endpoints (list/status/retry/process-now/cleanup) with no new backend.
+6. Login re-checks the persisted status: `Blocked` and `PendingApproval` both return 403
+   with a Ukrainian message, so a blocked account cannot obtain a new token. An
+   already-issued token stays valid until it expires; the 60-minute lifetime bounds that
+   window.
+
 Related graph-visible flows: `UpdateStatus` (`OrdersController`) →
 `UpdateOrderStatusAsync` → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto` covers
 the order lifecycle and publishes `OrderStatusChangedCommittedEvent`, which CRM uses to
@@ -251,21 +278,22 @@ invoice.
 ```mermaid
 flowchart TB
   subgraph Browser["Angular 21 SPA — erp-frontend"]
-    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · crm · catalog · movements · finance · purchasing · profile"]
+    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · crm · catalog · movements · finance · purchasing · profile · admin"]
     API_SVC["ApiService + authInterceptor<br/>Bearer JWT"]
     UI --> API_SVC
   end
 
   subgraph Host["ERP.API — .NET 10 host"]
     MW["ExceptionHandlingMiddleware<br/>domain exception to HTTP status"]
-    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Finance · CRM · Purchasing · Profile"]
+    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Users · Outboxes · Finance · CRM · Purchasing · Profile"]
     MED["MediatR<br/>integration events + audit behavior"]
     MW --> CTRL
     CTRL --> MED
   end
 
   subgraph Core["ERP.Core — shared kernel"]
-    CORE_DB[("CoreDbContext<br/>core schema<br/>Users · Items")]
+    CORE_DB[("CoreDbContext<br/>core schema<br/>Users · Items · OutboxMessages")]
+    UA["UserAdminService<br/>activate · block · role"]
     JWT["JWT token service"]
   end
 
@@ -336,6 +364,8 @@ flowchart TB
   CTRL --> AN_Q
   CTRL --> AN_OP
   CTRL --> JWT
+  CTRL --> UA
+  UA --> CORE_DB
   CTRL -.->|"users, catalog"| CORE_DB
 
   SALES_SVC -.->|"read catalog prices"| CORE_DB
@@ -376,14 +406,16 @@ flowchart TB
 - JWT Bearer authentication is configured in `ERP.API/Extensions/IdentityExtension.cs`;
   the token is issued by `ERP.Core/Services/JwtTokenService`.
 - Role checks use `[Authorize(Roles = "Admin,Manager")]` on controllers/actions; the SPA
-  mirrors route protection with `authGuard`/`guestGuard`. CRM customer reads
+  mirrors route protection with `authGuard`/`guestGuard`, plus `adminGuard` for `/admin`.
+  CRM customer reads
   (list/card/interactions/loyalty/quote/tiers) are `[Authorize]` only because the Sales
   picker needs them for every role; customer writes are `Admin,Manager`, discount-rule
   writes and points/metrics/reconcile are `Admin`. The Analytics dashboard/stock/movement
   GETs are authenticated for every role, while `/api/analytics/read-models`
-  (`status`, `rebuild`, `reconcile`) is `Admin` only.
+  (`status`, `rebuild`, `reconcile`), `/api/users` and `/api/core/outbox` are `Admin` only.
 - Registration creates a `PendingApproval` user and does not return a token. Login is
-  blocked with 403 until the account is activated.
+  rejected with 403 while the account is `PendingApproval` or `Blocked`, each with its own
+  Ukrainian message; the Admin UI (`/admin/users`) activates and blocks accounts.
 - There is no global `JsonStringEnumConverter`; registration uses numeric roles
   (`0` Admin, `1` Manager, `2` WarehouseWorker). Check the DTO before mirroring enum
   shapes in TypeScript.
@@ -429,7 +461,9 @@ flowchart TB
 
 - Standalone Angular components, `OnPush`, signals, `inject()`, Ukrainian UI text.
 - All HTTP goes through `ApiService`; `authInterceptor` attaches the bearer token.
-- Feature routes are lazy-loaded under the `authGuard`ed `AppLayout`.
+- Feature routes are lazy-loaded under the `authGuard`ed `AppLayout`; `/admin` also runs
+  `adminGuard` and its sidebar links («Користувачі», «Черга повідомлень») render only for
+  the Admin role.
 - Expected errors are rendered inline; unhandled errors flow through
   `GlobalErrorHandler` and the toast service.
 - UI/design-system and HTML-`id` rules are documented in `erp-frontend/AGENTS.md`.
@@ -451,13 +485,12 @@ flowchart TB
 
 ## Graph notes
 
-- The index reports 310 flows, but the analyzer also warns that 313 of 513 candidate
-  entry points were never ranked in and 116 callees were skipped at the branching budget.
-  An absent flow therefore does **not** mean the code path does not exist. Many of the
-  reported flows are Angular filter/pagination traces; the seven flows above are the
-  business-critical subset. Step counts come from the graph, while MediatR handler
-  behavior was confirmed in source because static process tracing stops at
-  `IPublisher.Publish`.
+- The current index reports 395 flows. An absent flow does **not** mean the code path does
+  not exist: the analyzer skips callees at its branching budget and does not rank every
+  candidate entry point. Many of the reported flows are Angular filter/pagination traces;
+  the eight flows above are the business-critical subset. Step counts come from the graph,
+  while MediatR handler behavior was confirmed in source because static process tracing
+  stops at `IPublisher.Publish`.
 - `ERP.Modules.Analytics` now has its own context and process entry points: query
   handlers for the dashboard/stock/movement GETs, projection notification handlers, and
   the Admin rebuild/reconcile/status operations. Static tracing stops at MediatR

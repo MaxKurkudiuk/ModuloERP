@@ -1,0 +1,23 @@
+/* Layout lives inline in the template (Tailwind utilities); only the payload
+   block needs a monospace surface built from design tokens. */
+.outbox-payload {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  padding: 0.75rem;
+  border: 1px solid var(--erp-border);
+  border-radius: 0.5rem;
+  background-color: var(--erp-surface-muted);
+  color: var(--erp-text);
+}
+
+.outbox-error {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -64,11 +64,18 @@ public class AuthController(CoreDbContext db, IJwtTokenService tokens) : Control
             return Unauthorized("Invalid email or password.");
         }
 
+        if (user.Status == UserStatus.Blocked)
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                "Акаунт заблокований адміністратором.");
+        }
+
         if (user.Status != UserStatus.Active)
         {
             return StatusCode(
                 StatusCodes.Status403Forbidden,
-                "Account is pending administrator approval.");
+                "Акаунт очікує підтвердження адміністратора.");
         }
 
         return Ok(ToResponse(user));

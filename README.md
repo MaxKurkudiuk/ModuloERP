@@ -2,7 +2,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-24 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, and theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard — still in-process, with no external broker until the Stage 24+ migration).
+> **Status:** Stages 1-25 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, and an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup) — still in-process, with no external broker until the Stage 30–38 migration).
 
 ## Tech Stack
 
@@ -17,8 +17,8 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Charts | Chart.js 4 + ng2-charts 10 behind the shared theme-aware `UiChart` (Stage 24) |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 447 tests passing at Stage 24 closeout) |
-| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (284 tests passing at Stage 24 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 480 tests passing at Stage 25 closeout) |
+| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (295 tests passing at Stage 25 closeout) |
 
 ## Architecture
 
@@ -27,10 +27,10 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
-├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile DTOs, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
@@ -45,7 +45,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
-├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing, layout/)
+├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -129,7 +129,7 @@ Post-commit side effects are delivered through `core."OutboxMessages"` instead o
   `POST /process-now` and `DELETE /processed?olderThanDays=7`. The read-model status endpoint
   (`GET /api/analytics/read-models/status`) also reports the outbox backlog.
 - **No broker**: this stage is PostgreSQL outbox + polling + MediatR. MassTransit/RabbitMQ
-  belongs to the Stage 24+ microservices migration; delivery is at-least-once, not
+  belongs to the Stage 30–38 microservices migration; delivery is at-least-once, not
   exactly-once.
 
 ### Interactive charts (Stage 24)
@@ -155,7 +155,27 @@ nothing is written on the read path:
   the other chart or the KPI cards. Chart height is a CSS custom property capped at 240px below
   640px, and flipping the theme recolours charts without a reload.
 
-## Implemented so far (Stages 1–24)
+### Admin UI (`/admin`, Stage 25)
+
+`/admin` is a lazy Angular area behind `adminGuard`: anonymous visitors go to
+`/login?returnUrl=...`, `Manager`/`WarehouseWorker` to `/dashboard`, and only `Admin` reaches
+the pages. The API is the hard boundary — every endpoint used here is
+`[Authorize(Roles = "Admin")]`, so non-admins get 401/403 even if they bypass the UI.
+
+- **`/admin/users`** — paged account table (search over email/first/last name, status and role
+  filters, 20 per page). Pending accounts can be activated, active/pending accounts blocked
+  after confirmation, blocked accounts unblocked; roles change in a modal. The current
+  administrator's own row is read-only («Ваш акаунт»), and the API rejects self-block and
+  self-role-change with 400. Users are never deleted — blocking is the soft alternative, and a
+  blocked account receives a Ukrainian 403 at login.
+- **`/admin/outbox`** — backlog counters (pending/failed/processed, last delivery, checked at),
+  a processed filter, paged rows with the derived status, retry count and error text. The
+  payload opens in a read-only monospace modal; retry (with a redelivery/idempotency warning for
+  already-processed rows), «Обробити зараз» and «Очистити оброблені» (N days, `0` = all) reuse
+  the Stage 23 endpoints. There is no auto-refresh — the page reloads on demand and after every
+  action.
+
+## Implemented so far (Stages 1–25)
 
 | Stage | What was built |
 |---|---|
@@ -181,8 +201,9 @@ nothing is written on the read path:
 | 20. Purchasing & suppliers | `ERP.Modules.Purchasing` (`purchasing` schema): suppliers with terms + soft delete, per-supplier price lists (`SupplierItem`, currency inherited from the supplier), purchase orders (`Draft → Ordered → Received`/`Cancelled`, `PO-{yyyy}-{id:D6}` numbers, price-list or manual costs, duplicate-line grouping), receipts that post Inbound stock through `PurchaseOrderReceivedEvent` with document-level idempotency (`StockMovement.Reference = "PO-{id}"`, Admin-only `/repost` repair path), reorder rules (unique warehouse+item pair) with per-rule suggestions and auto-generated `Draft` orders grouped by supplier+warehouse, plus an opt-in background worker (`Purchasing:AutoReorderEnabled`); `/purchasing` lazy frontend (suppliers, supplier details/price list, order list with receive/repost, create/edit, reorder rules + suggestions); 140 backend / 320 frontend tests green |
 | 21. CRM & loyalty | `ERP.Modules.CRM` (`crm` schema): customers (`CUS-{sequence:D6}`, Ukrainian phone normalization, duplicate phone/email → 409, Active/Inactive/Blocked), append-only interaction timeline, loyalty accounts + ledger (Bronze/Silver/Gold/Platinum tiers with 0/3/5/7 % base discounts, 1 point = 1 UAH, redemption capped at 20 % of subtotal and the balance), discount rules (percent/fixed, tier/segment/min-amount/validity targeting, priority, soft delete), RFM scoring + LTV metrics recomputed from the `CustomerOrders` projection, Admin reconcile/metrics endpoints and an opt-in segment-refresh worker; Sales checkout now takes `customerId` + `redeemPoints`, persists the customer snapshot and price breakdown, and the read-only quote endpoint prices the order; post-commit handlers reserve/earn/restore points and sync statuses; `/crm` lazy frontend (customer list/card, discount rules, shared `CustomerPicker`) plus Sales order create/list integration; 222 backend / 416 frontend tests green |
 | 22. CQRS read models | `ERP.Modules.Analytics` gained `AnalyticsDbContext` (`analytics` schema: item, warehouse, stock-level, stock-movement and order read models + projection checkpoints). Dashboard/low-stock/stock/movement GETs moved to MediatR queries over the read models (no cross-context joins in the request path). `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent` and the post-commit order/purchase events feed idempotent projection handlers with a bounded queue and a stock-journal safety-net sweep (`Analytics:ProjectionMode=Background`; `Inline` in tests). Admin `/api/analytics/read-models/status|rebuild|reconcile` report and repair drift; rebuild is dependency-ordered and idempotent. Reads are eventually consistent, command responses carry the committed row, and `StockManagement` updates locally instead of reloading; 252 backend / 420 frontend tests green |
-| 23. Transactional outbox | `core."OutboxMessages"` + `IOutbox`/`Outbox` (the row is written on the business transaction) + `OutboxProcessor` polling publisher (fresh DI scope per message, `ProcessedAt`/`Retries`/`Error`, retry limit). Sales/Inventory/Catalog/Purchasing queue their post-commit events through it, while stock-critical order events stay transactional. Every consumer is idempotent and the Finance invoice header + lines are atomic. Admin `/api/core/outbox` (list/status/retry/process-now/cleanup) plus an outbox backlog in the read-model status. Delivery is at-least-once; no broker until the Stage 24+ migration; 273 backend / 420 frontend tests green |
+| 23. Transactional outbox | `core."OutboxMessages"` + `IOutbox`/`Outbox` (the row is written on the business transaction) + `OutboxProcessor` polling publisher (fresh DI scope per message, `ProcessedAt`/`Retries`/`Error`, retry limit). Sales/Inventory/Catalog/Purchasing queue their post-commit events through it, while stock-critical order events stay transactional. Every consumer is idempotent and the Finance invoice header + lines are atomic. Admin `/api/core/outbox` (list/status/retry/process-now/cleanup) plus an outbox backlog in the read-model status. Delivery is at-least-once; no broker until the Stage 30–38 migration; 273 backend / 420 frontend tests green |
 | 24. Interactive charts & dashboards | `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day|month` (order count + revenue per UTC bucket, cancelled excluded, whole-day `to`, 400 on a reversed range) and `GET /api/analytics/orders-by-warehouse` (per-warehouse count + revenue, count-descending) over the Stage 22 `OrderReadModels`. Frontend `chart.js` 4 + `ng2-charts` 10 behind the theme-aware `UiChart` (line/bar/pie palettes, axis/grid/legend/tooltip colours, skeleton/empty/error states), loaded with the lazy `/dashboard` chunk; revenue line chart with a `day`/`month` toggle, orders-by-warehouse doughnut, range selector (current month/3/6/12) on an inclusive UTC window, independent loading per chart and a 240px height cap below 640px; the dark-theme switch recolours charts live; 284 backend / 447 frontend tests green |
+| 25. Admin UI (users + outbox) | `UserStatus.Blocked` + blocked-login 403 and `UserAdminService` in Core, Admin-only `UsersController` (`GET /api/users` paged with search/status/role filters, `GET /api/users/{id}`, `PATCH .../activate|block|unblock|role` plus a unified `.../status`; self-block/self-role-change → 400, unknown id → 404). Lazy `/admin` area behind `adminGuard` (anonymous → login with `returnUrl`, other roles → dashboard) with the Admin-only «Користувачі»/«Черга повідомлень» sidebar links. `/admin/users` supports activation, blocking/unblocking, role changes in a modal, a read-only self row, filters and paging; `/admin/outbox` shows counters, a processed filter, payload viewer and retry/process-now/cleanup over the Stage 23 endpoints. Tests: 10 `UserAdminTests`, 4 guard tests, 12 `UserList` + 11 `OutboxList` specs; 295 backend / 480 frontend tests green |
 
 ## Getting Started
 
@@ -251,7 +272,7 @@ npm install
 npm start   # ng serve → http://localhost:4200
 ```
 
-Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `https://localhost:7001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`); new accounts are created as `PendingApproval` and must be activated before login (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
+Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`); the header shows the live user with logout. `ApiService` points at `https://localhost:7001/api` and `authInterceptor` attaches the token automatically. `scripts/seed-test-users.ps1` seeds test accounts (`admin/manager/worker@erp.local`); new accounts are created as `PendingApproval` and must be activated before login — an administrator approves them from `/admin/users` (`PATCH /api/users/{id}/activate`) or directly in the database (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
 
 ### 6. Run the tests
 
@@ -269,7 +290,7 @@ Base URL: `http://localhost:5001`
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | POST | `/api/auth/register` | — | `{ firstName, lastName, email, password, role }` (names required; `role`: 0=Admin, 1=Manager, 2=WarehouseWorker) → `202 { firstName, lastName, email, role, status }` **without a token**; creates a `PendingApproval` user (BCrypt hash), email must be unique |
-| POST | `/api/auth/login` | — | `{ email, password }` → `{ token, firstName, lastName, email, role }`; `403` while the account is `PendingApproval` |
+| POST | `/api/auth/login` | — | `{ email, password }` → `{ token, firstName, lastName, email, role }`; `403` while the account is `PendingApproval` or `Blocked` (Ukrainian message) |
 | GET | `/api/warehouses` | Admin, Manager | List warehouses |
 | GET | `/api/warehouses/{id}` | Admin, Manager | Warehouse by id |
 | POST | `/api/warehouses` | Admin, Manager | Create warehouse (validated: name 3–100 chars) |
@@ -297,6 +318,13 @@ Base URL: `http://localhost:5001`
 | POST | `/api/core/outbox/{id}/retry` | Admin | Requeue one row (clears `ProcessedAt`/`Error`/`Retries`); replaying a processed row is safe because consumers are idempotent; 404 for an unknown id |
 | POST | `/api/core/outbox/process-now` | Admin | Run one `OutboxProcessor` cycle immediately; returns `attempted` |
 | DELETE | `/api/core/outbox/processed?olderThanDays=7` | Admin | Delete processed rows older than N days (`0` = all; negative → 400) |
+| GET | `/api/users?search=&status=&role=&page=&pageSize=` | Admin | Paged accounts, newest first (`{ items, totalCount, page, pageSize }`); `search` matches email/first/last name; numeric `status` (0 Active, 1 PendingApproval, 2 Blocked) and `role` (0 Admin, 1 Manager, 2 WarehouseWorker) filters |
+| GET | `/api/users/{id}` | Admin | Account details; 404 when the id does not exist |
+| PATCH | `/api/users/{id}/activate` | Admin | Approve a pending account (`PendingApproval → Active`) |
+| PATCH | `/api/users/{id}/block` | Admin | Block an active or pending account; blocking yourself → 400 |
+| PATCH | `/api/users/{id}/unblock` | Admin | Restore a blocked account (`Blocked → Active`) |
+| PATCH | `/api/users/{id}/role` | Admin | `{ role }`; changing your own role → 400 |
+| PATCH | `/api/users/{id}/status` | Admin | `{ status }` — unified setter used by the admin table (`Active` activates or unblocks, `Blocked` blocks) |
 | GET | `/api/finance/invoices` | Admin,Manager | List invoices (filters: status, from, to, page, pageSize) |
 | GET | `/api/finance/invoices/{id}` | Admin,Manager | Invoice details |
 | GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Invoice line items |
@@ -353,7 +381,7 @@ Base URL: `http://localhost:5001`
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false. For the Admin UI, approve a pending account with `PATCH /api/users/{id}/activate`, browse `GET /api/users?status=1&page=1&pageSize=20`, then open `/admin/users` and `/admin/outbox` (`POST /api/core/outbox/process-now` runs a publish cycle immediately).
 
 ## Configuration Notes
 
@@ -413,6 +441,6 @@ Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/S
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–24 implemented, Stages 25–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–25 implemented, Stages 26–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

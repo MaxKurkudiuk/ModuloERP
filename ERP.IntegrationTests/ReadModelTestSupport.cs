@@ -15,6 +15,13 @@ namespace ERP.IntegrationTests;
 // asserts on deltas or on its own ids, never on absolute table counts.
 internal static class ReadModelTestSupport
 {
+    /// <summary>
+    /// Password used by every test account — both the role logins in
+    /// <see cref="TestFixture"/> and per-test registrations. The accounts live
+    /// in the throwaway Testcontainers database, so this is not a secret.
+    /// </summary>
+    public const string TestPassword = "Erp_Test123!";
+
     public static string NewTag() => Guid.NewGuid().ToString("N")[..12];
 
     public static async Task LoginAsManagerAsync(TestFixture fixture, HttpClient client)

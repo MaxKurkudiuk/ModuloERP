@@ -128,7 +128,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsManagerAsync()
     {
         var email = $"manager-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
@@ -154,7 +154,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsAdminAsync()
     {
         var email = $"admin-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
@@ -178,7 +178,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsWarehouseWorkerAsync()
     {
         var email = $"worker-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
@@ -356,6 +356,19 @@ public class TestFixture : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
         var user = await db.Users.SingleAsync(u => u.Email == email);
         user.Status = UserStatus.Active;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Sets an account status directly (Stage 25). Used before the admin API
+    /// exists in tests; later stages drive this through <c>UsersController</c>.
+    /// </summary>
+    public async Task SetUserStatusAsync(string email, UserStatus status)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Email == email);
+        user.Status = status;
         await db.SaveChangesAsync();
     }
 }
