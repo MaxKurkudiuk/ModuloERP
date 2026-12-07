@@ -13,6 +13,13 @@ describe('ADMIN_ROUTES', () => {
     expect(users?.component).toBeDefined();
   });
 
+  it('mounts the outbox page under /admin/outbox', () => {
+    const outbox = route('outbox');
+    expect(outbox).toBeDefined();
+    expect(outbox?.title).toBe('Черга повідомлень');
+    expect(outbox?.component).toBeDefined();
+  });
+
   it('redirects /admin to the user list', () => {
     const empty = route('');
     expect(empty?.redirectTo).toBe('users');

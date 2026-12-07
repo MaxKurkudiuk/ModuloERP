@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–5 done
+## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–6 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -32,8 +32,9 @@ gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a reg
 covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Step 3 shipped the
 Admin-only `UsersController` plus 10 `UserAdminTests`; Step 4 added the lazy `/admin` area,
 the `UserList` page with filters/paging/actions plus the Admin-only sidebar item; Step 5 added
-`adminGuard` (non-admins go to the dashboard, anonymous to login). Step 6
-pending — the outbox page).
+`adminGuard` (non-admins go to the dashboard, anonymous to login); Step 6 added the
+`/admin/outbox` page with counters, payload viewer and retry/process-now/cleanup. Only the
+documentation/final-verification block and the manual E2E remain).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
@@ -137,6 +138,28 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - No 403 page: the UI redirects, while `/api/users/*` and `/api/core/outbox/*` return 403 for
   non-admins (already covered by `UserAdminTests` and `OutboxAdminTests`).
 - Full frontend suite **468/468**; `npx ng build` clean.
+
+### Step 6 — outbox admin page (2026-12-07, uncommitted)
+
+- `features/admin/models/outbox.models.ts`: `OutboxMessage`, `OutboxPage`, `OutboxStatus`,
+  `OutboxQuery`, `OutboxProcessNowResult`, `OutboxCleanupResult`; `status` is the backend's
+  derived string (`Processed`/`Failed`/`Pending`), dates are ISO strings.
+- `features/admin/utils/outbox-labels.ts`: Ukrainian status labels/badges and
+  `shortEventType` (`ERP.Core.Events.OrderCreatedEvent` → `OrderCreatedEvent`).
+- `features/admin/services/outbox.ts`: `getMessages`, `getStatus`, `retry`, `processNow`,
+  `deleteProcessed` (`?olderThanDays=` inline because `ApiService.delete` takes no query map).
+- `features/admin/pages/outbox-list/` (`OutboxList` + HTML/CSS): five status cards
+  (pending/failed/processed/last delivery/checked), processed filter (`Усі`/`Необроблені`/
+  `Оброблені`), 20-per-page paging, `erp-table` rows with status badges and error text,
+  payload modal with pretty-printed monospace JSON (`.outbox-payload` built from design
+  tokens), retry confirmation (processed rows warn about redelivery/idempotency),
+  «Обробити зараз» (toast with `attempted`), «Очистити оброблені» (days input, default 7,
+  `0` = all, validation ≥ 0), skeleton/empty/error states and reloads after every action.
+- `admin.routes.ts`: `/admin/outbox` (`title: 'Черга повідомлень'`); sidebar gained
+  `nav-admin-outbox` under the existing Admin-only block.
+- No backend changes — the Stage 23 endpoints and their 401/403 coverage were reused.
+- Tests: `outbox-list.spec.ts` (11), `admin.routes.spec.ts` grew to 3, `sidebar.spec.ts`
+  now checks both admin links. Full frontend suite **480/480**; `npx ng build` clean.
 
 ## Stage 23 — Transactional Outbox
 

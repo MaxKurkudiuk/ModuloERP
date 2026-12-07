@@ -45,16 +45,20 @@ describe('Sidebar', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it('shows the admin users link only for an administrator', () => {
+  it('shows the admin links only for an administrator', () => {
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
 
     setRole('Admin');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).not.toBeNull();
 
     setRole('Manager');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
 
     setRole('WarehouseWorker');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
   });
 });
