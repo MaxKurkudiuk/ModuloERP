@@ -83,23 +83,34 @@
 
 ## 🎮 Крок 3. Бекенд: `UsersController` (Admin API)
 
-* [ ] Створити `ERP.API/Controllers/UsersController.cs`:
+* [x] Створити `ERP.API/Controllers/UsersController.cs`:
   ```csharp
   [ApiController]
   [Route("api/users")]
   [Authorize(Roles = "Admin")]
   public class UsersController(...) : ControllerBase
   ```
-* [ ] Ендпоінти:
+* [x] Ендпоінти:
   * `GET /api/users?page=&pageSize=&search=&status=&role=` → `PagedResult<UserListDto>`;
   * `GET /api/users/{id:int}` → `UserDetailsDto` (404 якщо не знайдено);
-  * `PATCH /api/users/{id:int}/activate` → 200 / 400 якщо користувач уже активний або не знайдено;
-  * `PATCH /api/users/{id:int}/block` → 200 / 400 якщо неможливо заблокувати себе або не знайдено;
-  * `PATCH /api/users/{id:int}/unblock` → 200 / 400 якщо не заблокований;
-  * `PATCH /api/users/{id:int}/role` → 200 / 400 якщо неможливо змінити роль себе або не знайдено.
-* [ ] Всі відповіді помилок — українською (`ValidationProblem`, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
-* [ ] Додати SWAGGER-опис для ендпоінтів.
-* [ ] Перевірити, що `WarehouseWorker`/`Manager`negative не мають доступу (403).
+  * `PATCH /api/users/{id:int}/activate` → 200; 400 «вже активний», 404 для невідомого id;
+  * `PATCH /api/users/{id:int}/block` → 200; 400 на самоблокування/вже заблокований, 404;
+  * `PATCH /api/users/{id:int}/unblock` → 200; 400 якщо не заблокований, 404;
+  * `PATCH /api/users/{id:int}/role` → 200; 400 на самозміну/невідому роль, 404;
+  * `PATCH /api/users/{id:int}/status` — додатковий уніфікований сетер для таблиці
+    (`Active` активує або розблоковує, `Blocked` блокує), використовує
+    `UpdateUserStatusDto`/`UpdateUserStatusValidator` з Кроку 2.
+* [x] Всі відповіді помилок — українською (`ValidationProblem` для тіла,
+  `KeyNotFoundException` → 404 і `InvalidOperationException` → 400 через
+  `ExceptionHandlingMiddleware`, `detail` містить український текст).
+* [x] XML-`<summary>` для контролера й кожного ендпоінта (як в `OutboxesController`).
+  Окремих `[SwaggerOperation]` у репо немає; підключення XML-файлу в Swashbuckle
+  (`IncludeXmlComments`) лишається repo-wide рішенням і тут не вмикалося.
+* [x] `WarehouseWorker`/`Manager` → 403, анонім → 401 (тест `Endpoints_RequireAdminRole`).
+* [x] `ERP.IntegrationTests/UserAdminTests.cs` (10 тестів): фільтри/пагінація/поля списку,
+  деталі + 404, активація з наступним логіном, block→403→unblock→200, уніфікований
+  `/status` (activate/block/unblock), зміна ролі, самоблокування/самозміна ролі → 400,
+  404 на всі мутації з невідомим id, 400 + українські тексти для некоректних тіл.
 
 ---
 
@@ -168,7 +179,7 @@
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `UserAdminTests`:
+* [x] `UserAdminTests` (10 тестів, усі зелені):
   * `GET /api/users` повертає сторінку користувачів із правильними полями;
   * фільтри за статусом/роллю/пошуком працюють;
   * пагінація (`page`, `pageSize`) відповідає загальному зразку;
@@ -180,7 +191,7 @@
   * невідомий `id` → 404;
   * анонім → 401; `Manager`/`WarehouseWorker` → 403;
   * українські тексти помилок.
-* [ ] Оновити `RegistrationTests` / `LoginTests` (якщо потрібно) для нового статусу `Blocked`.
+* [x] `RegistrationTests` оновлено ще в Кроці 1 (тест на `Blocked` + український `403`).
 * [ ] Outbox-ендпоінти вже покриті `OutboxAdminTests` (Stage 23): список/фільтр, статус, retry, process-now, cleanup і 401/403. Нових backend-тестів сторінка не потребує — за потреби додати лише тест маршруту/DI.
 * [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні email-префікси, без абсолютних COUNT.
 

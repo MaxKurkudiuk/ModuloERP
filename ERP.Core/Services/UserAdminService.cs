@@ -86,7 +86,7 @@ public sealed class UserAdminService(CoreDbContext db) : IUserAdminService
 
         if (user.Status == UserStatus.Active)
         {
-            throw new InvalidOperationException("Користувач уже активний.");
+            throw new InvalidOperationException("Користувач вже активний.");
         }
 
         if (user.Status == UserStatus.Blocked)
@@ -113,7 +113,7 @@ public sealed class UserAdminService(CoreDbContext db) : IUserAdminService
 
         if (user.Status == UserStatus.Blocked)
         {
-            throw new InvalidOperationException("Користувач уже заблокований.");
+            throw new InvalidOperationException("Користувач вже заблокований.");
         }
 
         user.Status = UserStatus.Blocked;

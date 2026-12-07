@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–2 done
+## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–3 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -29,8 +29,9 @@ README/`ERP.API.http` updated; routing/navigation confirmed with no new route; m
 E2E passed 2026-12-06).
 Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done: `UserStatus`
 gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
-covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Steps 3–6 pending —
-`UsersController`, the lazy `/admin` area, guards, and the outbox page).
+covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Step 3 shipped the
+Admin-only `UsersController` plus 10 `UserAdminTests`; Steps 4–6 pending — the lazy `/admin`
+area, guards, and the outbox page).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
@@ -72,6 +73,27 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   (400) with a Ukrainian `detail`.
 - `ERP.API/Extensions/CoreExtension.cs`: `AddScoped<IUserAdminService, UserAdminService>()`.
 - `dotnet build ERP.API` clean (0 warnings, 0 errors). Endpoints and HTTP tests land in Step 3.
+
+### Step 3 — Admin `UsersController` and HTTP tests (2026-12-06, uncommitted)
+
+- `ERP.API/Controllers/UsersController.cs`: `[Authorize(Roles = "Admin")]` on
+  `api/users`; `GET` (paged/filtered), `GET {id}` (404), `PATCH {id}/activate|block|unblock|role`
+  and an extra unified `PATCH {id}/status` (uses the Step 2 `UpdateUserStatusDto`, so the
+  validator is not dead code). Self-block/self-role-change → 400; unknown id → 404 via
+  `KeyNotFoundException`; invalid bodies → `ValidationProblem` with Ukrainian messages. XML
+  `<summary>` docs on the controller and each action, matching `OutboxesController`; repo-wide
+  `IncludeXmlComments` was not enabled.
+- `ERP.IntegrationTests/UserAdminTests.cs` (10 tests, all green): 401 anonymous / 403
+  Manager+Worker, list fields/filters/paging, details + 404, activate→login OK (second
+  activate → 400 «вже активний»), block→login 403→unblock→login OK, unified `/status`
+  activate/block/unblock, role change, self-block/self-role 400, 404 on every mutation with
+  an unknown id, 400 + Ukrainian text for invalid/missing bodies.
+- Fixed the service wording «уже» → «вже» in the two transition messages after the first
+  focused run flagged the typo.
+- `ERP.IntegrationTests/ReadModelTestSupport.cs` now owns `TestPassword` (`Erp_Test123!`);
+  `TestFixture`, `RegistrationTests`, `ProfileTests`, `UpdateProfileTests`, `OrderStatusTests`
+  and `UserAdminTests` reference it instead of repeating the literal.
+- Focused run 10/10; the full suite runs before the commit.
 
 ## Stage 23 — Transactional Outbox
 
