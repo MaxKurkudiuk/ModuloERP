@@ -116,33 +116,39 @@
 
 ## 🎨 Крок 4. Frontend: lazy-loaded `admin` функціональна область
 
-* [ ] Створити `erp-frontend/src/app/features/admin/admin.routes.ts`:
+* [x] Створити `erp-frontend/src/app/features/admin/admin.routes.ts`:
   ```ts
   export const ADMIN_ROUTES: Routes = [
+    { path: '', redirectTo: 'users', pathMatch: 'full' },
     { path: 'users', title: 'Користувачі', component: UserList },
   ];
   ```
-* [ ] Додати маршрут у `app.routes.ts`:
+  (порожній `/admin` веде на список; guard для Admin додається в Кроці 5).
+* [x] Додати маршрут у `app.routes.ts`:
   ```ts
   {
     path: 'admin',
     loadChildren: () => import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),
-    canActivate: [authGuard],
-    // можна додати canMatch/guard для Admin лише
+    // canActivate: [adminGuard] — Крок 5
   }
   ```
-* [ ] Створити `UserList` сторінку (`erp-frontend/src/app/features/admin/pages/user-list/user-list.ts` + `.html`):
-  * таблиця `UiTable` із стовпцями: Email, Ім'я/Прізвище (DisplayName), Роль, Статус, Дата реєстрації, Дії;
+* [x] Створити `UserList` сторінку (`erp-frontend/src/app/features/admin/pages/user-list/user-list.ts` + `.html`):
+  * таблиця `erp-table` із стовпцями: Email, Ім'я (DisplayName), Роль, Статус, Дата реєстрації, Дії
+    (`UiTable` не використано: він рендерить лише текст і одну спільну комірку дій, а рядку
+    потрібні бейджі та різні дії за статусом — як у `customer-list`/`discount-list`);
   * фільтри: пошук за email/ім'ям, статус (`Active`/`PendingApproval`/`Blocked`), роль;
   * пагінація за зразком інших списків проєкту;
   * дії у рядку:
     - «Активувати» (для `PendingApproval`);
-    - «Заблокувати» / «Розблокувати» (для `Active`/`Blocked`);
-    - зміна ролі (drop-down або модалка: `Admin`/`Manager`/`WarehouseWorker`);
-  * модалка підтвердження для блокування/зміни ролі (через `UiModal`);
+    - «Заблокувати» (для `Active`) через модалку підтвердження / «Розблокувати» (для `Blocked`);
+    - «Змінити роль» через `UiModal` із вибором `Admin`/`Manager`/`WarehouseWorker`;
+    - власний рядок адміністратора показує «Ваш акаунт» без дій (бекенд і так відхиляє їх);
   * toast-повідомлення після успішної дії (українською).
-* [ ] Додати пункт «Користувачі» у сайдбар (`AppLayout` або відповідний компонент меню), видимий лише для `Admin`; активний стан при `/admin/users`.
-* [ ] Модель користувача у фронтенд (`user.models.ts` або в межах `admin`): `UserListItem`, `UserRole`, `UserStatus` — camelCase, числові enum (без `JsonStringEnumConverter` на бекенді).
+* [x] Додати пункт «Користувачі» у сайдбар (`Sidebar`), видимий лише для `Admin`; активний
+  стан при `/admin/users`.
+* [x] Модель користувача у фронтенд (`features/admin/models/user.models.ts`): `UserListItem`,
+  `UserDetails`, `UserQuery`, `UserRole`, `UserStatus` — camelCase, числові enum (без
+  `JsonStringEnumConverter` на бекенді).
 
 ---
 

@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–3 done
+## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–4 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -30,8 +30,9 @@ E2E passed 2026-12-06).
 Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done: `UserStatus`
 gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
 covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Step 3 shipped the
-Admin-only `UsersController` plus 10 `UserAdminTests`; Steps 4–6 pending — the lazy `/admin`
-area, guards, and the outbox page).
+Admin-only `UsersController` plus 10 `UserAdminTests`; Step 4 added the lazy `/admin` area,
+the `UserList` page with filters/paging/actions plus the Admin-only sidebar item; Steps 5–6
+pending — the Admin route guard and the outbox page).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
@@ -94,6 +95,32 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   `TestFixture`, `RegistrationTests`, `ProfileTests`, `UpdateProfileTests`, `OrderStatusTests`
   and `UserAdminTests` reference it instead of repeating the literal.
 - Focused run 10/10; the full suite runs before the commit.
+
+### Step 4 — lazy `/admin` area and the user list (2026-12-07, uncommitted)
+
+- `features/admin/models/user.models.ts`: `UserRole` (0 Admin, 1 Manager, 2 WarehouseWorker),
+  `UserStatus` (0 Active, 1 PendingApproval, 2 Blocked), `UserListItem`, `UserDetails`,
+  `UserQuery`, `UpdateUserRoleRequest` and a local `PagedResult<T>` — camelCase, numeric enums
+  because the API still has no `JsonStringEnumConverter`.
+- `features/admin/utils/user-labels.ts`: `USER_ROLES`/`USER_STATUSES` dropdown order and the
+  Ukrainian role/status labels + badge variants («Адміністратор», «Менеджер», «Комірник»;
+  «Активний», «Очікує підтвердження», «Заблокований»).
+- `features/admin/services/admin-users.ts`: `getUsers` (`search/status/role/page/pageSize`),
+  `activate`, `block`, `unblock`, `updateRole`; all go through `ApiService`.
+- `features/admin/pages/user-list/` (`UserList` + HTML/CSS): toolbar search/status/role,
+  server paging (20/page), `erp-table` rows with role and status badges, row actions —
+  «Активувати», «Заблокувати» (confirmation `UiModal`), «Розблокувати», «Змінити роль»
+  (`UiModal` with a role select) — and a read-only «Ваш акаунт» on the current admin row.
+  Toasts reuse the global `ToastService`; empty/loading/error states match other lists.
+  `UiTable` was not used because it only renders text plus one shared action cell.
+- `features/admin/admin.routes.ts`: `/admin` → redirect to `users`, `/admin/users`
+  (`title: 'Користувачі'`). `app.routes.ts` mounts it lazily inside the `authGuard`ed
+  `AppLayout`; the Admin-only guard lands in Step 5.
+- `layout/sidebar`: new `nav-admin-users` link rendered only when `isAdmin()`, active on
+  `/admin/users`.
+- Tests: `user-list.spec.ts` (12), `admin.routes.spec.ts` (2), `sidebar.spec.ts` extended
+  with role visibility (2). Focused run 16/16; full frontend suite **464/464** and
+  `npx ng build` clean (new lazy `admin-routes` chunk).
 
 ## Stage 23 — Transactional Outbox
 
