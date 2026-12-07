@@ -1,0 +1,257 @@
+<div id="page-outbox" class="erp-page">
+  <div class="erp-page-header">
+    <div>
+      <h2 id="heading-outbox" class="erp-page-title">Черга повідомлень</h2>
+      <p class="erp-muted">
+        Стан транзакційного outbox: необроблені, невдалі та архівні повідомлення.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <app-ui-button id="btn-refresh-outbox" variant="secondary" (click)="refresh()">
+        Оновити
+      </app-ui-button>
+      <app-ui-button
+        id="btn-process-now"
+        variant="secondary"
+        [isLoading]="isProcessing()"
+        [disabled]="isProcessing()"
+        (click)="processNow()"
+      >
+        Обробити зараз
+      </app-ui-button>
+      <app-ui-button id="btn-cleanup-processed" variant="danger" (click)="openCleanup()">
+        Очистити оброблені
+      </app-ui-button>
+    </div>
+  </div>
+
+  @if (loadError()) {
+    <p id="error-outbox" class="erp-alert erp-alert--error">{{ loadError() }}</p>
+  }
+
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div id="kpi-outbox-pending" class="erp-card">
+      <p class="erp-kpi-label">Необроблені</p>
+      <p class="erp-kpi-value">{{ status()?.pending ?? '—' }}</p>
+    </div>
+    <div id="kpi-outbox-failed" class="erp-card">
+      <p class="erp-kpi-label">З помилкою</p>
+      <p class="erp-kpi-value erp-text-danger">{{ status()?.failed ?? '—' }}</p>
+    </div>
+    <div id="kpi-outbox-processed" class="erp-card">
+      <p class="erp-kpi-label">Оброблені</p>
+      <p class="erp-kpi-value">{{ status()?.processed ?? '—' }}</p>
+    </div>
+    <div id="kpi-outbox-last-processed" class="erp-card">
+      <p class="erp-kpi-label">Остання доставка</p>
+      <p class="erp-value">{{ dateTime(status()?.lastProcessedAt ?? null) }}</p>
+    </div>
+    <div id="kpi-outbox-checked" class="erp-card">
+      <p class="erp-kpi-label">Перевірено</p>
+      <p class="erp-value">{{ dateTime(status()?.checkedAt ?? null) }}</p>
+    </div>
+  </div>
+
+  <form id="form-outbox-filter" (ngSubmit)="applyFilters()" class="erp-toolbar">
+    <div>
+      <label class="erp-label" for="select-outbox-processed">Стан</label>
+      <select
+        id="select-outbox-processed"
+        [value]="processedFilterValue()"
+        (change)="onProcessedChange($event)"
+        class="erp-field w-48"
+      >
+        <option value="">Усі</option>
+        <option value="false">Необроблені</option>
+        <option value="true">Оброблені</option>
+      </select>
+    </div>
+    <button id="btn-show-outbox" type="submit" class="erp-btn erp-btn--primary">
+      Показати
+    </button>
+  </form>
+
+  @if (isLoading()) {
+    <div id="loading-outbox" class="space-y-2">
+      <div class="erp-skeleton h-4 w-1/3"></div>
+      <div class="erp-skeleton h-4 w-2/3"></div>
+      <div class="erp-skeleton h-4 w-1/2"></div>
+    </div>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-outbox" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Тип події</th>
+            <th class="erp-th erp-th--center">Статус</th>
+            <th class="erp-th">Створено</th>
+            <th class="erp-th">Оброблено</th>
+            <th class="erp-th erp-th--right">Спроби</th>
+            <th class="erp-th">Помилка</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (row of rows(); track row.id) {
+            <tr class="erp-tr">
+              <td class="erp-td">{{ typeLabel(row.type) }}</td>
+              <td class="erp-td erp-td--center">
+                <span
+                  [id]="'status-outbox-' + row.id"
+                  class="erp-badge"
+                  [class]="statusBadge(row.status)"
+                >
+                  {{ statusLabel(row.status) }}
+                </span>
+              </td>
+              <td class="erp-td">{{ dateTime(row.occurredAt) }}</td>
+              <td class="erp-td">{{ dateTime(row.processedAt) }}</td>
+              <td class="erp-td erp-td--right">{{ row.retries }} / {{ row.maxRetries }}</td>
+              <td class="erp-td outbox-error" [title]="row.error ?? ''">
+                {{ errorText(row.error) }}
+              </td>
+              <td class="erp-td">
+                <button
+                  [id]="'btn-outbox-payload-' + row.id"
+                  type="button"
+                  (click)="openPayload(row)"
+                  class="erp-link"
+                >
+                  Payload
+                </button>
+                <button
+                  [id]="'btn-outbox-retry-' + row.id"
+                  type="button"
+                  [disabled]="isRetrying()"
+                  (click)="askRetry(row)"
+                  class="erp-link ml-3 disabled:opacity-60"
+                >
+                  Повторити
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-outbox" colspan="7" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (totalCount() > pageSize) {
+      <div id="pagination-outbox" class="erp-text flex items-center justify-between">
+        <span>{{ rangeLabel() }}</span>
+        <div class="flex gap-2">
+          <app-ui-button
+            id="btn-outbox-prev"
+            variant="secondary"
+            [disabled]="page() === 1"
+            (click)="previousPage()"
+          >
+            ← Назад
+          </app-ui-button>
+          <app-ui-button
+            id="btn-outbox-next"
+            variant="secondary"
+            [disabled]="page() >= totalPages()"
+            (click)="nextPage()"
+          >
+            Далі →
+          </app-ui-button>
+        </div>
+      </div>
+    }
+  }
+</div>
+
+<app-ui-modal id="modal-outbox-payload" [(isOpen)]="showPayloadModal" title="Payload повідомлення">
+  <div class="space-y-3">
+    <p class="erp-muted">
+      {{ typeLabel(payloadTarget()?.type ?? '') }} · {{ payloadTarget()?.id }}
+    </p>
+    <pre id="outbox-payload-json" class="outbox-payload">{{ payloadJson() }}</pre>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-close-outbox-payload"
+        variant="secondary"
+        (click)="showPayloadModal.set(false)"
+      >
+        Закрити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal id="modal-outbox-retry" [(isOpen)]="showRetryModal" title="Повторити доставку?">
+  <div class="space-y-4">
+    <p class="erp-text">
+      {{ typeLabel(retryTarget()?.type ?? '') }}. {{ retryMessage() }}
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-outbox-retry"
+        variant="secondary"
+        (click)="showRetryModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-outbox-retry"
+        [isLoading]="isRetrying()"
+        [disabled]="isRetrying()"
+        (click)="confirmRetry()"
+      >
+        Повторити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-outbox-cleanup"
+  [(isOpen)]="showCleanupModal"
+  title="Очистити оброблені повідомлення?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      Буде видалено оброблені повідомлення, старші за вказану кількість днів.
+      Значення 0 видаляє всі оброблені повідомлення.
+    </p>
+    <div>
+      <label class="erp-label" for="input-outbox-cleanup-days">Старші за, днів</label>
+      <input
+        id="input-outbox-cleanup-days"
+        type="number"
+        min="0"
+        step="1"
+        class="erp-field w-40"
+        [value]="cleanupDays() ?? ''"
+        (input)="onCleanupDaysInput($event)"
+      />
+      @if (cleanupError()) {
+        <p id="error-outbox-cleanup" class="erp-field-error">{{ cleanupError() }}</p>
+      }
+    </div>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-outbox-cleanup"
+        variant="secondary"
+        (click)="showCleanupModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-outbox-cleanup"
+        variant="danger"
+        [isLoading]="isCleaning()"
+        [disabled]="isCleaning()"
+        (click)="confirmCleanup()"
+      >
+        Очистити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
