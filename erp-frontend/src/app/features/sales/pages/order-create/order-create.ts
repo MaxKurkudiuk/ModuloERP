@@ -37,6 +37,10 @@ import { CrmService } from '../../../crm/services/crm';
 import { StockRow, Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
 import { isHttpError, readErrorMessage } from '../../../../core/utils/http-error';
+import {
+  AutocompleteOption,
+  UiAutocomplete,
+} from '../../../../shared/components/ui-autocomplete/ui-autocomplete';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { formatMoney, formatQuantity } from '../../../../shared/utils/format';
@@ -50,6 +54,9 @@ import { SalesService } from '../../services/sales';
 interface OrderItemForm {
   itemId: FormControl<number | null>;
   quantity: FormControl<number>;
+  // Stage 26: the visible autocomplete text. Not sent to the API and not part
+  // of the draft — `itemId` remains the source of truth for the order line.
+  search: FormControl<string>;
 }
 
 // Stage 21.9: the order is priced by CRM. The form only carries the customer
@@ -58,7 +65,7 @@ interface OrderItemForm {
 // re-quotes authoritatively on save.
 @Component({
   selector: 'app-order-create',
-  imports: [ReactiveFormsModule, UiButton, UiInput, CustomerPicker],
+  imports: [ReactiveFormsModule, UiAutocomplete, UiButton, UiInput, CustomerPicker],
   templateUrl: './order-create.html',
   styleUrl: './order-create.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -244,6 +251,7 @@ export class OrderCreate implements OnInit {
             nonNullable: true,
             validators: [Validators.required, Validators.min(1)],
           }),
+          search: this.fb.control('', { nonNullable: true }),
         },
         { validators: this.itemRowValidator },
       ),
@@ -257,7 +265,7 @@ export class OrderCreate implements OnInit {
     }
   }
 
-  // Catalog for one dropdown row: items already picked in *other* rows are
+  // Catalog for one autocomplete row: items already picked in *other* rows are
   // excluded, so the same product can't be added twice (bump quantity instead).
   availableCatalog(exceptIndex: number): CatalogItem[] {
     const taken = new Set(
@@ -267,6 +275,71 @@ export class OrderCreate implements OnInit {
         .filter((id) => id != null),
     );
     return this.catalog().filter((c) => !taken.has(c.id));
+  }
+
+  // Stage 26: options for the row autocomplete. Labels carry code, name, price
+  // and the warehouse balance; out-of-stock items stay visible but disabled.
+  itemOptions(exceptIndex: number): AutocompleteOption[] {
+    return this.availableCatalog(exceptIndex).map((item) => ({
+      id: item.id,
+      label: this.optionLabel(item),
+      disabled: this.isOutOfStock(item.id),
+    }));
+  }
+
+  onItemSelect(index: number, itemId: AutocompleteOption['id']): void {
+    const id = Number(itemId);
+    const row = this.itemsFormArray.at(index);
+    row.controls.itemId.setValue(id);
+    row.controls.itemId.markAsTouched();
+    row.controls.search.setValue(this.itemSearchLabel(id), { emitEvent: false });
+  }
+
+  // Typing invalidates a previous pick: keeping the old itemId would let the
+  // user submit a product the visible text no longer matches.
+  onItemSearch(index: number, text: string): void {
+    const row = this.itemsFormArray.at(index);
+    row.controls.search.setValue(text, { emitEvent: false });
+    const selectedId = row.controls.itemId.value;
+    if (selectedId !== null && text !== this.itemSearchLabel(selectedId)) {
+      row.controls.itemId.setValue(null);
+    }
+  }
+
+  itemSearchLabel(itemId: number): string {
+    const item = this.catalog().find((c) => c.id === itemId);
+    return item ? `${item.code} · ${item.name}` : '';
+  }
+
+  // Price/stock hint under a picked row, or null while the row is empty.
+  stockHint(index: number): string | null {
+    const itemId = this.itemsFormArray.at(index).controls.itemId.value;
+    if (itemId === null) {
+      return null;
+    }
+    const item = this.catalog().find((c) => c.id === itemId);
+    if (!item) {
+      return null;
+    }
+    const price = `Ціна: ${this.money(item.basePrice)}`;
+    const available = this.availableOf(itemId);
+    if (available === null) {
+      return price;
+    }
+    return available === 0
+      ? `${price} · Немає в наявності`
+      : `${price} · В наявності: ${this.quantity(available)}`;
+  }
+
+  private optionLabel(item: CatalogItem): string {
+    const base = `${item.code} · ${item.name} — ${this.money(item.basePrice)}`;
+    const available = this.availableOf(item.id);
+    if (available === null) {
+      return base;
+    }
+    return available === 0
+      ? `${base} (немає в наявності)`
+      : `${base} (в наявності: ${this.quantity(available)})`;
   }
 
   // Stock ceiling for a row, for the "Максимум: N" hint.

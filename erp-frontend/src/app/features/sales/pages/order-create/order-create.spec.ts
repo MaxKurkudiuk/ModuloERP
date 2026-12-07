@@ -436,4 +436,54 @@ describe('OrderCreate', () => {
       'Неактивний клієнт не може оформлювати замовлення.',
     );
   });
+
+  it('renders the product autocomplete instead of a select', () => {
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-ui-autocomplete')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('select#item-0')).toBeNull();
+  });
+
+  it('fills the row from an autocomplete selection and shows a stock hint', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.form.controls.warehouseId.setValue(1);
+    component.stocks.set([{ ...STOCK_45, itemName: 'Ноутбук' }]);
+
+    component.onItemSelect(0, 4);
+
+    const row = component.itemsFormArray.at(0);
+    expect(row.controls.itemId.value).toBe(4);
+    expect(row.controls.search.value).toBe('SKU-001 · Ноутбук');
+    expect(normalizeSpaces(component.stockHint(0) ?? '')).toBe(
+      'Ціна: 100 ₴ · В наявності: 45',
+    );
+  });
+
+  it('clears a picked item when the autocomplete text changes', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.onItemSelect(0, 4);
+
+    component.onItemSearch(0, 'SKU-001 · Ноутбук');
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBe(4);
+
+    component.onItemSearch(0, 'SKU-002');
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBeNull();
+  });
+
+  it('marks out-of-stock products as disabled autocomplete options', () => {
+    component.catalog.set([
+      { id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 },
+      { id: 5, code: 'SKU-002', name: 'Миша', basePrice: 50 },
+    ]);
+    component.form.controls.warehouseId.setValue(1);
+    component.stocks.set([STOCK_45]);
+
+    const options = component.itemOptions(0);
+
+    expect(options.map((option) => option.id)).toEqual([4, 5]);
+    expect(options[0].disabled).toBe(false);
+    expect(normalizeSpaces(options[0].label)).toContain('(в наявності: 45)');
+    expect(options[1].disabled).toBe(true);
+    expect(normalizeSpaces(options[1].label)).toContain('(немає в наявності)');
+  });
 });

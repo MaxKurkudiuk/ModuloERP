@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–6 done
+## Current work: Stage 26 — Sales OrderCreate UX, Step 1 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -36,7 +36,38 @@ sidebar item; Step 5 added `adminGuard` (non-admins go to the dashboard, anonymo
 login); Step 6 added the `/admin/outbox` page with counters, payload viewer and
 retry/process-now/cleanup; the final block updated `README.md`/`ERP.API.http` and ran the
 verification (295 backend / 480 frontend, HTTP E2E 25/25).
+Stage 26 plan: `Docs/Stages/Stage 26_Sales-UX-OrderCreate-Plan.md` (Step 1 done: new shared
+`UiAutocomplete` with local name/SKU filtering and keyboard navigation; the product `<select>`
+on `/sales/create` is replaced by it, with out-of-stock options disabled and a price/stock hint.
+Step 2 will add the Local Storage draft).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 26 — Sales UX (OrderCreate)
+
+### Step 1 — product autocomplete (2026-12-07, uncommitted)
+
+- `shared/components/ui-autocomplete/` (`UiAutocomplete` + HTML + spec): controlled component —
+  `value` is the visible text, `valueChange` fires per keystroke, `selectItem(id)` fires on a
+  pick. `options` are `{ id, label, disabled? }`; the list filters case-insensitively over the
+  labels (name/SKU), opens on focus/typing, closes on select, Tab/blur, Esc or an outside
+  mousedown. Arrow keys move over enabled options only and wrap; Enter selects and never
+  submits the surrounding form. IDs follow `{id}-input`, `{id}-list`, `{id}-option-{id}`.
+- `styles.css`: `.erp-menu-item--active` reads `--erp-row-hover`; disabled options get
+  `opacity-55` + `not-allowed`. The dropdown reuses `erp-dropdown`/`erp-menu-item`, so it is
+  theme-safe without new colours.
+- `order-create.ts`: each item row gained a non-persisted `search` control;
+  `itemOptions(i)` builds labels (`code · name — price (в наявності: N)` / `(немає в
+  наявності)`), `onItemSelect` fills `itemId` + the short label, `onItemSearch` clears a stale
+  `itemId` when the text no longer matches, and `stockHint(i)` renders `Ціна … · В наявності …`.
+  `availableCatalog(i)` still excludes products picked in other rows.
+- `order-create.html`: the product `<select>` is replaced by `<app-ui-autocomplete>` plus the
+  stock hint and an inline «Оберіть товар зі списку» error. `itemId` stays required and empty
+  rows are still dropped on save.
+- Deviation from the plan wording: open/active state and filtering live inside
+  `UiAutocomplete` (per-row host state and an `availableCatalog` query argument would
+  duplicate the same filter); behaviour and tests match the checklist.
+- Tests: `ui-autocomplete.spec.ts` (11) + 4 new `order-create.spec.ts` cases; full frontend
+  suite **495/495** (60 files); `npx ng build` clean.
 
 ## Stage 25 — Admin UI (users + outbox)
 
@@ -162,7 +193,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Tests: `outbox-list.spec.ts` (11), `admin.routes.spec.ts` grew to 3, `sidebar.spec.ts`
   now checks both admin links. Full frontend suite **480/480**; `npx ng build` clean.
 
-### Final docs and verification (2026-12-07, uncommitted)
+### Final docs and verification (2026-12-07, committed `3ed6818`)
 
 - `README.md`: Stages 1–25, new «Admin UI (`/admin`, Stage 25)» section, `Users` controller and
   `admin` frontend feature in the tree, `/api/users`/`/api/core/outbox` endpoint rows, `Blocked`

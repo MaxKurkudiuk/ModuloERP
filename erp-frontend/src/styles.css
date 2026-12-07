@@ -707,6 +707,15 @@
     background-color: var(--erp-row-hover);
   }
 
+  .erp-menu-item--active {
+    background-color: var(--erp-row-hover);
+  }
+
+  .erp-menu-item:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
   /* --- Pagination ------------------------------------------------------- */
   .erp-pager-btn {
     @apply rounded-md px-2 py-1 text-xs font-medium;
