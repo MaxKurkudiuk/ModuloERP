@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–4 done
+## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–5 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -31,8 +31,9 @@ Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done
 gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
 covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Step 3 shipped the
 Admin-only `UsersController` plus 10 `UserAdminTests`; Step 4 added the lazy `/admin` area,
-the `UserList` page with filters/paging/actions plus the Admin-only sidebar item; Steps 5–6
-pending — the Admin route guard and the outbox page).
+the `UserList` page with filters/paging/actions plus the Admin-only sidebar item; Step 5 added
+`adminGuard` (non-admins go to the dashboard, anonymous to login). Step 6
+pending — the outbox page).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
@@ -121,6 +122,21 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Tests: `user-list.spec.ts` (12), `admin.routes.spec.ts` (2), `sidebar.spec.ts` extended
   with role visibility (2). Focused run 16/16; full frontend suite **464/464** and
   `npx ng build` clean (new lazy `admin-routes` chunk).
+
+### Step 5 — Admin route guard (2026-12-07, uncommitted)
+
+- `core/guards/admin.guard.ts`: allows `role === 'Admin'`; anonymous → `/login` with
+  `returnUrl`, Manager/Worker → `/dashboard`. It reads the role from
+  `AuthService.currentUser()` (the login response value derived from the JWT payload), so no
+  client-side token parsing. The API stays the hard boundary (`[Authorize(Roles = "Admin")]`
+  on `UsersController` and `OutboxesController` — verified, no backend change needed).
+- `app.routes.ts`: `canActivate: [adminGuard]` on the lazy `/admin` route (nested under the
+  `authGuard`ed layout, so the anonymous branch is defensive).
+- `core/guards/admin.guard.spec.ts` (4): Admin passes; Manager and WarehouseWorker redirect
+  to `/dashboard`; anonymous redirects to `/login?returnUrl=/admin/users`.
+- No 403 page: the UI redirects, while `/api/users/*` and `/api/core/outbox/*` return 403 for
+  non-admins (already covered by `UserAdminTests` and `OutboxAdminTests`).
+- Full frontend suite **468/468**; `npx ng build` clean.
 
 ## Stage 23 — Transactional Outbox
 

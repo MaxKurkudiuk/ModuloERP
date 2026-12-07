@@ -154,10 +154,17 @@
 
 ## 🔐 Крок 5. Доступи та захист (guards)
 
-* [ ] Перевірити, що `authGuard` вже має перевірку ролі або додати `adminGuard` (`canActivate: [adminGuard]`) для маршруту `/admin`.
-* [ ] Бекенд: всі ендпоінти `UsersController` — `[Authorize(Roles = "Admin")]`.
-* [ ] Фронтенд: пункт меню і маршрут доступні лише якщо роль поточного користувача — `Admin` (з JWT payload).
-* [ ] Анонімний доступ → 401; `Manager`/`WarehouseWorker` → 403 на `/api/users/*`, `/api/core/outbox/*`, `/admin/users` і `/admin/outbox`.
+* [x] `authGuard` перевіряє лише автентифікацію, тому додано `adminGuard`
+  (`core/guards/admin.guard.ts`) і повішено `canActivate: [adminGuard]` на маршрут `/admin`.
+  Анонім → `/login?returnUrl=/admin/...`; не-адмін → `/dashboard`.
+* [x] Бекенд: `UsersController` уже має `[Authorize(Roles = "Admin")]`; `OutboxesController` —
+  так само (перевірено, Stage 23).
+* [x] Фронтенд: пункт меню (`nav-admin-users`) і маршрут доступні лише для `Admin`; роль
+  береться з `AuthService.currentUser()` (значення з відповіді логіну, отримане з JWT payload).
+* [x] Анонімний доступ → 401, `Manager`/`WarehouseWorker` → 403 на `/api/users/*` і
+  `/api/core/outbox/*` (покрито `UserAdminTests` та `OutboxAdminTests`). Для UI замість
+  сторінки 403 — редірект на `/dashboard` (такого маршруту в застосунку немає);
+  `/admin/outbox` зʼявиться в Кроці 6 під тим самим guard-ом.
 
 ---
 
