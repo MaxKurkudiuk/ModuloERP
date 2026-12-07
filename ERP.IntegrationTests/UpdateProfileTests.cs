@@ -12,7 +12,7 @@ public class UpdateProfileTests(TestFixture fixture)
 {
     private readonly TestFixture _fixture = fixture;
 
-    private const string Password = "Erp_Test123!";
+    private const string Password = ReadModelTestSupport.TestPassword;
 
     [Fact]
     public async Task UpdateInfo_UpdatesNamesAndEmail()

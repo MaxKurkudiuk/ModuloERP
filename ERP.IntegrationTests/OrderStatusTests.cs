@@ -263,7 +263,7 @@ public class OrderStatusTests(TestFixture fixture)
     {
         var client = _fixture.Client;
         var email = $"worker-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await client.PostAsJsonAsync("/api/auth/register", new
         {

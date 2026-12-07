@@ -128,7 +128,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsManagerAsync()
     {
         var email = $"manager-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
@@ -154,7 +154,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsAdminAsync()
     {
         var email = $"admin-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
@@ -178,7 +178,7 @@ public class TestFixture : IAsyncLifetime
     public async Task<string> LoginAsWarehouseWorkerAsync()
     {
         var email = $"worker-{Guid.NewGuid():N}@erp.local";
-        const string password = "Erp_Test123!";
+        const string password = ReadModelTestSupport.TestPassword;
 
         var register = await Client.PostAsJsonAsync("/api/auth/register", new
         {
