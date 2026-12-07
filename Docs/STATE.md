@@ -27,19 +27,20 @@ models and `AnalyticsService` methods for both endpoints; line and doughnut char
 plus a period selector on the dashboard; adaptive chart height and live theme recolouring;
 README/`ERP.API.http` updated; routing/navigation confirmed with no new route; manual browser
 E2E passed 2026-12-06).
-Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (Step 1 done: `UserStatus`
-gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a regression test
-covers it; Step 2 added the admin DTOs, validators and `UserAdminService`; Step 3 shipped the
-Admin-only `UsersController` plus 10 `UserAdminTests`; Step 4 added the lazy `/admin` area,
-the `UserList` page with filters/paging/actions plus the Admin-only sidebar item; Step 5 added
-`adminGuard` (non-admins go to the dashboard, anonymous to login); Step 6 added the
-`/admin/outbox` page with counters, payload viewer and retry/process-now/cleanup. Only the
-documentation/final-verification block and the manual E2E remain).
+Stage 25 plan: `Docs/Stages/Stage 25_Admin-User-Management-Plan.md` (**complete**). Step 1:
+`UserStatus` gained `Blocked`, login rejects blocked accounts with a Ukrainian 403, and a
+regression test covers it; Step 2 added the admin DTOs, validators and `UserAdminService`;
+Step 3 shipped the Admin-only `UsersController` plus 10 `UserAdminTests`; Step 4 added the
+lazy `/admin` area, the `UserList` page with filters/paging/actions plus the Admin-only
+sidebar item; Step 5 added `adminGuard` (non-admins go to the dashboard, anonymous to
+login); Step 6 added the `/admin/outbox` page with counters, payload viewer and
+retry/process-now/cleanup; the final block updated `README.md`/`ERP.API.http` and ran the
+verification (295 backend / 480 frontend, HTTP E2E 25/25).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 25 — Admin UI (users + outbox)
 
-### Step 1 — `Blocked` status and login guard (2026-12-06, uncommitted)
+### Step 1 — `Blocked` status and login guard (2026-12-06, committed `8940327`)
 
 - `ERP.Core/Enums/UserStatus.cs`: added `Blocked` after `PendingApproval`; comment notes that
   blocking/activation is admin-only (Stage 25).
@@ -57,7 +58,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   asserts the 403 message.
 - Backend baseline is now **285/285** (`dotnet test ERP.IntegrationTests`, 1 m 46 s).
 
-### Step 2 — DTOs, validators and the admin service (2026-12-06, uncommitted)
+### Step 2 — DTOs, validators and the admin service (2026-12-06, committed `c6defee`)
 
 - `ERP.Core/DTOs/PagedResult.cs`: Core-local `PagedResult<T>` (same shape as the module ones)
   so the admin endpoint does not depend on a module assembly.
@@ -77,7 +78,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - `ERP.API/Extensions/CoreExtension.cs`: `AddScoped<IUserAdminService, UserAdminService>()`.
 - `dotnet build ERP.API` clean (0 warnings, 0 errors). Endpoints and HTTP tests land in Step 3.
 
-### Step 3 — Admin `UsersController` and HTTP tests (2026-12-06, uncommitted)
+### Step 3 — Admin `UsersController` and HTTP tests (2026-12-06, committed `7b2b806`)
 
 - `ERP.API/Controllers/UsersController.cs`: `[Authorize(Roles = "Admin")]` on
   `api/users`; `GET` (paged/filtered), `GET {id}` (404), `PATCH {id}/activate|block|unblock|role`
@@ -98,7 +99,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   and `UserAdminTests` reference it instead of repeating the literal.
 - Focused run 10/10; the full suite runs before the commit.
 
-### Step 4 — lazy `/admin` area and the user list (2026-12-07, uncommitted)
+### Step 4 — lazy `/admin` area and the user list (2026-12-07, committed `5bc98c5` + `4657fc6`)
 
 - `features/admin/models/user.models.ts`: `UserRole` (0 Admin, 1 Manager, 2 WarehouseWorker),
   `UserStatus` (0 Active, 1 PendingApproval, 2 Blocked), `UserListItem`, `UserDetails`,
@@ -124,7 +125,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   with role visibility (2). Focused run 16/16; full frontend suite **464/464** and
   `npx ng build` clean (new lazy `admin-routes` chunk).
 
-### Step 5 — Admin route guard (2026-12-07, uncommitted)
+### Step 5 — Admin route guard (2026-12-07, committed `ebcc7dc`)
 
 - `core/guards/admin.guard.ts`: allows `role === 'Admin'`; anonymous → `/login` with
   `returnUrl`, Manager/Worker → `/dashboard`. It reads the role from
@@ -139,7 +140,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   non-admins (already covered by `UserAdminTests` and `OutboxAdminTests`).
 - Full frontend suite **468/468**; `npx ng build` clean.
 
-### Step 6 — outbox admin page (2026-12-07, uncommitted)
+### Step 6 — outbox admin page (2026-12-07, committed `4658dad` + `24ee4ba`)
 
 - `features/admin/models/outbox.models.ts`: `OutboxMessage`, `OutboxPage`, `OutboxStatus`,
   `OutboxQuery`, `OutboxProcessNowResult`, `OutboxCleanupResult`; `status` is the backend's
@@ -160,6 +161,25 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - No backend changes — the Stage 23 endpoints and their 401/403 coverage were reused.
 - Tests: `outbox-list.spec.ts` (11), `admin.routes.spec.ts` grew to 3, `sidebar.spec.ts`
   now checks both admin links. Full frontend suite **480/480**; `npx ng build` clean.
+
+### Final docs and verification (2026-12-07, uncommitted)
+
+- `README.md`: Stages 1–25, new «Admin UI (`/admin`, Stage 25)» section, `Users` controller and
+  `admin` frontend feature in the tree, `/api/users`/`/api/core/outbox` endpoint rows, `Blocked`
+  login behaviour, Stage 25 row in the implemented table, test baseline 295 backend /
+  480 frontend, and the stale «Stage 24+ migration» references corrected to Stage 30–38.
+- `ERP.API.http`: new «Admin user management (Stage 25)» section (`GET /api/users`, details,
+  activate/block/unblock/role/status); the Stage 23 outbox examples were re-checked and are
+  current.
+- HTTP E2E against the dev DB (API started with the `http` profile, then stopped): **25/25**
+  checks — register → `PendingApproval` → login 403, admin login, list/search, activate →
+  login 200, role → Manager, block → login 403 with the Ukrainian message, unblock → login 200,
+  self-block/self-role-change 400, unknown id 404, anonymous 401, worker 403, outbox
+  status/list/retry/process-now (`attempted=1`) and cleanup with a no-op window
+  (`olderThanDays=99999`, `deleted=0`). The UI dark theme is token-based; the repo has no
+  visual regression tooling.
+- Final baseline: `dotnet test ERP.IntegrationTests` **295/295** (1 m 28 s), `ng test`
+  **480/480** (59 files), `ng build` clean.
 
 ## Stage 23 — Transactional Outbox
 

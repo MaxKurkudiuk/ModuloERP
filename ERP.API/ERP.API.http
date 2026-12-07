@@ -360,3 +360,48 @@ Authorization: Bearer {{token}}
 ### Delete processed rows older than 7 days (0 = all; negative -> 400)
 DELETE {{ERP.API_HostAddress}}/api/core/outbox/processed?olderThanDays=7
 Authorization: Bearer {{token}}
+
+### --- Admin user management (Stage 25) ---
+# Admin only: a Manager/WarehouseWorker token gets 403, no token gets 401.
+# Numeric status: 0 Active, 1 PendingApproval, 2 Blocked; role: 0 Admin,
+# 1 Manager, 2 WarehouseWorker. Users are never deleted - block instead.
+
+### Paged accounts (filters: search, status, role, page, pageSize)
+GET {{ERP.API_HostAddress}}/api/users?status=1&page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Account details (unknown id -> 404)
+GET {{ERP.API_HostAddress}}/api/users/1
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Approve a pending account (PendingApproval -> Active)
+PATCH {{ERP.API_HostAddress}}/api/users/1/activate
+Authorization: Bearer {{token}}
+
+### Block an account (self-block -> 400; login afterwards -> 403)
+PATCH {{ERP.API_HostAddress}}/api/users/1/block
+Authorization: Bearer {{token}}
+
+### Unblock a blocked account (Blocked -> Active)
+PATCH {{ERP.API_HostAddress}}/api/users/1/unblock
+Authorization: Bearer {{token}}
+
+### Change the role (self-role-change -> 400)
+PATCH {{ERP.API_HostAddress}}/api/users/1/role
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "role": 1
+}
+
+### Unified status setter used by the admin table (0 Active, 2 Blocked)
+PATCH {{ERP.API_HostAddress}}/api/users/1/status
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "status": 0
+}
