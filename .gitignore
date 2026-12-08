@@ -362,3 +362,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /desktop.ini
+
+# Local scratch material (interview prep, notes, exports)
+/temp/

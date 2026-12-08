@@ -2113,3 +2113,11 @@ build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.
   text, borders and badges should use `erp-*` classes instead of adding more shims.
 - `purchasing` joins `finance` in the README schema table and the migrations list; the dev
   database needs all five `dotnet ef database update` calls (the test container self-migrates).
+
+## Scratch: interview-prep guide (2026-12-08)
+
+- Wrote `temp/interview-prep/01…05` (Ukrainian, 249–250 lines each) from the real codebase:
+  architecture/modularity, transactions & concurrency, outbox/event-driven, CQRS/DB design,
+  testing/security/pitch. `temp/` is now ignored via `/temp/` in `.gitignore`.
+- Not committed; nothing in the product code changed. Next step if wanted: review the five
+  files for factual drift after the next stage lands.
