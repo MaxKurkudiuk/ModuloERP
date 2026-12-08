@@ -50,6 +50,7 @@ import {
   CreateOrderRequest,
 } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
+import { clearDraft, loadDraft, saveDraft } from '../../services/order-draft';
 
 interface OrderItemForm {
   itemId: FormControl<number | null>;
@@ -90,6 +91,12 @@ export class OrderCreate implements OnInit {
   readonly isSaving = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly saveError = signal<string | null>(null);
+
+  // Stage 26: Local Storage draft state. `restoredDraftAt` drives the
+  // "draft restored" notice; `hasDraft` shows the clear action in the header.
+  readonly restoredDraftAt = signal<string | null>(null);
+  readonly hasDraft = signal(false);
+  private draftEnabled = true;
 
   readonly selectedCustomer = signal<CustomerDetails | null>(null);
   readonly quote = signal<CustomerQuote | null>(null);
@@ -179,12 +186,23 @@ export class OrderCreate implements OnInit {
           redeem.setValue(quote.maxRedeemablePoints, { emitEvent: false });
         }
       });
+
+    // Every form edit refreshes the Local Storage draft. The debounce keeps
+    // quantity typing from writing on each keystroke; an empty form removes
+    // the stored key instead of leaving a meaningless draft behind.
+    this.form.valueChanges
+      .pipe(debounceTime(300), takeUntilDestroyed())
+      .subscribe(() => this.persistDraft());
   }
 
   ngOnInit(): void {
+    // Restore before the first row is added so a saved draft keeps its lines.
+    this.restoreDraft();
     this.loadWarehouses();
     this.loadCatalog();
-    this.addItemRow();
+    if (this.itemsFormArray.length === 0) {
+      this.addItemRow();
+    }
   }
 
   loadWarehouses(): void {
@@ -203,6 +221,8 @@ export class OrderCreate implements OnInit {
     this.sales.getCatalogItems().subscribe({
       next: (items) => {
         this.catalog.set(items);
+        // Restored draft rows were created before the catalog arrived.
+        this.syncItemSearchLabels();
         this.updateTotal();
       },
       error: () => this.loadError.set('Не вдалося завантажити каталог товарів.'),
@@ -217,6 +237,10 @@ export class OrderCreate implements OnInit {
       this.stocks.set([]);
       return;
     }
+    this.loadStocks(warehouseId);
+  }
+
+  private loadStocks(warehouseId: number): void {
     this.inventory.getStocks(warehouseId).subscribe({
       next: (stocks) => {
         this.stocks.set(stocks);
@@ -240,22 +264,26 @@ export class OrderCreate implements OnInit {
     }
   }
 
-  addItemRow(): void {
-    this.itemsFormArray.push(
-      this.fb.group(
-        {
-          itemId: this.fb.control<number | null>(null, {
-            validators: [Validators.required],
-          }),
-          quantity: this.fb.control(1, {
-            nonNullable: true,
-            validators: [Validators.required, Validators.min(1)],
-          }),
-          search: this.fb.control('', { nonNullable: true }),
-        },
-        { validators: this.itemRowValidator },
-      ),
-    );
+  addItemRow(itemId: number | null = null, quantity = 1): void {
+    this.itemsFormArray.push(this.createItemRow(itemId, quantity));
+  }
+
+  private createItemRow(
+    itemId: number | null,
+    quantity: number,
+  ): FormGroup<OrderItemForm> {
+    return this.fb.group<OrderItemForm>({
+      itemId: this.fb.control(itemId, {
+        validators: [Validators.required],
+      }),
+      quantity: this.fb.control(quantity, {
+        nonNullable: true,
+        validators: [Validators.required, Validators.min(1)],
+      }),
+      search: this.fb.control(itemId === null ? '' : this.itemSearchLabel(itemId), {
+        nonNullable: true,
+      }),
+    }, { validators: this.itemRowValidator });
   }
 
   removeItemRow(index: number): void {
@@ -417,7 +445,14 @@ export class OrderCreate implements OnInit {
       .createOrder(request)
       .pipe(finalize(() => this.isSaving.set(false)))
       .subscribe({
-        next: () => this.router.navigate(['/sales']),
+        next: () => {
+          // The order is persisted — the draft must not survive it.
+          this.draftEnabled = false;
+          clearDraft();
+          this.hasDraft.set(false);
+          this.restoredDraftAt.set(null);
+          this.router.navigate(['/sales']);
+        },
         error: (err: unknown) => {
           this.saveError.set(
             isHttpError(err, 409)
@@ -426,6 +461,127 @@ export class OrderCreate implements OnInit {
           );
         },
       });
+  }
+
+  // --- Draft ---------------------------------------------------------------
+
+  // Header action: drop the stored draft and start from a clean form.
+  clearDraftAndReset(): void {
+    clearDraft();
+    this.restoredDraftAt.set(null);
+    this.hasDraft.set(false);
+    this.lastCustomerId = null;
+    this.itemsFormArray.clear();
+    this.form.reset({ warehouseId: null, customerId: null, redeemPoints: 0 });
+    this.selectedCustomer.set(null);
+    this.quote.set(null);
+    this.quoteError.set(null);
+    this.stocks.set([]);
+    this.addItemRow();
+    this.form.markAsUntouched();
+    this.updateTotal();
+  }
+
+  draftSavedAtLabel(savedAt: string): string {
+    const date = new Date(savedAt);
+    if (Number.isNaN(date.getTime())) {
+      return savedAt;
+    }
+    return new Intl.DateTimeFormat('uk-UA', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(date);
+  }
+
+  // Runs before the first row is created so the restored lines survive.
+  private restoreDraft(): void {
+    const draft = loadDraft();
+    if (draft === null) {
+      return;
+    }
+    if (
+      draft.warehouseId === null &&
+      draft.customerId === null &&
+      draft.redeemPoints === 0 &&
+      draft.items.length === 0
+    ) {
+      // A meaningless draft (e.g. written by an older build) is discarded.
+      clearDraft();
+      return;
+    }
+    this.form.patchValue(
+      {
+        warehouseId: draft.warehouseId,
+        customerId: draft.customerId,
+        redeemPoints: Math.max(0, Math.trunc(draft.redeemPoints)),
+      },
+      { emitEvent: false },
+    );
+    this.lastCustomerId = draft.customerId;
+
+    this.itemsFormArray.clear();
+    for (const line of draft.items) {
+      const itemId = Math.trunc(line.itemId);
+      if (itemId < 1) {
+        continue;
+      }
+      this.addItemRow(itemId, Math.max(1, Math.trunc(line.quantity)));
+    }
+    if (this.itemsFormArray.length === 0) {
+      this.addItemRow();
+    }
+    this.itemsFormArray.controls.forEach((row) => row.updateValueAndValidity());
+    this.syncItemSearchLabels();
+    if (draft.warehouseId !== null) {
+      this.loadStocks(draft.warehouseId);
+    }
+    this.updateTotal();
+    this.quoteTrigger$.next();
+    this.restoredDraftAt.set(draft.savedAt);
+    this.hasDraft.set(true);
+  }
+
+  private persistDraft(): void {
+    if (!this.draftEnabled) {
+      return;
+    }
+    const value = this.form.getRawValue();
+    const items = value.items.flatMap((row) =>
+      row.itemId === null
+        ? []
+        : [{ itemId: row.itemId, quantity: row.quantity }],
+    );
+    const redeemPoints = this.redeemPointsValue();
+    if (
+      value.warehouseId === null &&
+      value.customerId === null &&
+      redeemPoints === 0 &&
+      items.length === 0
+    ) {
+      clearDraft();
+      this.hasDraft.set(false);
+      return;
+    }
+    saveDraft({
+      warehouseId: value.warehouseId,
+      customerId: value.customerId,
+      redeemPoints,
+      items,
+      savedAt: new Date().toISOString(),
+    });
+    this.hasDraft.set(true);
+  }
+
+  // A restored row only knows itemId until the catalog arrives.
+  private syncItemSearchLabels(): void {
+    this.itemsFormArray.controls.forEach((row) => {
+      const itemId = row.controls.itemId.value;
+      if (itemId !== null) {
+        row.controls.search.setValue(this.itemSearchLabel(itemId), {
+          emitEvent: false,
+        });
+      }
+    });
   }
 
   private requestQuote(): Observable<CustomerQuote | null> {

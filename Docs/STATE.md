@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 26 — Sales OrderCreate UX, Step 1 done
+## Current work: Stage 26 — Sales OrderCreate UX, Steps 1–2 done
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -36,10 +36,10 @@ sidebar item; Step 5 added `adminGuard` (non-admins go to the dashboard, anonymo
 login); Step 6 added the `/admin/outbox` page with counters, payload viewer and
 retry/process-now/cleanup; the final block updated `README.md`/`ERP.API.http` and ran the
 verification (295 backend / 480 frontend, HTTP E2E 25/25).
-Stage 26 plan: `Docs/Stages/Stage 26_Sales-UX-OrderCreate-Plan.md` (Step 1 done: new shared
-`UiAutocomplete` with local name/SKU filtering and keyboard navigation; the product `<select>`
-on `/sales/create` is replaced by it, with out-of-stock options disabled and a price/stock hint.
-Step 2 will add the Local Storage draft).
+Stage 26 plan: `Docs/Stages/Stage 26_Sales-UX-OrderCreate-Plan.md` (Steps 1–2 done: new
+shared `UiAutocomplete` with local name/SKU filtering and keyboard navigation; the product
+`<select>` on `/sales/create` is replaced by it, with out-of-stock options disabled and a
+price/stock hint; the form is persisted to Local Storage and restored on open).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 26 — Sales UX (OrderCreate)
@@ -68,6 +68,33 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   duplicate the same filter); behaviour and tests match the checklist.
 - Tests: `ui-autocomplete.spec.ts` (11) + 4 new `order-create.spec.ts` cases; full frontend
   suite **495/495** (60 files); `npx ng build` clean.
+
+### Step 2 — Local Storage drafts (2026-12-08, uncommitted)
+
+- `features/sales/services/order-draft.ts`: `ORDER_DRAFT_KEY = 'moduloerp:order-create-draft'`,
+  `OrderCreateDraft`/`OrderDraftItem`, `saveDraft`/`loadDraft`/`clearDraft`. Reads validate the
+  shape, ignore and remove corrupted JSON, and every storage call is wrapped so quota/privacy
+  failures never break the form.
+- Draft shape follows the real Stage 21 form: `warehouseId`, `customerId`, `redeemPoints`,
+  `items: { itemId, quantity }[]`, `savedAt` (the plan's free-text `customerName`/`customerPhone`
+  no longer exist — the CRM picker owns the customer).
+- `OrderCreate`: `restoreDraft()` runs before the first row, patches the form without emitting,
+  reloads stocks and the quote, and resyncs autocomplete labels once the catalog arrives.
+  `form.valueChanges` persists a draft with a 300 ms debounce; an empty form removes the key.
+  A successful `save()` disables further writes, clears the draft and navigates to `/sales`.
+  `clearDraftAndReset()` (header button) clears storage, the items array, customer/quote/stocks
+  and leaves one empty row. `loadStocks(warehouseId)` was extracted from `onWarehouseChange`
+  so restore does not wipe the saved lines.
+- `order-create.html`: `btn-order-draft-clear` in the page header (only while a draft exists and
+  the page is loaded) and a `notice-order-draft` panel (`erp-panel-info`) with the saved-at
+  timestamp in `uk-UA` format.
+- Tests: `order-draft.spec.ts` (6) and 6 new `order-create.spec.ts` cases (restore, debounced
+  save, clear-after-save, header reset, corrupted JSON, empty draft); full frontend suite
+  **507/507** (61 files); `npx ng build` clean. `localStorage.clear()` was added to the
+  order-create spec `beforeEach` so debounced writes cannot leak between tests.
+- Deviation from the plan wording: the saved draft is restored automatically on open (with a
+  notice and an explicit clear action) rather than asking first; the fields are the actual
+  Stage 21 form (`customerId`, `redeemPoints`).
 
 ## Stage 25 — Admin UI (users + outbox)
 

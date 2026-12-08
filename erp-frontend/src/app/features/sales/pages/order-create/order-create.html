@@ -1,6 +1,16 @@
 <div id="page-order-create" class="erp-page">
   <div class="erp-page-header">
     <h2 id="heading-order-create" class="erp-page-title">Нове замовлення</h2>
+    @if (hasDraft() && !isLoading()) {
+      <app-ui-button
+        id="btn-order-draft-clear"
+        variant="secondary"
+        [disabled]="isSaving()"
+        (click)="clearDraftAndReset()"
+      >
+        Очистити чернетку
+      </app-ui-button>
+    }
   </div>
 
   @if (loadError()) {
@@ -13,6 +23,15 @@
     <p id="loading-order-create" class="erp-muted">Завантаження…</p>
   } @else {
     <form id="form-order-create" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
+      @if (restoredDraftAt(); as savedAt) {
+        <div id="notice-order-draft" class="erp-panel-info">
+          <p class="erp-text">
+            Відновлено незбережену чернетку від {{ draftSavedAtLabel(savedAt) }}.
+            Зміни зберігаються автоматично.
+          </p>
+        </div>
+      }
+
       <div class="grid gap-4 md:grid-cols-2">
         <div>
           <label class="erp-label" for="warehouse">
