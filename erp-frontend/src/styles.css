@@ -521,6 +521,17 @@
     background-color: var(--erp-btn-secondary-hover);
   }
 
+  .erp-btn--warning {
+    @apply border;
+    background-color: var(--erp-alert-warning-bg);
+    border-color: var(--erp-alert-warning-border);
+    color: var(--erp-alert-warning-text);
+  }
+
+  .erp-btn--warning:hover {
+    background-color: var(--erp-alert-warning-border);
+  }
+
   .erp-btn--danger {
     @apply bg-red-600 text-white hover:bg-red-700;
   }

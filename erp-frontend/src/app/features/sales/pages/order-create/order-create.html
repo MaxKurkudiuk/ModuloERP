@@ -4,7 +4,7 @@
     @if (hasDraft() && !isLoading()) {
       <app-ui-button
         id="btn-order-draft-clear"
-        variant="secondary"
+        variant="warning"
         [disabled]="isSaving()"
         (click)="clearDraftAndReset()"
       >
@@ -70,7 +70,7 @@
           <div class="erp-form-row">
             <div
               [formGroup]="row"
-              class="grid grid-cols-[1fr_120px_40px] items-end gap-3"
+              class="grid grid-cols-[1fr_120px_40px] items-start gap-3"
             >
               <div>
                 <app-ui-autocomplete
@@ -101,7 +101,7 @@
                 type="button"
                 (click)="removeItemRow(i)"
                 title="Видалити ряд"
-                class="erp-icon-danger pb-2 text-xl leading-none"
+                class="erp-icon-danger mt-6 flex h-[38px] w-10 items-center justify-center text-xl leading-none"
               >
                 ✕
               </button>
