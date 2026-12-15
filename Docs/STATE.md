@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 25 — Admin UI (users + outbox), Steps 1–6 done
+## Current work: Stage 26 — Sales OrderCreate UX, complete (manual browser E2E passed 2026-12-15)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -36,7 +36,78 @@ sidebar item; Step 5 added `adminGuard` (non-admins go to the dashboard, anonymo
 login); Step 6 added the `/admin/outbox` page with counters, payload viewer and
 retry/process-now/cleanup; the final block updated `README.md`/`ERP.API.http` and ran the
 verification (295 backend / 480 frontend, HTTP E2E 25/25).
+Stage 26 plan: `Docs/Stages/Stage 26_Sales-UX-OrderCreate-Plan.md` (**complete**, manual
+browser E2E passed 2026-12-15: new shared `UiAutocomplete` with local name/SKU filtering and
+keyboard navigation; the product `<select>` on `/sales/create` is replaced by it, with
+out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
+and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
+508 frontend, build clean).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 26 — Sales UX (OrderCreate)
+
+### Step 1 — product autocomplete (2026-12-07)
+
+- `shared/components/ui-autocomplete/` (`UiAutocomplete` + HTML + spec): controlled component —
+  `value` is the visible text, `valueChange` fires per keystroke, `selectItem(id)` fires on a
+  pick. `options` are `{ id, label, disabled? }`; the list filters case-insensitively over the
+  labels (name/SKU), opens on focus/typing, closes on select, Tab/blur, Esc or an outside
+  mousedown. Arrow keys move over enabled options only and wrap; Enter selects and never
+  submits the surrounding form. IDs follow `{id}-input`, `{id}-list`, `{id}-option-{id}`.
+- `styles.css`: `.erp-menu-item--active` reads `--erp-row-hover`; disabled options get
+  `opacity-55` + `not-allowed`. The dropdown reuses `erp-dropdown`/`erp-menu-item`, so it is
+  theme-safe without new colours.
+- `order-create.ts`: each item row gained a non-persisted `search` control;
+  `itemOptions(i)` builds labels (`code · name — price (в наявності: N)` / `(немає в
+  наявності)`), `onItemSelect` fills `itemId` + the short label, `onItemSearch` clears a stale
+  `itemId` when the text no longer matches, and `stockHint(i)` renders `Ціна … · В наявності …`.
+  `availableCatalog(i)` still excludes products picked in other rows.
+- `order-create.html`: the product `<select>` is replaced by `<app-ui-autocomplete>` plus the
+  stock hint and an inline «Оберіть товар зі списку» error. `itemId` stays required and empty
+  rows are still dropped on save.
+- Deviation from the plan wording: open/active state and filtering live inside
+  `UiAutocomplete` (per-row host state and an `availableCatalog` query argument would
+  duplicate the same filter); behaviour and tests match the checklist.
+- Tests: `ui-autocomplete.spec.ts` (11) + 4 new `order-create.spec.ts` cases; full frontend
+  suite **495/495** (60 files); `npx ng build` clean.
+
+### Step 2 — Local Storage drafts (2026-12-08, commit `3087182`)
+
+- `features/sales/services/order-draft.ts`: `ORDER_DRAFT_KEY = 'moduloerp:order-create-draft'`,
+  `OrderCreateDraft`/`OrderDraftItem`, `saveDraft`/`loadDraft`/`clearDraft`. Reads validate the
+  shape, ignore and remove corrupted JSON, and every storage call is wrapped so quota/privacy
+  failures never break the form.
+- Draft shape follows the real Stage 21 form: `warehouseId`, `customerId`, `redeemPoints`,
+  `items: { itemId, quantity }[]`, `savedAt` (the plan's free-text `customerName`/`customerPhone`
+  no longer exist — the CRM picker owns the customer).
+- `OrderCreate`: `restoreDraft()` runs before the first row, patches the form without emitting,
+  reloads stocks and the quote, and resyncs autocomplete labels once the catalog arrives.
+  `form.valueChanges` persists a draft with a 300 ms debounce; an empty form removes the key.
+  A successful `save()` disables further writes, clears the draft and navigates to `/sales`.
+  `clearDraftAndReset()` (header button) clears storage, the items array, customer/quote/stocks
+  and leaves one empty row. `loadStocks(warehouseId)` was extracted from `onWarehouseChange`
+  so restore does not wipe the saved lines.
+- `order-create.html`: `btn-order-draft-clear` in the page header (only while a draft exists and
+  the page is loaded) and a `notice-order-draft` panel (`erp-panel-info`) with the saved-at
+  timestamp in `uk-UA` format.
+- Tests: `order-draft.spec.ts` (6) and 6 new `order-create.spec.ts` cases (restore, debounced
+  save, clear-after-save, header reset, corrupted JSON, empty draft); full frontend suite
+  **507/507** (61 files); `npx ng build` clean. `localStorage.clear()` was added to the
+  order-create spec `beforeEach` so debounced writes cannot leak between tests.
+- Deviation from the plan wording: the saved draft is restored automatically on open (with a
+  notice and an explicit clear action) rather than asking first; the fields are the actual
+  Stage 21 form (`customerId`, `redeemPoints`).
+
+### Final verification (2026-12-08, manual browser E2E 2026-12-15)
+
+- `dotnet test ERP.IntegrationTests` — **295/295** passed (1 m 24 s), backend untouched.
+- `npx ng test --watch=false` — **508/508** (61 files); `npx ng build` — clean.
+- `README.md`/`README.ua.md`: status line, tech-stack baseline, new «Sales order create UX»
+  section and the Stages table gained Stage 26; the Stage 26 plan checkboxes and baseline are
+  updated.
+- Manual browser E2E passed 2026-12-15 against the running API + UI: autocomplete by name/SKU,
+  product selection with price/stock hint, draft restore after reload, «Очистити чернетку»,
+  draft removal after a successful save, and the light/dark theme check. Stage 26 is complete.
 
 ## Stage 25 — Admin UI (users + outbox)
 
@@ -162,7 +233,7 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Tests: `outbox-list.spec.ts` (11), `admin.routes.spec.ts` grew to 3, `sidebar.spec.ts`
   now checks both admin links. Full frontend suite **480/480**; `npx ng build` clean.
 
-### Final docs and verification (2026-12-07, uncommitted)
+### Final docs and verification (2026-12-07, committed `3ed6818`)
 
 - `README.md`: Stages 1–25, new «Admin UI (`/admin`, Stage 25)» section, `Users` controller and
   `admin` frontend feature in the tree, `/api/users`/`/api/core/outbox` endpoint rows, `Blocked`
@@ -2045,3 +2116,11 @@ build the UI directly on the `erp-*` classes documented in `erp-frontend/AGENTS.
   text, borders and badges should use `erp-*` classes instead of adding more shims.
 - `purchasing` joins `finance` in the README schema table and the migrations list; the dev
   database needs all five `dotnet ef database update` calls (the test container self-migrates).
+
+## Scratch: interview-prep guide (2026-12-08)
+
+- Wrote `temp/interview-prep/01…05` (Ukrainian, 249–250 lines each) from the real codebase:
+  architecture/modularity, transactions & concurrency, outbox/event-driven, CQRS/DB design,
+  testing/security/pitch. `temp/` is now ignored via `/temp/` in `.gitignore`.
+- Not committed; nothing in the product code changed. Next step if wanted: review the five
+  files for factual drift after the next stage lands.

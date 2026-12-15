@@ -1,0 +1,471 @@
+# ModuloERP
+
+[English](README.md) | [Українська](README.ua.md)
+
+Модульний моноліт ERP-системи, побудований на **.NET + PostgreSQL** (бекенд) і **Angular + Tailwind CSS** (фронтенд).
+
+> **Статус:** Етапи 1–26 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), а також UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
+
+## Технологічний стек
+
+| Шар | Технологія |
+|---|---|
+| Бекенд | .NET 10 Web API (`ERP.API`) |
+| ORM / міграції | EF Core 10 + `Npgsql.EntityFrameworkCore.PostgreSQL` 10 |
+| База даних | PostgreSQL 17 (Docker, `postgres:17-alpine`) |
+| Автентифікація | JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer` 10), BCrypt (`BCrypt.Net-Next` 4.2) |
+| Валідація | FluentValidation 12 (кожен модуль, реєстрація за збіркою) |
+| Документація API | Swagger (Swashbuckle, підтримка JWT Bearer) |
+| Фронтенд | Angular 21 (standalone-компоненти, роутинг, OnPush + signals, `inject()`), TypeScript 5.9 |
+| Графіки | Chart.js 4 + ng2-charts 10 через спільний `UiChart` з підтримкою теми (Етап 24) |
+| Стилізація | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + темна тема на основі класу (`.dark` на `<html>`, зберігається в Local Storage) |
+| Тести фронтенду | Vitest через `ng test` (поруч розташовані `*.spec.ts`, 508 тестів проходять на закритті Етапу 26) |
+| Тести бекенду | `ERP.IntegrationTests` — HTTP-тести на спільному Testcontainers PostgreSQL (295 тестів проходять на закритті Етапу 26) |
+
+## Архітектура
+
+Модульний моноліт. `ERP.API` — це хост; бізнес-логіка живе в бібліотеках класів модулів, які посилаються на `ERP.Core`:
+
+```text
+ModuloERP/
+├── ERP.API/                 # Хост: Program.cs, DI-розширення, контролери, middleware
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
+│   └── Data/Migrations/     # Міграції InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
+│   └── Data/Migrations/     # Міграції InitialInventory + AddStockMovements + AddStockMovementReference
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
+│   └── Data/Migrations/     # Міграції InitialSales + cancel-compensation
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, validators
+│   └── Data/Migrations/     # Міграція InitialFinance
+├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
+│   └── Data/Migrations/     # Міграції InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails
+├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22)
+│   └── Data/Migrations/     # Міграція InitialAnalyticsReadModels
+├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
+│   └── Data/Migrations/     # Міграція InitialCrm
+├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
+├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
+├── docker-compose.yml       # Контейнер PostgreSQL (erp_postgres_db)
+├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
+└── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
+```
+
+### Схеми бази даних (PostgreSQL, БД `modulo_erp_db`)
+
+Ідентифікатори — **PascalCase і в лапках** (`core."Users"`), так задумано: Npgsql зводить імена без лапок до нижнього регістру, тому кожен запит бере їх у лапки. Не «виправляйте» регістр.
+
+| Схема | Таблиці | Власник |
+|---|---|---|
+| `core` | `"Users"` (унікальний email, роль/статус зберігаються як рядки), `"Items"` (універсальний каталог: SKU `Code` унікальний, `Name` ≤ 255, `BasePrice` точність 10,2), `"OutboxMessages"` (транзакційний outbox: `Type` = повне ім'я CLR-події, `Payload` JSON, `ProcessedAt?`, `Retries`/`MaxRetries`, `Error?`, `OccurredAt`; індекси за `ProcessedAt` DESC + `OccurredAt`, без міжсхемних FK) | `CoreDbContext` |
+| `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, логічний `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (журнал лише з дописуванням: item, дельта qty, тип Inbound/Outbound/Transfer, склад-джерело/призначення, `CreatedBy`, необов'язковий `Reference`, наприклад `PO-{id}` для надходжень за закупівлею; зв'язки зі складами `Restrict`, щоб історія переживала склади) | `InventoryDbContext` |
+| `sales` | `"Orders"` (рядковий `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` як логічне посилання на `crm."Customers"`, знімки `CustomerName`/`CustomerPhone`, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (історичний знімок `BasePrice`, каскадне видалення) | `SalesDbContext` |
+| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, каскад від Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, унікальний `SourceKey?`, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date, унікальна пара з CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
+| `purchasing` | `"Suppliers"` (`Code` у верхньому регістрі, унікальний, контактні/умовні поля, `Currency`, `IsActive` як прапорець soft-delete), `"SupplierItems"` (прайс-лист для пари постачальник/товар: `UnitCost` numeric(14,2), `MinOrderQuantity`, успадкована `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, id постачальника/складу, `ExpectedDeliveryDate` date, підсумки numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + знімок code/name, `Quantity`, `UnitCost`, `LineTotal`, каскад від замовлень), `"ReorderRules"` (унікальна пара `WarehouseId`+`ItemId`, поріг `MinQuantity`, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
+| `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` з `crm."CustomerCodeSeq"`, ім'я/телефон/email/адреса, `Status` Active/Inactive/Blocked, метрики LTV/RFM), `"CustomerInteractions"` (таймлайн лише з дописуванням), `"CustomerOrders"` (проєкція на замовлення: сума, `Status` як у Sales, дата виручки — унікальний `OrderId`), `"LoyaltyAccounts"` (1:1 з клієнтом, баланс балів, рівень, конкурентність через `xmin`), `"LoyaltyTransactions"` (леджер лише з дописуванням, унікальна пара `(OrderId, Type)`), `"DiscountRules"` (таргетинг за рівнем/сегментом, відсоток або фіксована сума) | `CrmDbContext` |
+| `analytics` | `"ItemReadModels"` (знімок каталогу: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (унікальна пара `(WarehouseId, ItemId)`, поточна кількість + знімкові назви), `"StockMovementReadModels"` (`MovementId` = id вихідного журналу, лише дописування, type/from/to/date), `"OrderReadModels"` (status/totals/знімок клієнта), `"ProjectionCheckpoints"` (на кожну проєкцію: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`) | `AnalyticsDbContext` |
+
+Міжмодульні посилання логічні (наприклад, `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, розв'язуються через LINQ read-join у `InventoryService`/`GetDashboardSummaryQueryHandler`/`PurchaseOrderService`), а не FK-обмеження — модулі залишаються слабко зв'язаними.
+
+### CQRS read-моделі (`analytics`, Етап 22)
+
+Сторона запису не змінилася: Inventory/Sales/CRM/Finance/Purchasing володіють своїми вихідними таблицями й
+транзакціями. Сторону читання для дашборда, low-stock, запасів складу та
+руху запасів обслуговує `AnalyticsDbContext` зі схеми `analytics`:
+
+- **Запити** (`GET /api/analytics/*`, `GET /api/stocks/{id}`, `GET /api/stocks/movements`)
+  — це обробники MediatR `IRequest` над read-моделями — жодних міжконтекстних join'ів у
+  шляху запиту. Лише Admin-запит статусу читає вихідну таблицю (максимум
+  `inventory."StockMovements".Id` для відставання руху).
+- **Події проєкцій** публікуються після фіксації вихідного запису:
+  `ItemChangedEvent` (каталог core), `WarehouseChangedEvent` (create/update/delete),
+  `StockLevelChangedEvent` (adjust/transfer; несе лише ключ, тому повторний прохід перечитує
+  поточний вихідний рядок), а також `OrderCommittedEvent`/`OrderCancelledCommittedEvent`/
+  `OrderStatusChangedCommittedEvent` і `PurchaseOrderReceivedEvent`. Обробники та
+  вичитування журналу ідемпотентні (унікальні `(WarehouseId, ItemId)`, `MovementId`, `OrderId`).
+- **`Analytics:ProjectionMode`** — `Background` у продакшені (обмежена in-process черга +
+  hosted worker, із `Analytics:MovementPollSeconds` як страхувальним скануванням журналу)
+  і `Inline` в інтеграційних тестах, щоб твердження POST→GET були детермінованими.
+  `Analytics:AutoBackfill=true` перебудовує неініціалізовані проєкції під час старту; на великих
+  базах тримайте його `false`.
+- **Eventual consistency** навмисна: читання одразу після запису може короткочасно
+  повернути попередню проєкцію. POST adjust/transfer запасів повертає зафіксований
+  `StockDto`, тож `StockManagement` оновлює відповідний рядок локально замість перезавантаження.
+  `/api/orders` залишається на Sales (read-your-writes).
+- **Відновлення** лише для Admin під `/api/analytics/read-models`: `GET /status` (лічильники,
+  `IsInitialized`, `LastSuccessAt`, `LastError`, відставання руху), `POST /rebuild` (усі або
+  вибрані проєкції, порядок залежностей, 409 поки одна виконується) і `POST /reconcile`
+  (виправляє дрейф/видаляє осиротілі рядки читання без запису у вихідні схеми). Повна перебудова
+  ідемпотентна.
+- **Знімки**: оновлення товару освіжає поточні назви товарів у stock-level; перейменування складу оновлює
+  лише `WarehouseReadModels`, тож наявні рядки stock-level і руху зберігають назву, зафіксовану
+  при проєкції (пізніша проєкція запасів може підхопити нову назву). Рядки руху та
+  замовлень ніколи не переписуються.
+
+### Транзакційний outbox (`core`, Етап 23)
+
+Посткомітні побічні ефекти доставляються через `core."OutboxMessages"` замість inline
+`mediator.Publish`:
+
+- **Атомарний запис**: `IOutbox.EnqueueAsync` серіалізує подію (`OutboxJson`, camelCase) і
+  зберігає її в тій самій транзакції `CoreDbContext`, що й бізнес-зміна. Відкочений продаж
+  не залишає рядка; зафіксований продаж завжди залишає один.
+- **Доставка**: `OutboxProcessor` (`BackgroundService`; секція `Outbox` налаштовує
+  `Enabled`, `PollIntervalSeconds`, `BatchSize`, `MaxRetries`) опитує очікуючі рядки, розв'язує
+  CLR-тип з `Type`, десеріалізує payload і публікує його через MediatR у новому DI-
+  скоупі. Успіх встановлює `ProcessedAt`; збій збільшує `Retries` і записує `Error` до
+  `MaxRetries`. Доставка — at-least-once і переживає перезапуск API, бо очікуючі рядки
+  залишаються в таблиці.
+- **Що проходить через outbox**: `OrderCommittedEvent`, `OrderCancelledCommittedEvent`,
+  `OrderStatusChangedCommittedEvent`, `WarehouseChangedEvent`, `StockLevelChangedEvent`,
+  `ItemChangedEvent`, `PurchaseOrderReceivedEvent`. Критичні для запасів `OrderCreatedEvent` /
+  `OrderCancelledEvent` залишаються транзакційними, бо їхній збій має відкотити замовлення.
+- **Контракт споживача**: кожен обробник ідемпотентний (унікальний `Invoices.OrderId`,
+  `CustomerOrders.OrderId`, `LoyaltyTransactions (OrderId, Type)`, ключі upsert read-моделей,
+  `StockMovement.Reference = "PO-{id}"`), тож повторна доставка нічого не змінює. Заголовок
+  рахунку Finance та його рядки записуються в одній транзакції.
+- **Admin** (`/api/core/outbox`, лише Admin): `GET /` (з пагінацією, фільтр `processed`),
+  `GET /status` (pending/failed/processed + остання публікація), `POST /{id}/retry`,
+  `POST /process-now` і `DELETE /processed?olderThanDays=7`. Ендпоінт статусу read-моделей
+  (`GET /api/analytics/read-models/status`) також показує чергу outbox.
+- **Без брокера**: цей етап — це PostgreSQL outbox + polling + MediatR. MassTransit/RabbitMQ
+  належить до міграції на мікросервіси Етапів 30–38; доставка at-least-once, а не
+  exactly-once.
+
+### Інтерактивні графіки (Етап 24)
+
+Дашборд рендерить два графіки з агрегатів read-моделей; жодних бізнес-правил не додано і
+нічого не пишеться на шляху читання:
+
+- **Ендпоінти** (`[Authorize]`): `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day|month`
+  (кількість замовлень + виручка на кожен UTC-бакет дня/місяця, скасовані замовлення виключені, типово —
+  поточний UTC-місяць; `to` лише з датою охоплює весь день; `to < from` → 400) і
+  `GET /api/analytics/orders-by-warehouse?from=&to=` (кількість замовлень + виручка на склад,
+  сортування за кількістю за спаданням; склади без замовлень пропускаються).
+- **Запити** читають лише `OrderReadModels` в `AnalyticsDbContext` — жодних міжсхемних join'ів у
+  шляху запиту, тож Етап 24 залежить від read-моделей Етапу 22 і гарантій доставки
+  Етапу 23, але не володіє власною проєкцією.
+- **Фронтенд**: `chart.js` + `ng2-charts` завантажуються з лінивим чанком `/dashboard` (початковий
+  бюджет бандла не змінюється). Спільний `UiChart` володіє типовими налаштуваннями з урахуванням теми (палітри
+  line/bar/pie, кольори осей/сітки/легенди/тултіпів з `core/utils/chart-colors.ts`), а також
+  скелетоном завантаження, порожнім станом і inline-помилкою. `SalesDynamicsChart` — лінійний графік виручки
+  з перемикачем `day`/`month`; `OrdersByWarehouseChart` — пончик кількості замовлень з
+  виручкою в тултіпі. Селектор діапазону (поточний місяць / 3 / 6 / 12 місяців) обчислює
+  інклюзивне UTC-вікно, і кожен графік завантажується незалежно, тож один збійний ендпоінт ніколи не залишає
+  порожнім інший графік чи KPI-картки. Висота графіка — це CSS-змінна з обмеженням 240px нижче
+  640px, і перемикання теми перефарбовує графіки без перезавантаження.
+
+### Admin UI (`/admin`, Етап 25)
+
+`/admin` — це лінива Angular-область за `adminGuard`: анонімні відвідувачі переходять на
+`/login?returnUrl=...`, `Manager`/`WarehouseWorker` — на `/dashboard`, і лише `Admin` потрапляє
+на сторінки. API — жорстка межа — кожен ендпоінт, використаний тут, має
+`[Authorize(Roles = "Admin")]`, тож не-адміни отримують 401/403, навіть якщо обійдуть UI.
+
+- **`/admin/users`** — таблиця акаунтів з пагінацією (пошук за email/ім'ям/прізвищем, фільтри статусу й ролі,
+  20 на сторінку). Очікуючі акаунти можна активувати, активні/очікуючі — заблокувати
+  після підтвердження, заблоковані — розблокувати; ролі змінюються в модальному вікні. Рядок поточного
+  адміністратора доступний лише для читання («Ваш акаунт»), і API відхиляє самоблокування та
+  самозміну ролі з 400. Користувачі ніколи не видаляються — блокування є м'якою альтернативою, і
+  заблокований акаунт отримує українську 403 при вході.
+- **`/admin/outbox`** — лічильники черги (pending/failed/processed, остання доставка, час перевірки),
+  фільтр processed, рядки з пагінацією, похідний статус, кількість повторів і текст помилки. Payload
+  відкривається в модальному вікні monospace лише для читання; retry (з попередженням про повторну доставку/ідемпотентність для
+  вже оброблених рядків), «Обробити зараз» і «Очистити оброблені» (N днів, `0` = усі) повторно використовують
+  ендпоінти Етапу 23. Автооновлення немає — сторінка перезавантажується на вимогу і після кожної
+  дії.
+
+### UX створення замовлення в Sales (`/sales/create`, Етап 26)
+
+Форма замовлення зберігає свій макет, але замінює `<select>` продукту на inline-пошук і
+зберігає незавершену роботу:
+
+- **Автодоповнення продуктів** — спільний `UiAutocomplete` фільтрує вже завантажений каталог
+  локально, без урахування регістру за SKU або назвою. Підтримує ↑/↓/Enter/Esc, закривається кліком зовні,
+  і рендерить кожен варіант як `code · name — price` з підказкою залишку на складі; товари без
+  залишку на вибраному складі залишаються видимими, але недоступними. Товари, які вже
+  додані в інший рядок, виключені — натомість збільшуйте кількість. Вибраний рядок зберігає
+  ціну й підказку залишку, тож жодних додаткових HTTP-запитів не робиться.
+- **Чернетки в Local Storage** — кожна зміна форми записується в
+  `moduloerp:order-create-draft` після 300 мс debounce (склад, клієнт, списані бали,
+  id/кількості товарів і позначка `savedAt`; вибір клієнта належить CRM-пікеру, тож вільний
+  текст не зберігається). Відкриття `/sales/create` автоматично відновлює чернетку, перезавантажує залишки й
+  котирування, і показує сповіщення «Відновлено незбережену чернетку від …» плюс заголовну дію «Очистити
+  чернетку». Успішне збереження очищає чернетку перед переходом на `/sales`,
+  порожня форма видаляє ключ, а пошкоджений або чужий JSON ігнорується й видаляється. Збої
+  сховища (квота, приватний режим) ковтаються, щоб форма продовжувала працювати.
+- **Обсяг** — чернетка лише локальна для браузера: жодного бекенд-статусу замовлення `Draft`, жодної
+  синхронізації між пристроями і жодних чернеток для інших сторінок.
+
+## Реалізовано (Етапи 1–26)
+
+| Етап | Що зроблено |
+|---|---|
+| 1. Ініціалізація бекенду | Solution + 4 проєкти, пакети NuGet, `docker-compose.yml`, рядок підключення, `DbContext` на модуль з `HasDefaultSchema(...)`, реєстрація DI, запуск Swagger |
+| 2. Core БД | `User` (+ `UserRole`: Admin, Manager, WarehouseWorker), сутності `CoreItem`, конфігурація Fluent API (обмеження довжини, унікальні індекси, `HasConversion<string>()`, точність ціни), міграція `InitialCore` |
+| 3. Автентифікація | Конфіг `JwtSettings`, `IJwtTokenService`/`JwtTokenService` (claims: sub, email, name, role; HMAC-SHA256), `AddAuthentication().AddJwtBearer()` + `UseAuthentication()/UseAuthorization()`, `RegisterRequestDto`/`LoginRequestDto`/`AuthResponseDto`, `AuthController` (`register`/`login` з BCrypt), тестові RBAC-ендпоінти (`/user-test`, `/admin-only`) |
+| 4. Angular + Tailwind-оболонка | `erp-frontend` (standalone + роутинг), Tailwind v4, структура папок (`core/`, `shared/`, `features/`, `layout/`), компоненти `sidebar` / `header` / `app-layout`, роутинг через `AppLayout` + `dashboard` |
+| 5. Спільний шар фронтенду | `ApiService` (`http://localhost:5001/api` + get/post/put/delete), функціональний `authInterceptor` (додає `Authorization: Bearer <token>`), standalone `ui-button` (варіанти, спінер завантаження), `ui-table` (налаштовувані колонки), `ui-modal` (`isOpen`/`isOpenChange`), `ui-input` (Reactive Forms, помилки валідації) |
+| 6. Бекенд Inventory | Сутності `Warehouse` / `Stock`, FluentValidation (`CreateWarehouseValidator`, `UpdateStockValidator`), `WarehouseDto` / `StockDto` / `AdjustStockDto`, міграція `InitialInventory`, `IInventoryService`/`InventoryService` (`GetStocksByWarehouseAsync`, `AdjustStockAsync` з read-join до Core для назв товарів), `WarehousesController` + `StocksController` із захистом за ролями |
+| 7. Фронтенд Inventory | `InventoryService` (через `ApiService`), лінивий чанк `INVENTORY_ROUTES`, сторінки `WarehouseList` + `StockManagement` (ручне введення ItemId — без ендпоінта каталогу), пункт сайдбару `📦 Складський облік`, заголовки маршрутів через `withComponentInputBinding()`; ручний E2E пройдено (201 склад, коригування запасів + список) |
+| 8. Auth UI | `auth.models`, `AuthService` (сирий JWT у `erp_auth_token` + JSON користувача, `redirectAfterAuth()`), `authGuard`/`guestGuard`, утиліта `isHttpError`, обгортка `AuthCard`, сторінки входу/реєстрації, живий header (відображуване ім'я + вихід); 19 spec-файлів / 38 тестів зелені; ручний E2E пройдено (реєстрація → перехід за роллю → вихід очищає сесію) |
+| 9. Бекенд Sales | `Order`/`OrderItem`/`OrderStatus`, `CreateOrderDto` (+ `Dictionary<string,string> CustomerInfo`, `WarehouseId`) / `OrderDetailsDto`, `SalesDbContext` + `InitialSales` (`jsonb`, рядковий статус, `numeric(10,2)`, каскад), `ISalesService`/`SalesService` (транзакція, історичний `BasePrice`, дедупліковані підсумки, публікує `OrderCreatedEvent`), `OrdersController` (`[Authorize]`, `ValidationProblem`, список із пагінацією + деталі), `CreateOrderValidator` (ключ телефону обов'язковий без урахування регістру, склад обов'язковий); E2E закриття довів історичне ціноутворення (каталог 1500→9999, збережений підсумок замовлення лишається 4500) |
+| 10. Події MediatR | MediatR 14.2.0 у Core/API/Sales/Inventory, сканування збірок `ConfigureMediatR`, незмінний запис `OrderCreatedEvent` у `ERP.Core/Events`, публікація всередині транзакції продажу (збій обробника ⇒ відкат), `OrderCreatedEventHandler` в Inventory (зменшити або кинути `InsufficientStockException` → 409); живий E2E: запас 10→7 при продажу, замовлення на 100 одиниць → 409 із незмінним запасом і нулем нових рядків замовлень |
+| 11. Фронтенд Sales | `CatalogItemDto`/`CatalogService` + `GET /api/items` (каталог лише для читання для довідки цін), `SalesService` (через `ApiService`: `getOrders()`/`getOrder()`/`createOrder()`/`getCatalogItems()`), лінивий чанк `SALES_ROUTES` (`/sales` → `OrderList`, `/sales/create` → `OrderCreate`), `OrderCreate` (типізована форма `FormBuilder`: вибір складу, ім'я/телефон клієнта, `FormArray` рядків товарів з випадаючим списком каталогу + підказки наявності за складом + недоступні варіанти з нульовим залишком, живий підсумок через `valueChanges`, українське повідомлення 409; рядки `track $index` за NG0956), `OrderList` (`UiTable`: колонки номер/дата/телефон/сума/статус, «+ Нове замовлення» → `/sales/create`), пункт сайдбару `💰 Продажі`; 22 spec-файли / 46 тестів зелені; ручний E2E пройдено (замовлення з 3 рядків → перехід → історія показує новий рядок) |
+| 12. Тестування/аудит | `ERP.IntegrationTests` на спільному Testcontainers PostgreSQL (`TestFixture`, твердження на основі дельт), журналювання аудиту подій MediatR (рядки `[Audit]`), прохід рефакторингу |
+| 13. Рефакторинг Inventory | CRUD складів наскрізно (PUT/DELETE + таблиця + акордеон + діалог переміщення), потік статусів замовлення (`PATCH /api/orders/{id}/status`, лише Admin/Manager, `InvalidOrderStatusTransitionException` → 409), компенсація скасування (nullable `Order.WarehouseId` + `RefundRequired` + `OrderCancelledEvent` в одній транзакції Sales: Paid→Cancelled повертає запас + прапорець повернення коштів, Shipped→Cancelled заборонено), список замовлень з розгортуваними рядками, скасовані видимі типово + фільтр, ручна маска телефону, спільні `formatMoney`/`formatPhone`/`sort`, `align` у `UiTable`, заголовок сторінки з маршруту `title` |
+| 14. Каталог продуктів | `POST /api/items` (звичайний `[Authorize]`, щоб працівники складу могли швидко створювати; міграція `ItemName255`) + сторінка `/catalog` із сортованою `UiTable` + міні-форма швидкого створення в модальному вікні операції зі складом (створити й одразу оприбуткувати в одному потоці) |
+| 15. Рух запасів | Сутність журналу `StockMovement` (міграція `AddStockMovements`) + логування в обробниках adjust/transfer/order-created/order-cancelled (`CreatedBy` з `User.Identity.Name`; рядки від замовлень використовують `"Замовлення #id"`) + `GET /api/stocks/movements` (з пагінацією, фільтри за складом/типом/датою, найновіші першими, переміщення збігається за будь-якою ногою) + сторінка журналу `/movements` (фільтри + пейджер + бейджі In/Out/Transfer) |
+| 16. Аналітика дашборда | Модуль `ERP.Modules.Analytics` лише для читання + `GET /api/analytics/summary` (KPI: товари/склади/активні замовлення цього місяця) + `GET /api/analytics/low-stock?threshold=5` (від найтонших, read-join Core/Inventory) + дашборд підключено до живих даних (KPI-картки зі скелетонами + inline-помилки, таблиця попереджень із червоними рядками `bg-red-50` для нульового залишку через адитивний `UiTable.rowClass`, кількість вирівняна праворуч, як ціни в каталозі); 43 бекенд / 160 фронтенд тестів зелені |
+| 17. Профіль користувача й налаштування | `GET /api/profile/me` (id з JWT; `Email`/`FirstName`/`LastName`/`Role`/`CreatedAt`; імена додані до `User` через `AddUserNames`) + `POST /api/profile/change-password` (FluentValidation: ≥ 8 символів, цифра, спецсимвол, збіг підтвердження; старий пароль перевіряється BCrypt; помилка `CurrentPassword` при невідповідності) + випадаюче меню акаунта в header (CDK overlay: «Мій профіль» / «Вийти») + лінива сторінка `/profile` (картка особистих даних лише для читання з українським бейджем ролі, форма пароля з дзеркальною клієнтською валідацією й тостом успіху, світла/темна тема через `ThemeService` зі збереженням у `localStorage`); 53 бекенд / 192 фронтенд тести зелені |
+| 18. Покращення профілю й підтвердження реєстрації | Перемикач теми перенесено в меню акаунта в header; форма пароля згорнута в акордеон; сторінка профілю редагує ім'я/прізвище та email через `PUT /api/profile/update-info` (імена обов'язкові, збереження недоступне до реальної зміни, повне ім'я в header синхронізується); зміна email вимагає поточного пароля, перевіреного BCrypt **до** перевірки унікальності; реєстрація вимагає імені/прізвища і зберігає нові акаунти як `PendingApproval` (міграція `AddUserStatus` лишає наявних користувачів `Active`), повертає `202` без токена і блокує вхід `403`, доки адміністратор не активує акаунт; `Username` повністю видалено (міграція `RemoveUserName` заповнює `FirstName`, claim name JWT/відображуване ім'я тепер використовують `FirstName LastName`, застарілі сесії мігрують при завантаженні); 71 бекенд / 209 фронтенд тестів зелені |
+| 19. Фінанси й бухгалтерія | `ERP.Modules.Finance` (схема `finance`) + `InitialFinance`: рахунки автоматично створюються з зафіксованих продажів через `OrderCommittedEvent`/`OrderCancelledCommittedEvent` (публікуються **після** фіксації, тож збій Finance логується, а не повертається; `/api/finance/invoices/sync` відновлює відсутні, ідемпотентно на замовлення), ручні транзакції доходів/витрат з конвертацією в базову валюту, підсумок за період (дохід/витрати/чистий прибуток), курси валют НБУ з оновленням + довідкою за датою; лінивий фронтенд `/finance` (список і деталі рахунків, транзакції, підсумок, курси); матриця авторизації 401/403 (`FinanceAuthTests`) |
+| 20. Закупівлі й постачальники | `ERP.Modules.Purchasing` (схема `purchasing`): постачальники з умовами + soft delete, прайс-листи на постачальника (`SupplierItem`, валюта успадкована від постачальника), замовлення на закупівлю (`Draft → Ordered → Received`/`Cancelled`, номери `PO-{yyyy}-{id:D6}`, ціни з прайс-листа або ручні, групування дубльованих рядків), надходження, що оприбутковують Inbound-запас через `PurchaseOrderReceivedEvent` з ідемпотентністю на рівні документа (`StockMovement.Reference = "PO-{id}"`, шлях відновлення `/repost` лише для Admin), правила поповнення (унікальна пара склад+товар) з пропозиціями на правило й автогенерованими `Draft`-замовленнями, згрупованими за постачальником+складом, плюс фоновий воркер за згодою (`Purchasing:AutoReorderEnabled`); лінивий фронтенд `/purchasing` (постачальники, деталі/прайс-лист постачальника, список замовлень із receive/repost, створення/редагування, правила поповнення + пропозиції); 140 бекенд / 320 фронтенд тестів зелені |
+| 21. CRM і лояльність | `ERP.Modules.CRM` (схема `crm`): клієнти (`CUS-{sequence:D6}`, нормалізація українського телефону, дубль телефону/email → 409, Active/Inactive/Blocked), таймлайн взаємодій лише з дописуванням, акаунти лояльності + леджер (рівні Bronze/Silver/Gold/Platinum з базовими знижками 0/3/5/7 %, 1 бал = 1 грн, списання обмежене 20 % від subtotal і балансом), правила знижок (відсоток/фіксована сума, таргетинг за рівнем/сегментом/мінімальною сумою/терміном дії, пріоритет, soft delete), оцінювання RFM + метрики LTV, перераховані з проєкції `CustomerOrders`, Admin-ендпоінти reconcile/metrics і фоновий воркер оновлення сегментів за згодою; оформлення продажу в Sales тепер приймає `customerId` + `redeemPoints`, зберігає знімок клієнта та розбивку ціни, а read-only ендпоінт котирування цінує замовлення; посткомітні обробники резервують/нараховують/відновлюють бали й синхронізують статуси; лінивий фронтенд `/crm` (список/картка клієнта, правила знижок, спільний `CustomerPicker`) плюс інтеграція зі створенням/списком замовлень Sales; 222 бекенд / 416 фронтенд тестів зелені |
+| 22. CQRS read-моделі | `ERP.Modules.Analytics` отримав `AnalyticsDbContext` (схема `analytics`: read-моделі товару, складу, stock-level, руху запасів і замовлень + контрольні точки проєкцій). GET дашборда/low-stock/запасів/руху переведено на запити MediatR над read-моделями (без міжконтекстних join'ів у шляху запиту). `ItemChangedEvent`/`WarehouseChangedEvent`/`StockLevelChangedEvent` і посткомітні події замовлень/закупівель живлять ідемпотентні обробники проєкцій з обмеженою чергою та страхувальним скануванням журналу запасів (`Analytics:ProjectionMode=Background`; `Inline` у тестах). Admin `/api/analytics/read-models/status\|rebuild\|reconcile` звітує й виправляє дрейф; rebuild упорядкований за залежностями та ідемпотентний. Читання — eventually consistent, відповіді команд несуть зафіксований рядок, а `StockManagement` оновлюється локально замість перезавантаження; 252 бекенд / 420 фронтенд тестів зелені |
+| 23. Транзакційний outbox | `core."OutboxMessages"` + `IOutbox`/`Outbox` (рядок пишеться в бізнес-транзакції) + polling-публікатор `OutboxProcessor` (новий DI-скоуп на повідомлення, `ProcessedAt`/`Retries`/`Error`, ліміт повторів). Sales/Inventory/Catalog/Purchasing ставлять свої посткомітні події в чергу через нього, а критичні для запасів події замовлень залишаються транзакційними. Кожен споживач ідемпотентний, а заголовок і рядки рахунку Finance атомарні. Admin `/api/core/outbox` (list/status/retry/process-now/cleanup) плюс черга outbox у статусі read-моделей. Доставка at-least-once; без брокера до міграції Етапів 30–38; 273 бекенд / 420 фронтенд тестів зелені |
+| 24. Інтерактивні графіки й дашборди | `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day\|month` (кількість замовлень + виручка на UTC-бакет, скасовані виключені, `to` на весь день, 400 при зворотному діапазоні) і `GET /api/analytics/orders-by-warehouse` (кількість + виручка на склад, за спаданням кількості) над `OrderReadModels` Етапу 22. Фронтенд `chart.js` 4 + `ng2-charts` 10 через `UiChart` з урахуванням теми (палітри line/bar/pie, кольори осей/сітки/легенди/тултіпів, стани skeleton/empty/error), завантажується з лінивим чанком `/dashboard`; лінійний графік виручки з перемикачем `day`/`month`, пончик orders-by-warehouse, селектор діапазону (поточний місяць/3/6/12) на інклюзивному UTC-вікні, незалежне завантаження кожного графіка й обмеження висоти 240px нижче 640px; перемикач темної теми перефарбовує графіки наживо; 284 бекенд / 447 фронтенд тестів зелені |
+| 25. Admin UI (користувачі + outbox) | `UserStatus.Blocked` + 403 при вході заблокованого і `UserAdminService` в Core, `UsersController` лише для Admin (`GET /api/users` з пагінацією, пошуком/фільтрами статусу й ролі, `GET /api/users/{id}`, `PATCH .../activate\|block\|unblock\|role` плюс уніфікований `.../status`; самоблокування/самозміна ролі → 400, невідомий id → 404). Лінива область `/admin` за `adminGuard` (анонім → вхід з `returnUrl`, інші ролі → дашборд) з посиланнями сайдбару «Користувачі»/«Черга повідомлень» лише для Admin. `/admin/users` підтримує активацію, блокування/розблокування, зміну ролей у модальному вікні, рядок самого себе лише для читання, фільтри й пагінацію; `/admin/outbox` показує лічильники, фільтр processed, перегляд payload і retry/process-now/cleanup поверх ендпоінтів Етапу 23. Тести: 10 `UserAdminTests`, 4 тести guard, 12 spec `UserList` + 11 `OutboxList`; 295 бекенд / 480 фронтенд тестів зелені |
+| 26. UX створення замовлення в Sales | Спільний `UiAutocomplete` (локальна фільтрація назви/SKU без урахування регістру, ↑/↓/Enter/Esc, закриття кліком зовні, недоступні варіанти без залишку) замінює `<select>` продукту на `/sales/create`; кожен рядок показує code/name/price і підказку залишку на складі, а вже додані товари виключено. Форма зберігається в Local Storage (`moduloerp:order-create-draft`, debounce 300 мс: склад, id клієнта, списані бали, id/кількості товарів, `savedAt`) і відновлюється при відкритті з українським сповіщенням, перезавантаженими залишками/котируванням і дією «Очистити чернетку»; пошкоджений JSON відкидається, порожня форма видаляє ключ, а успішне збереження очищає його перед переходом. Тести: 11 `UiAutocomplete` + 6 `order-draft` + нові кейси `OrderCreate`; 508 фронтенд тестів зелені, бекенд без змін, ручний E2E пройдено 2026-12-15 |
+
+## Початок роботи
+
+### Передумови
+
+- .NET 10 SDK (включає глобальний інструмент `dotnet-ef`: `dotnet tool install --global dotnet-ef`)
+- Node.js + Angular CLI 21 (`npm i -g @angular/cli`)
+- Docker Compose (для PostgreSQL)
+
+### 1. Запуск бази даних
+
+```bash
+docker compose up -d
+```
+
+Контейнер `erp_postgres_db`, БД `modulo_erp_db`, користувач `erp_admin`, хост-порт `5432`.
+
+### 2. Налаштування секретів (обов'язково)
+
+`appsettings.json` містить шаблон `ConnectionStrings:DefaultConnection` з **порожнім** паролем і порожнім `JwtSettings:Secret`. Не комітьте реальні значення — використовуйте User Secrets (id секрету вже є в `ERP.API.csproj`). Хост вимагає `DatabaseSettings:Password` і падає на старті без нього; він перезаписує пароль шаблону.
+
+```bash
+dotnet user-secrets set "DatabaseSettings:Password" "erp_secure_password123" --project ERP.API
+dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>" --project ERP.API
+# За бажанням: перевизначити весь шаблон (host/port/db/user), а не лише пароль.
+# dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password=..." --project ERP.API
+```
+
+`JwtSettings:Issuer` (`ModuloERP.API`), `Audience` (`ModuloERP.Angular`), `ExpiryInMinutes` (60) вже мають типові значення в `appsettings.json`.
+
+### 3. Застосування міграцій
+
+```bash
+dotnet ef database update --context CoreDbContext       --project ERP.Core               --startup-project ERP.API
+dotnet ef database update --context InventoryDbContext  --project ERP.Modules.Inventory  --startup-project ERP.API
+# CRM перед Sales: ReplaceCustomerInfoWithCrm заповнює crm."Customers"/"CustomerOrders".
+dotnet ef database update --context CrmDbContext        --project ERP.Modules.CRM        --startup-project ERP.API
+dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
+dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
+dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
+```
+
+Перевірте в pgAdmin/DBeaver: схеми `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`) і `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) плюс `__EFMigrationsHistory`. `AnalyticsDbContext` мігрується останнім, після кожної вихідної схеми.
+
+Після першої міграції `AnalyticsDbContext` на наявній базі наповніть сторону
+читання один раз: `POST /api/analytics/read-models/rebuild` з Admin-токеном або встановіть
+`Analytics:AutoBackfill=true` перед запуском API (великі бази мають використовувати
+ручний rebuild). Без цього ендпоінти читання віддають порожні/неповні проєкції, хоча
+вихідні схеми цілі.
+
+### 4. Запуск бекенду
+
+```bash
+dotnet run --project ERP.API --launch-profile https
+```
+
+- API (http-профіль): `http://localhost:5001`
+- Swagger: `http://localhost:5001/swagger` (вставте JWT через кнопку Authorize; префікс `Bearer ` додається автоматично)
+
+### 5. Запуск фронтенду
+
+```bash
+cd erp-frontend
+npm install
+npm start   # ng serve → http://localhost:4200
+```
+
+Сторінки входу/реєстрації (за `guestGuard`) + сторінки складу (за `authGuard`); header показує живого користувача з виходом. `ApiService` вказує на `https://localhost:7001/api`, а `authInterceptor` додає токен автоматично. `scripts/seed-test-users.ps1` засіває тестові акаунти (`admin/manager/worker@erp.local`); нові акаунти створюються як `PendingApproval` і мають бути активовані перед входом — адміністратор затверджує їх з `/admin/users` (`PATCH /api/users/{id}/activate`) або безпосередньо в базі (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
+
+### 6. Запуск тестів
+
+```bash
+# Бекенд (спершу зупиніть запущений ERP.API — він блокує DLL і ламає збірку)
+dotnet test ERP.IntegrationTests
+# Фронтенд
+cd erp-frontend && npx ng test --watch=false && npx ng build
+```
+
+## Довідник API
+
+Базова URL-адреса: `http://localhost:5001`
+
+| Метод | Ендпоінт | Авторизація | Опис |
+|---|---|---|---|
+| POST | `/api/auth/register` | — | `{ firstName, lastName, email, password, role }` (імена обов'язкові; `role`: 0=Admin, 1=Manager, 2=WarehouseWorker) → `202 { firstName, lastName, email, role, status }` **без токена**; створює користувача `PendingApproval` (хеш BCrypt), email має бути унікальним |
+| POST | `/api/auth/login` | — | `{ email, password }` → `{ token, firstName, lastName, email, role }`; `403`, поки акаунт у стані `PendingApproval` або `Blocked` (українське повідомлення) |
+| GET | `/api/warehouses` | Admin, Manager | Список складів |
+| GET | `/api/warehouses/{id}` | Admin, Manager | Склад за id |
+| POST | `/api/warehouses` | Admin, Manager | Створити склад (валідація: назва 3–100 символів) |
+| PUT | `/api/warehouses/{id}` | Admin, Manager | Оновити склад |
+| DELETE | `/api/warehouses/{id}` | Admin, Manager | Видалити склад (заблоковано, поки на нього посилаються рядки запасів) |
+| GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Рядки запасів з `analytics."StockLevelReadModels"` (знімкові назви/коди товарів); 404 для невідомого складу |
+| POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — створює рядок або коригує кількість (кількість ≥ 0); пише рядок журналу Inbound/Outbound |
+| POST | `/api/stocks/transfer` | Admin, Manager | Перемістити кількість між складами; пише рядок журналу Transfer |
+| GET | `/api/stocks/movements` | будь-який автентифікований | Журнал запасів з read-моделей `analytics` (з пагінацією; фільтри `warehouseId`/`type`/`from`/`to`, найновіші першими; переміщення збігається за будь-якою ногою) |
+| POST | `/api/orders` | будь-який автентифікований | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }] }` → 201 з підсумками; клієнт має існувати й бути Active (404 невідомий, 400 заблокований/неактивний); знімок імені/телефону та розбивка ціни беруться з `ICustomerDirectory`, ціни фіксуються історично, запас зменшується через подію (409 при недостатньому запасі, замовлення відкочується) |
+| GET | `/api/orders` | будь-який автентифікований | Історія замовлень (скасовані видимі типово + фільтр статусу; включає товари); необов'язковий фільтр `?customerId=` для картки клієнта |
+| GET | `/api/orders/{id}` | будь-який автентифікований | Деталі замовлення за id |
+| PATCH | `/api/orders/{id}/status` | Admin, Manager | Перехід статусу (Paid→Cancelled повертає запас + встановлює прапорець повернення коштів, Shipped→Cancelled заборонено → 409) |
+| GET | `/api/items` | будь-який автентифікований | Каталог для конструктора замовлень (id, code, name, basePrice) |
+| POST | `/api/items` | будь-який автентифікований | Створити товар каталогу (швидке створення з модального вікна складу) |
+| GET | `/api/analytics/summary` | будь-який автентифікований | KPI дашборда з read-моделей `analytics`: кількість товарів, кількість складів, активні замовлення цього місяця |
+| GET | `/api/analytics/low-stock?threshold=5` | будь-який автентифікований | Позиції з `quantity <= threshold` (типово 5), від найтонших, з read-моделей `analytics` |
+| GET | `/api/analytics/sales-dynamics?from=&to=&groupBy=day` | будь-який автентифікований | Кількість замовлень + виручка на UTC-день (`groupBy=day`, типово) або місячний бакет; скасовані замовлення виключені; типово — поточний місяць; `to` лише з датою охоплює весь день; зворотний діапазон → 400 |
+| GET | `/api/analytics/orders-by-warehouse?from=&to=` | будь-який автентифікований | Кількість замовлень + виручка на склад з read-моделей `analytics`, за спаданням кількості; склади без замовлень пропускаються |
+| GET | `/api/analytics/read-models/status` | Admin | Лічильники на проєкцію, `IsInitialized`, `LastSuccessAt`, `LastError`, відставання руху та `IsHealthy` |
+| POST | `/api/analytics/read-models/rebuild` | Admin | Перебудувати всі проєкції (тіло `null`) або `{ "projections": ["StockLevels", "StockMovements"] }`; порядок за залежностями, ідемпотентно, 409 поки rebuild виконується |
+| POST | `/api/analytics/read-models/reconcile` | Admin | Порівняти кожну проєкцію з джерелом, виправити відсутні/застарілі рядки й видалити осиротілі рядки читання без запису у вихідні схеми |
+| GET | `/api/core/outbox?processed=&page=&pageSize=` | Admin | Рядки outbox з пагінацією, найновіші першими (фільтр `processed=true/false`; `pageSize` ≤ 100): тип, похідний статус, часові позначки, повтори, помилка й payload |
+| GET | `/api/core/outbox/status` | Admin | Лічильники `pending` / `failed` / `processed` та `lastProcessedAt` |
+| POST | `/api/core/outbox/{id}/retry` | Admin | Повернути один рядок у чергу (очищає `ProcessedAt`/`Error`/`Retries`); повторна обробка обробленого рядка безпечна, бо споживачі ідемпотентні; 404 для невідомого id |
+| POST | `/api/core/outbox/process-now` | Admin | Негайно виконати один цикл `OutboxProcessor`; повертає `attempted` |
+| DELETE | `/api/core/outbox/processed?olderThanDays=7` | Admin | Видалити оброблені рядки, старші за N днів (`0` = усі; від'ємне → 400) |
+| GET | `/api/users?search=&status=&role=&page=&pageSize=` | Admin | Акаунти з пагінацією, найновіші першими (`{ items, totalCount, page, pageSize }`); `search` збігається з email/ім'ям/прізвищем; числові фільтри `status` (0 Active, 1 PendingApproval, 2 Blocked) і `role` (0 Admin, 1 Manager, 2 WarehouseWorker) |
+| GET | `/api/users/{id}` | Admin | Деталі акаунта; 404, коли id не існує |
+| PATCH | `/api/users/{id}/activate` | Admin | Затвердити очікуючий акаунт (`PendingApproval → Active`) |
+| PATCH | `/api/users/{id}/block` | Admin | Заблокувати активний або очікуючий акаунт; блокування самого себе → 400 |
+| PATCH | `/api/users/{id}/unblock` | Admin | Відновити заблокований акаунт (`Blocked → Active`) |
+| PATCH | `/api/users/{id}/role` | Admin | `{ role }`; зміна власної ролі → 400 |
+| PATCH | `/api/users/{id}/status` | Admin | `{ status }` — уніфікований сетер для адмін-таблиці (`Active` активує або розблоковує, `Blocked` блокує) |
+| GET | `/api/finance/invoices` | Admin,Manager | Список рахунків (фільтри: status, from, to, page, pageSize) |
+| GET | `/api/finance/invoices/{id}` | Admin,Manager | Деталі рахунку |
+| GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Рядки рахунку |
+| PATCH | `/api/finance/invoices/{id}/status` | Admin,Manager | Змінити статус (Issued → Paid \| Void) |
+| POST | `/api/finance/invoices/sync` | Admin,Manager | Згенерувати відсутні рахунки з `sales.Orders` |
+| GET | `/api/finance/transactions` | Admin,Manager | Список фінансових транзакцій (фільтри: type, category, from, to, page, pageSize) |
+| POST | `/api/finance/transactions` | Admin,Manager | Ручна транзакція доходу/витрати |
+| GET | `/api/finance/transactions/{id}` | Admin,Manager | Деталі транзакції |
+| GET | `/api/finance/summary` | Admin,Manager | Підсумок за період: дохід, витрати, чистий прибуток, рахунки issued/paid/unpaid |
+| GET | `/api/finance/rates` | Admin,Manager | Список курсів валют (валюта, курс, дата набрання чинності) |
+| GET | `/api/finance/rates/{currencyCode}` | Admin,Manager | Курс валюти на дату |
+| POST | `/api/finance/rates/refresh` | Admin,Manager | Оновити курси з НБУ |
+| GET | `/api/purchasing/suppliers` | Admin,Manager | Постачальники (фільтри: `query`, `active`, `page`, `pageSize`); неактивні рядки — soft-deleted, ніколи не видаляються |
+| GET | `/api/purchasing/suppliers/{id}` | Admin,Manager | Деталі постачальника, з'єднані з каталогом (включає неактивні цінові рядки, активні першими) |
+| POST | `/api/purchasing/suppliers` | Admin,Manager | Створити постачальника (`code` зберігається у верхньому регістрі, унікальний без урахування регістру; `currency` зі списку підтримуваних) |
+| PUT | `/api/purchasing/suppliers/{id}` | Admin,Manager | Оновити умови постачальника; зміна валюти каскадно застосовується до його цінових рядків |
+| DELETE | `/api/purchasing/suppliers/{id}` | Admin,Manager | Soft delete: `IsActive=false` (також деактивує цінові рядки), історія зберігається |
+| GET | `/api/purchasing/suppliers/{id}/items` | Admin,Manager | Прайс-лист постачальника (включає неактивні рядки) |
+| PUT | `/api/purchasing/suppliers/{id}/items/{itemId}` | Admin,Manager | Upsert цінового рядка `{ unitCost, minOrderQuantity, leadTimeDays? }` (валюта успадкована) |
+| DELETE | `/api/purchasing/suppliers/{id}/items/{itemId}` | Admin,Manager | Деактивувати ціновий рядок |
+| GET | `/api/purchasing/orders` | Admin,Manager | Замовлення на закупівлю (фільтри: `status`, `supplierId`, `warehouseId`, `fromDate`, `toDate`, `page`, `pageSize`) |
+| GET | `/api/purchasing/orders/{id}` | Admin,Manager | Деталі замовлення зі знімками рядків і часовими позначками |
+| POST | `/api/purchasing/orders` | Admin,Manager | Створити `Draft`-замовлення `{ supplierId, warehouseId, expectedDeliveryDate?, notes, items: [{ itemId, quantity, unitCost? }] }`; відсутній `unitCost` бере активну ціну (400, якщо її немає) |
+| PUT | `/api/purchasing/orders/{id}` | Admin,Manager | Оновити `Draft`-замовлення (той самий payload; не-Draft → 409) |
+| POST | `/api/purchasing/orders/{id}/order` | Admin,Manager | `Draft → Ordered` |
+| POST | `/api/purchasing/orders/{id}/cancel` | Admin,Manager | `Draft`/`Ordered → Cancelled` (Received скасувати неможливо) |
+| POST | `/api/purchasing/orders/{id}/receive` | Admin,Manager | `Ordered → Received`, потім публікує `PurchaseOrderReceivedEvent` (Inventory пише Inbound-рухи; повторні виклики нічого не роблять) |
+| POST | `/api/purchasing/orders/{id}/repost` | Admin | Повторно опублікувати подію надходження для замовлення в стані `Received`; обробник Inventory пропускає вже проведені документи (`PO-{id}`) |
+| GET | `/api/purchasing/reorder-rules` | Admin,Manager | Правила поповнення (без пагінації; фільтри: `active`, `warehouseId`, `supplierId`) |
+| POST | `/api/purchasing/reorder-rules` | Admin,Manager | Створити правило `{ warehouseId, itemId, supplierId, minQuantity, targetQuantity, isActive }` (унікальна пара склад+товар; `targetQuantity` має перевищувати `minQuantity`) |
+| PUT | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Оновити правило; `isActive: true` реактивує soft-deleted правило |
+| DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Деактивувати правило (рядок зберігається для унікальної пари) |
+| GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Оцінка на правило: поточний запас, поріг, запропонована кількість, ціна та `skipReason`, коли згенерувати неможливо |
+| POST | `/api/purchasing/reorder/generate` | Admin,Manager | Створити `Draft`-замовлення для кожного спрацьованого правила, згруповані за постачальником+складом (ідемпотентно, поки замовлення відкрите) |
+| GET | `/api/crm/customers` | будь-який автентифікований | Пошук клієнтів (`query`, `status`, `tier`, `rfmSegment`, `sortBy`=`name\|ltv\|lastOrder\|created`, `desc`, пагінація) — відкрито всім автентифікованим для пікера Sales |
+| GET | `/api/crm/customers/{id}` | будь-який автентифікований | Картка клієнта: метрики, RFM, баланс/рівень лояльності |
+| POST | `/api/crm/customers` | Admin,Manager | Створити клієнта (телефон нормалізується до `+380XXXXXXXXX`, email у нижньому регістрі; дубль телефону/email → 409); створює акаунт лояльності Bronze |
+| PUT | `/api/crm/customers/{id}` | Admin,Manager | Оновити контактні дані (той самий захист від дублів) |
+| PATCH | `/api/crm/customers/{id}/status` | Admin,Manager | `Active`/`Inactive`/`Blocked`; заблоковані/неактивні клієнти не можуть замовляти, історія зберігається |
+| GET | `/api/crm/customers/{id}/interactions` | будь-який автентифікований | Таймлайн взаємодій, найновіші першими |
+| POST | `/api/crm/customers/{id}/interactions` | Admin,Manager | Додати взаємодію (автор береться з JWT; майбутні дати відхиляються) |
+| GET | `/api/crm/customers/{id}/loyalty` | будь-який автентифікований | Акаунт лояльності + леджер лише з дописуванням (найновіші першими) |
+| POST | `/api/crm/customers/{id}/quote` | будь-який автентифікований | `{ subtotal, redeemPoints }` → розбивка знижки + балів; **read-only** живий перегляд для форми замовлення |
+| POST | `/api/crm/customers/{id}/points/adjust` | Admin | `{ points, reason }` (зі знаком) → новий баланс + рядок леджера; дебет нижче нуля → 400 |
+| POST | `/api/crm/customers/recalculate-metrics` | Admin | Перерахувати LTV/RFM/рівень для кожного клієнта; повертає `{ customersUpdated }` |
+| POST | `/api/crm/customers/{id}/recalculate-metrics` | Admin | Перерахувати метрики одного клієнта; 204, або 404 для невідомого id |
+| POST | `/api/crm/customers/reconcile` | Admin | Відновити `crm."CustomerOrders"` з `sales."Orders"` (лише читання Sales), перерахувати метрики, повідомити про розбіжності леджера без їх переписування |
+| GET | `/api/crm/discount-rules` | Admin,Manager | Усі правила знижок, спочатку з найвищим пріоритетом |
+| POST | `/api/crm/discount-rules` | Admin | Створити правило (`Percent`/`Fixed`, необов'язковий рівень/сегмент/мінімальна сума/вікно дії, пріоритет) |
+| PUT | `/api/crm/discount-rules/{id}` | Admin | Оновити правило (включно з реактивацією) |
+| DELETE | `/api/crm/discount-rules/{id}` | Admin | Soft delete (`IsActive=false`); замовлення зберігають знімок застосованого правила |
+| GET | `/api/crm/loyalty/tiers` | будь-який автентифікований | Каталог рівнів: ключ, українська назва, поріг LTV, базова знижка |
+| GET | `/api/profile/me` | будь-який автентифікований | Поточний профіль користувача (`email`, `firstName`, `lastName`, числовий `role`, `createdAt`) |
+| PUT | `/api/profile/update-info` | будь-який автентифікований | `{ firstName, lastName, email, currentPassword? }` → оновлений профіль; імена обов'язкові; `currentPassword` обов'язковий лише при зміні email (перевіряється до перевірки унікальності) |
+| POST | `/api/profile/change-password` | будь-який автентифікований | `{ currentPassword, newPassword, confirmNewPassword }` → 200; помилка валідації з ключем `CurrentPassword`, коли старий пароль неправильний; новий пароль ≥ 8 символів із цифрою та спецсимволом |
+
+Типовий smoke-потік у Swagger: `register` → активувати акаунт `PendingApproval` у базі → `login` (скопіювати токен) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` може засіяти тестові товари каталогу. Для закупівель продовжте: `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. Для CRM продовжте: `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` з `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). Для сторони читання завершіть: `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin), якщо `IsHealthy` дорівнює false. Для Admin UI затвердіть очікуючий акаунт через `PATCH /api/users/{id}/activate`, перегляньте `GET /api/users?status=1&page=1&pageSize=20`, потім відкрийте `/admin/users` і `/admin/outbox` (`POST /api/core/outbox/process-now` негайно запускає цикл публікації).
+
+## Примітки щодо конфігурації
+
+- Порти бекенду (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Фронтенд `ApiService` використовує https-профіль (`https://localhost:7001/api`).
+- DI організовано через методи-розширення (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + глобальний `ExceptionHandlingMiddleware` (мапить `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
+- Сторона читання Analytics (Етап 22): `Analytics:ProjectionMode` — це `Background` (обмежена черга + `ReadModelProjectionWorker` + сканування журналу `MovementPollSeconds`) або `Inline` (проєкція на шляху запиту; використовується в тестах). `Analytics:AutoBackfill` перебудовує неініціалізовані проєкції під час старту і типово `false`. `Analytics:RebuildBatchSize` (500) задає розмір сторінки перебудови. Rebuild утримує singleton-шлюз і повертає 409, поки виконується інший.
+- Потік подій Purchasing: `PurchaseOrderReceivedEvent` публікується **після** фіксації надходження, тож збій Inventory логується, а не повертається — `POST /api/purchasing/orders/{id}/repost` (Admin) є шляхом відновлення, а `StockMovement.Reference = "PO-{id}"` разом із фільтрованим унікальним індексом `(Reference, ItemId)` роблять повторні проведення ідемпотентними. Фоновий воркер автопоповнення зареєстрований, але нічого не робить, якщо `Purchasing:AutoReorderEnabled` не `true`.
+- Потік подій CRM: `OrderCreatedEvent` споживається Inventory всередині транзакції Sales (запас); CRM слухає **посткомітні** `OrderCommittedEvent` (проєктує замовлення, резервує котирувані бали, нараховує `floor(total/100) × PointsPerHundred`, перераховує LTV/RFM/рівень) і `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` фіксує виручку й нараховує один раз, `→ Cancelled` відновлює/сторнує бали). Збої обробників логуються, ніколи не повертаються в Sales; `POST /api/crm/customers/reconcile` відновлює проєкцію, а `CrmMetricsBackgroundService` оновлює старіючі RFM-сегменти кожні `Crm:SegmentRefreshHours` (24), коли `Crm:SegmentRefreshEnabled` дорівнює `true` (тести тримають його вимкненим). Ендпоінт котирування (`POST /api/crm/customers/{id}/quote`) лише для читання: обмежує бали до `min(balance, 20 % of subtotal, subtotal − discount)` і нічого не пише.
+- Tailwind v4: без `tailwind.config.js`; виявлення автоматичне, стилі через `@import "tailwindcss"` у `src/styles.css` і `@tailwindcss/postcss` у `.postcssrc.json`.
+- DateTimes, що перетинають межу API, мають бути UTC (`timestamptz`): бекенд нормалізує через `EnsureUtc`, фронтенд надсилає UTC ISO з `Z` (Npgsql відхиляє значення виду `Unspecified` з HTTP 500).
+- Нові міграції треба застосовувати до dev-бази вручну (`dotnet ef database update ...`); `AnalyticsDbContext` виконується останнім, після кожної вихідної схеми. Інтеграційні тести мігрують свій одноразовий контейнер, тож вони **не** зловлять відсутню міграцію dev-бази (симптом: HTTP 500 `42703: column ... does not exist`).
+- Особливості тестового середовища: зупиніть застарілий процес `ERP.API` перед `dotnet test` (він блокує DLL і ламає збірку); застарілі 401 або застарілі ліниві чанки виправляються перезапуском бекенду + жорстким оновленням. Інтеграційні тести ділять один контейнер Testcontainers PostgreSQL — ізолюйте рядки унікальними префіксами й перевіряйте дельти; `TestFixture` встановлює `Analytics:ProjectionMode=Inline`, щоб GET після POST бачив проєкцію.
+- Угоди фронтенду: OnPush + signals + `inject()`, `ApiService` замість сирого `HttpClient`, camelCase TS, що дзеркалить C# DTOs, українські UI/повідомлення, `withComponentInputBinding()`, spec-файли поруч із новими файлами.
+
+## Додавання нового модуля (посібник розробника)
+
+Приклад: додавання `ERP.Modules.Crm` для клієнтів і лояльності (Етап 21 у `Docs/Stages`).
+
+### Бекенд
+
+1. **Створіть каркас проєкту** (ті самі пакети, що й інші модулі: EF Core 10.0.12, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, MediatR 14.2.0):
+   ```bash
+   dotnet new classlib -o ERP.Modules.Crm
+   dotnet sln add ERP.Modules.Crm/ERP.Modules.Crm.csproj
+   dotnet add ERP.Modules.Crm/ERP.Modules.Crm.csproj reference ERP.Core/ERP.Core.csproj
+   ```
+2. **DbContext + сутності.** Створіть `CrmDbContext : DbContext` з `HasDefaultSchema("crm")`, сутності + конфігурації Fluent API (обмеження довжини, унікальні індекси, `numeric(10,2)` для грошей — повторіть `OrderConfiguration`). Тримайте **PascalCase-ідентифікатори в лапках** (`crm."Customers"`), як в інших схемах. Міжмодульні посилання лишаються **логічними** (прості `ItemId`/`OrderId` як int, без FK-обмежень) — модулі спілкуються через події, а не join'и.
+3. **Зареєструйте контекст** у `ERP.API/Extensions/DbContextExtension.cs` (той самий шаблон рядка підключення + `DatabaseSettings:Password`) і додайте `CrmExtension.ConfigureCrm()` для сервісів, викликаний з `Program.cs`.
+4. **Мігруйте** (міграції на модуль, як Core/Inventory/Sales/Finance/Purchasing):
+   ```bash
+   dotnet ef migrations add InitialCrm --context CrmDbContext --project ERP.Modules.Crm --startup-project ERP.API --output-dir Data/Migrations
+   dotnet ef database update --context CrmDbContext --project ERP.Modules.Crm --startup-project ERP.API
+   ```
+5. **Підпишіться на наявні події.** Щоб нараховувати бали лояльності на кожен зафіксований продаж, додайте `EventHandlers/CustomerLoyaltyHandler.cs`, що реалізує `INotificationHandler<OrderCommittedEvent>` (MediatR) — посткомітні події є правильним хуком для побічних ефектів, які не мають відкочувати продаж. Додайте клас `AssemblyMarker` у корінь проєкту й включіть його збірку в `ConfigureMediatR()` — обробник виявиться автоматично, без змін у коді Sales. Щоб публікувати власні події, додайте незмінний запис у `ERP.Core/Events` і `Publish` його всередині транзакції (збій обробника відкочує публікатора, як у Sales) або після фіксації, якщо побічний ефект best-effort (як у Finance/Purchasing). Кожна подія автоматично логується аудитом (рядки `[Audit]`, Етап 12.1).
+6. **Контролер + валідація.** Додайте, наприклад, `CustomersController` (`[Authorize(Roles = "Admin,Manager")]`), валідатори FluentValidation, зареєстровані через `AddValidatorsFromAssemblyContaining`, доменні помилки як винятки, змаплені в `ExceptionHandlingMiddleware` (додайте `switch`-гілку, якщо вводите новий тип винятку — див. `InsufficientStockException` → 409).
+7. **Тестуйте.** Додайте HTTP-тести в `ERP.IntegrationTests` (та сама колекція ділить одноразовий контейнер PostgreSQL): seed → дія → перевірка рядків, з унікальним префіксом `CUS-{tag}`. Запустіть `dotnet test ERP.IntegrationTests`.
+
+### Фронтенд
+
+1. **Створіть каркас** (пласкі назви, standalone):
+   ```bash
+   cd erp-frontend
+   npx ng g c features/crm/pages/customer-list --standalone
+   npx ng g s features/crm/services/crm
+   ```
+2. **Моделі + сервіс.** `features/crm/models/crm.models.ts`, що дзеркалить бекенд DTOs (camelCase, числові enum — спершу перевірте `JsonStringEnumConverter`). Сервіс через `inject(ApiService)`, ніколи сирий `HttpClient`.
+3. **Лінивий маршрут.** `features/crm/crm.routes.ts` з українськими `title`, підключений у `app.routes.ts` під `AppLayout` за `authGuard` через `loadChildren`. Переконайтеся, що лінивий чанк з'являється у виводі `npx ng build`.
+4. **Меню.** Додайте посилання + emoji у `layout/sidebar/sidebar.html` (див. `💰 Продажі`).
+5. **Форми.** Типізовані форми `FormBuilder`, `UiInput`/`UiButton`, рядки `FormArray`, відстежувані за `$index` (ніколи за ідентичністю об'єкта — див. виправлення NG0956 у 11.x). Необроблені помилки автоматично показуються як тости через `GlobalErrorHandler`; додайте inline-сигнали `saveError`/`loadError` для очікуваних збоїв.
+6. **Тестуйте.** Розташовані поруч `*.spec.ts`-заглушки (сервіси замокані через `of(...)`), `npx ng test` лишається зеленим.
+
+## Дорожня карта (ще не реалізовано)
+
+- **Міграція на мікросервіси (Етапи 30–38):** див. `Docs/Stages/Microservices-Migration-Roadmap.md` — RabbitMQ + MassTransit, database-per-service, API-шлюз, сага замовлення, Docker Compose, Kubernetes, спостережуваність/безпека, перехід і виведення моноліту з експлуатації
+- Ідеї розширення (CRM, HR, додаткові функції Finance) — `Docs/Як можна розширити цей проєкт надалі.txt`
+
+## Документація
+
+- `Docs/ERP_Development_Plan.md` — високорівневий план на 12 етапів (українською)
+- `Docs/Stages/` — детальні чек-листи на етап (Етапи 1–25 реалізовано, Етапи 26–29 — заплановані функції, Етапи 30–38 — міграція на мікросервіси; Етап 23 — це транзакційний Outbox, тож Етап 22 не обіцяє гарантованої доставки)
+- `Docs/Stages/Microservices-Migration-Roadmap.md` — індекс і стратегія міграції Етапів 30–38
+- `Docs/Як можна розширити цей проєкт надалі.txt` — ідеї майбутніх розширень

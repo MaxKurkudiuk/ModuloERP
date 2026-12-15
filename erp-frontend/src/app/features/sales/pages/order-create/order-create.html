@@ -1,6 +1,16 @@
 <div id="page-order-create" class="erp-page">
   <div class="erp-page-header">
     <h2 id="heading-order-create" class="erp-page-title">Нове замовлення</h2>
+    @if (hasDraft() && !isLoading()) {
+      <app-ui-button
+        id="btn-order-draft-clear"
+        variant="warning"
+        [disabled]="isSaving()"
+        (click)="clearDraftAndReset()"
+      >
+        Очистити чернетку
+      </app-ui-button>
+    }
   </div>
 
   @if (loadError()) {
@@ -13,6 +23,15 @@
     <p id="loading-order-create" class="erp-muted">Завантаження…</p>
   } @else {
     <form id="form-order-create" [formGroup]="form" (ngSubmit)="save()" class="space-y-6">
+      @if (restoredDraftAt(); as savedAt) {
+        <div id="notice-order-draft" class="erp-panel-info">
+          <p class="erp-text">
+            Відновлено незбережену чернетку від {{ draftSavedAtLabel(savedAt) }}.
+            Зміни зберігаються автоматично.
+          </p>
+        </div>
+      }
+
       <div class="grid gap-4 md:grid-cols-2">
         <div>
           <label class="erp-label" for="warehouse">
@@ -51,27 +70,26 @@
           <div class="erp-form-row">
             <div
               [formGroup]="row"
-              class="grid grid-cols-[1fr_120px_40px] items-end gap-3"
+              class="grid grid-cols-[1fr_120px_40px] items-start gap-3"
             >
               <div>
-                <label class="erp-label" [for]="'item-' + i">
-                  Товар
-                </label>
-                <select
+                <app-ui-autocomplete
                   [id]="'item-' + i"
-                  formControlName="itemId"
-                  class="erp-field w-full"
-                >
-                  <option [ngValue]="null">— Оберіть товар —</option>
-                  @for (c of availableCatalog(i); track c.id) {
-                    <option [ngValue]="c.id" [disabled]="isOutOfStock(c.id)">
-                      {{ c.code }} · {{ c.name }} — {{ money(c.basePrice) }}
-                      @if (availableOf(c.id) !== null) {
-                        (в наявності: {{ availableOf(c.id) }})
-                      }
-                    </option>
-                  }
-                </select>
+                  label="Товар"
+                  placeholder="Почніть вводити назву або SKU"
+                  [value]="row.controls.search.value"
+                  [options]="itemOptions(i)"
+                  (valueChange)="onItemSearch(i, $event)"
+                  (selectItem)="onItemSelect(i, $event)"
+                />
+                @if (stockHint(i); as hint) {
+                  <p [id]="'hint-item-' + i" class="erp-faint mt-1">{{ hint }}</p>
+                }
+                @if (row.controls.itemId.touched && row.controls.itemId.hasError('required')) {
+                  <p [id]="'error-item-' + i" class="erp-field-error">
+                    Оберіть товар зі списку
+                  </p>
+                }
               </div>
               <app-ui-input
                 [control]="row.controls.quantity"
@@ -83,7 +101,7 @@
                 type="button"
                 (click)="removeItemRow(i)"
                 title="Видалити ряд"
-                class="erp-icon-danger pb-2 text-xl leading-none"
+                class="erp-icon-danger mt-6 flex h-[38px] w-10 items-center justify-center text-xl leading-none"
               >
                 ✕
               </button>

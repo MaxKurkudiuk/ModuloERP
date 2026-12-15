@@ -521,6 +521,17 @@
     background-color: var(--erp-btn-secondary-hover);
   }
 
+  .erp-btn--warning {
+    @apply border;
+    background-color: var(--erp-alert-warning-bg);
+    border-color: var(--erp-alert-warning-border);
+    color: var(--erp-alert-warning-text);
+  }
+
+  .erp-btn--warning:hover {
+    background-color: var(--erp-alert-warning-border);
+  }
+
   .erp-btn--danger {
     @apply bg-red-600 text-white hover:bg-red-700;
   }
@@ -705,6 +716,15 @@
 
   .erp-menu-item:hover {
     background-color: var(--erp-row-hover);
+  }
+
+  .erp-menu-item--active {
+    background-color: var(--erp-row-hover);
+  }
+
+  .erp-menu-item:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
   /* --- Pagination ------------------------------------------------------- */

@@ -37,6 +37,10 @@ import { CrmService } from '../../../crm/services/crm';
 import { StockRow, Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
 import { isHttpError, readErrorMessage } from '../../../../core/utils/http-error';
+import {
+  AutocompleteOption,
+  UiAutocomplete,
+} from '../../../../shared/components/ui-autocomplete/ui-autocomplete';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { formatMoney, formatQuantity } from '../../../../shared/utils/format';
@@ -46,10 +50,14 @@ import {
   CreateOrderRequest,
 } from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
+import { clearDraft, loadDraft, saveDraft } from '../../services/order-draft';
 
 interface OrderItemForm {
   itemId: FormControl<number | null>;
   quantity: FormControl<number>;
+  // Stage 26: the visible autocomplete text. Not sent to the API and not part
+  // of the draft — `itemId` remains the source of truth for the order line.
+  search: FormControl<string>;
 }
 
 // Stage 21.9: the order is priced by CRM. The form only carries the customer
@@ -58,7 +66,7 @@ interface OrderItemForm {
 // re-quotes authoritatively on save.
 @Component({
   selector: 'app-order-create',
-  imports: [ReactiveFormsModule, UiButton, UiInput, CustomerPicker],
+  imports: [ReactiveFormsModule, UiAutocomplete, UiButton, UiInput, CustomerPicker],
   templateUrl: './order-create.html',
   styleUrl: './order-create.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,6 +91,12 @@ export class OrderCreate implements OnInit {
   readonly isSaving = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly saveError = signal<string | null>(null);
+
+  // Stage 26: Local Storage draft state. `restoredDraftAt` drives the
+  // "draft restored" notice; `hasDraft` shows the clear action in the header.
+  readonly restoredDraftAt = signal<string | null>(null);
+  readonly hasDraft = signal(false);
+  private draftEnabled = true;
 
   readonly selectedCustomer = signal<CustomerDetails | null>(null);
   readonly quote = signal<CustomerQuote | null>(null);
@@ -172,12 +186,23 @@ export class OrderCreate implements OnInit {
           redeem.setValue(quote.maxRedeemablePoints, { emitEvent: false });
         }
       });
+
+    // Every form edit refreshes the Local Storage draft. The debounce keeps
+    // quantity typing from writing on each keystroke; an empty form removes
+    // the stored key instead of leaving a meaningless draft behind.
+    this.form.valueChanges
+      .pipe(debounceTime(300), takeUntilDestroyed())
+      .subscribe(() => this.persistDraft());
   }
 
   ngOnInit(): void {
+    // Restore before the first row is added so a saved draft keeps its lines.
+    this.restoreDraft();
     this.loadWarehouses();
     this.loadCatalog();
-    this.addItemRow();
+    if (this.itemsFormArray.length === 0) {
+      this.addItemRow();
+    }
   }
 
   loadWarehouses(): void {
@@ -196,6 +221,8 @@ export class OrderCreate implements OnInit {
     this.sales.getCatalogItems().subscribe({
       next: (items) => {
         this.catalog.set(items);
+        // Restored draft rows were created before the catalog arrived.
+        this.syncItemSearchLabels();
         this.updateTotal();
       },
       error: () => this.loadError.set('Не вдалося завантажити каталог товарів.'),
@@ -210,6 +237,10 @@ export class OrderCreate implements OnInit {
       this.stocks.set([]);
       return;
     }
+    this.loadStocks(warehouseId);
+  }
+
+  private loadStocks(warehouseId: number): void {
     this.inventory.getStocks(warehouseId).subscribe({
       next: (stocks) => {
         this.stocks.set(stocks);
@@ -233,21 +264,26 @@ export class OrderCreate implements OnInit {
     }
   }
 
-  addItemRow(): void {
-    this.itemsFormArray.push(
-      this.fb.group(
-        {
-          itemId: this.fb.control<number | null>(null, {
-            validators: [Validators.required],
-          }),
-          quantity: this.fb.control(1, {
-            nonNullable: true,
-            validators: [Validators.required, Validators.min(1)],
-          }),
-        },
-        { validators: this.itemRowValidator },
-      ),
-    );
+  addItemRow(itemId: number | null = null, quantity = 1): void {
+    this.itemsFormArray.push(this.createItemRow(itemId, quantity));
+  }
+
+  private createItemRow(
+    itemId: number | null,
+    quantity: number,
+  ): FormGroup<OrderItemForm> {
+    return this.fb.group<OrderItemForm>({
+      itemId: this.fb.control(itemId, {
+        validators: [Validators.required],
+      }),
+      quantity: this.fb.control(quantity, {
+        nonNullable: true,
+        validators: [Validators.required, Validators.min(1)],
+      }),
+      search: this.fb.control(itemId === null ? '' : this.itemSearchLabel(itemId), {
+        nonNullable: true,
+      }),
+    }, { validators: this.itemRowValidator });
   }
 
   removeItemRow(index: number): void {
@@ -257,7 +293,7 @@ export class OrderCreate implements OnInit {
     }
   }
 
-  // Catalog for one dropdown row: items already picked in *other* rows are
+  // Catalog for one autocomplete row: items already picked in *other* rows are
   // excluded, so the same product can't be added twice (bump quantity instead).
   availableCatalog(exceptIndex: number): CatalogItem[] {
     const taken = new Set(
@@ -267,6 +303,71 @@ export class OrderCreate implements OnInit {
         .filter((id) => id != null),
     );
     return this.catalog().filter((c) => !taken.has(c.id));
+  }
+
+  // Stage 26: options for the row autocomplete. Labels carry code, name, price
+  // and the warehouse balance; out-of-stock items stay visible but disabled.
+  itemOptions(exceptIndex: number): AutocompleteOption[] {
+    return this.availableCatalog(exceptIndex).map((item) => ({
+      id: item.id,
+      label: this.optionLabel(item),
+      disabled: this.isOutOfStock(item.id),
+    }));
+  }
+
+  onItemSelect(index: number, itemId: AutocompleteOption['id']): void {
+    const id = Number(itemId);
+    const row = this.itemsFormArray.at(index);
+    row.controls.itemId.setValue(id);
+    row.controls.itemId.markAsTouched();
+    row.controls.search.setValue(this.itemSearchLabel(id), { emitEvent: false });
+  }
+
+  // Typing invalidates a previous pick: keeping the old itemId would let the
+  // user submit a product the visible text no longer matches.
+  onItemSearch(index: number, text: string): void {
+    const row = this.itemsFormArray.at(index);
+    row.controls.search.setValue(text, { emitEvent: false });
+    const selectedId = row.controls.itemId.value;
+    if (selectedId !== null && text !== this.itemSearchLabel(selectedId)) {
+      row.controls.itemId.setValue(null);
+    }
+  }
+
+  itemSearchLabel(itemId: number): string {
+    const item = this.catalog().find((c) => c.id === itemId);
+    return item ? `${item.code} · ${item.name}` : '';
+  }
+
+  // Price/stock hint under a picked row, or null while the row is empty.
+  stockHint(index: number): string | null {
+    const itemId = this.itemsFormArray.at(index).controls.itemId.value;
+    if (itemId === null) {
+      return null;
+    }
+    const item = this.catalog().find((c) => c.id === itemId);
+    if (!item) {
+      return null;
+    }
+    const price = `Ціна: ${this.money(item.basePrice)}`;
+    const available = this.availableOf(itemId);
+    if (available === null) {
+      return price;
+    }
+    return available === 0
+      ? `${price} · Немає в наявності`
+      : `${price} · В наявності: ${this.quantity(available)}`;
+  }
+
+  private optionLabel(item: CatalogItem): string {
+    const base = `${item.code} · ${item.name} — ${this.money(item.basePrice)}`;
+    const available = this.availableOf(item.id);
+    if (available === null) {
+      return base;
+    }
+    return available === 0
+      ? `${base} (немає в наявності)`
+      : `${base} (в наявності: ${this.quantity(available)})`;
   }
 
   // Stock ceiling for a row, for the "Максимум: N" hint.
@@ -344,7 +445,14 @@ export class OrderCreate implements OnInit {
       .createOrder(request)
       .pipe(finalize(() => this.isSaving.set(false)))
       .subscribe({
-        next: () => this.router.navigate(['/sales']),
+        next: () => {
+          // The order is persisted — the draft must not survive it.
+          this.draftEnabled = false;
+          clearDraft();
+          this.hasDraft.set(false);
+          this.restoredDraftAt.set(null);
+          this.router.navigate(['/sales']);
+        },
         error: (err: unknown) => {
           this.saveError.set(
             isHttpError(err, 409)
@@ -353,6 +461,127 @@ export class OrderCreate implements OnInit {
           );
         },
       });
+  }
+
+  // --- Draft ---------------------------------------------------------------
+
+  // Header action: drop the stored draft and start from a clean form.
+  clearDraftAndReset(): void {
+    clearDraft();
+    this.restoredDraftAt.set(null);
+    this.hasDraft.set(false);
+    this.lastCustomerId = null;
+    this.itemsFormArray.clear();
+    this.form.reset({ warehouseId: null, customerId: null, redeemPoints: 0 });
+    this.selectedCustomer.set(null);
+    this.quote.set(null);
+    this.quoteError.set(null);
+    this.stocks.set([]);
+    this.addItemRow();
+    this.form.markAsUntouched();
+    this.updateTotal();
+  }
+
+  draftSavedAtLabel(savedAt: string): string {
+    const date = new Date(savedAt);
+    if (Number.isNaN(date.getTime())) {
+      return savedAt;
+    }
+    return new Intl.DateTimeFormat('uk-UA', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(date);
+  }
+
+  // Runs before the first row is created so the restored lines survive.
+  private restoreDraft(): void {
+    const draft = loadDraft();
+    if (draft === null) {
+      return;
+    }
+    if (
+      draft.warehouseId === null &&
+      draft.customerId === null &&
+      draft.redeemPoints === 0 &&
+      draft.items.length === 0
+    ) {
+      // A meaningless draft (e.g. written by an older build) is discarded.
+      clearDraft();
+      return;
+    }
+    this.form.patchValue(
+      {
+        warehouseId: draft.warehouseId,
+        customerId: draft.customerId,
+        redeemPoints: Math.max(0, Math.trunc(draft.redeemPoints)),
+      },
+      { emitEvent: false },
+    );
+    this.lastCustomerId = draft.customerId;
+
+    this.itemsFormArray.clear();
+    for (const line of draft.items) {
+      const itemId = Math.trunc(line.itemId);
+      if (itemId < 1) {
+        continue;
+      }
+      this.addItemRow(itemId, Math.max(1, Math.trunc(line.quantity)));
+    }
+    if (this.itemsFormArray.length === 0) {
+      this.addItemRow();
+    }
+    this.itemsFormArray.controls.forEach((row) => row.updateValueAndValidity());
+    this.syncItemSearchLabels();
+    if (draft.warehouseId !== null) {
+      this.loadStocks(draft.warehouseId);
+    }
+    this.updateTotal();
+    this.quoteTrigger$.next();
+    this.restoredDraftAt.set(draft.savedAt);
+    this.hasDraft.set(true);
+  }
+
+  private persistDraft(): void {
+    if (!this.draftEnabled) {
+      return;
+    }
+    const value = this.form.getRawValue();
+    const items = value.items.flatMap((row) =>
+      row.itemId === null
+        ? []
+        : [{ itemId: row.itemId, quantity: row.quantity }],
+    );
+    const redeemPoints = this.redeemPointsValue();
+    if (
+      value.warehouseId === null &&
+      value.customerId === null &&
+      redeemPoints === 0 &&
+      items.length === 0
+    ) {
+      clearDraft();
+      this.hasDraft.set(false);
+      return;
+    }
+    saveDraft({
+      warehouseId: value.warehouseId,
+      customerId: value.customerId,
+      redeemPoints,
+      items,
+      savedAt: new Date().toISOString(),
+    });
+    this.hasDraft.set(true);
+  }
+
+  // A restored row only knows itemId until the catalog arrives.
+  private syncItemSearchLabels(): void {
+    this.itemsFormArray.controls.forEach((row) => {
+      const itemId = row.controls.itemId.value;
+      if (itemId !== null) {
+        row.controls.search.setValue(this.itemSearchLabel(itemId), {
+          emitEvent: false,
+        });
+      }
+    });
   }
 
   private requestQuote(): Observable<CustomerQuote | null> {

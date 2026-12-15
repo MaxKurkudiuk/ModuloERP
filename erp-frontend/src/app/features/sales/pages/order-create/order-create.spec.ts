@@ -16,6 +16,7 @@ import { CrmService } from '../../../crm/services/crm';
 import { StockRow } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
 import { CreateOrderRequest } from '../../models/sales.models';
+import { ORDER_DRAFT_KEY, loadDraft, saveDraft } from '../../services/order-draft';
 import { SalesService } from '../../services/sales';
 import { OrderCreate } from './order-create';
 
@@ -86,6 +87,11 @@ function waitForQuote(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 400));
 }
 
+// Draft writes share the same 300 ms debounce.
+function waitForDraft(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 400));
+}
+
 describe('OrderCreate', () => {
   let component: OrderCreate;
   let fixture: ComponentFixture<OrderCreate>;
@@ -109,6 +115,9 @@ describe('OrderCreate', () => {
   };
 
   beforeEach(async () => {
+    // Drafts are persisted in Local Storage; isolate every test from the
+    // previous one's debounced write.
+    localStorage.clear();
     quoteCalls = [];
     createdOrders = [];
     navigations = [];
@@ -435,5 +444,175 @@ describe('OrderCreate', () => {
     expect(component.saveError()).toBe(
       'Неактивний клієнт не може оформлювати замовлення.',
     );
+  });
+
+  it('renders the product autocomplete instead of a select', () => {
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-ui-autocomplete')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('select#item-0')).toBeNull();
+  });
+
+  it('fills the row from an autocomplete selection and shows a stock hint', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.form.controls.warehouseId.setValue(1);
+    component.stocks.set([{ ...STOCK_45, itemName: 'Ноутбук' }]);
+
+    component.onItemSelect(0, 4);
+
+    const row = component.itemsFormArray.at(0);
+    expect(row.controls.itemId.value).toBe(4);
+    expect(row.controls.search.value).toBe('SKU-001 · Ноутбук');
+    expect(normalizeSpaces(component.stockHint(0) ?? '')).toBe(
+      'Ціна: 100 ₴ · В наявності: 45',
+    );
+  });
+
+  it('clears a picked item when the autocomplete text changes', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.onItemSelect(0, 4);
+
+    component.onItemSearch(0, 'SKU-001 · Ноутбук');
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBe(4);
+
+    component.onItemSearch(0, 'SKU-002');
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBeNull();
+  });
+
+  it('marks out-of-stock products as disabled autocomplete options', () => {
+    component.catalog.set([
+      { id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 },
+      { id: 5, code: 'SKU-002', name: 'Миша', basePrice: 50 },
+    ]);
+    component.form.controls.warehouseId.setValue(1);
+    component.stocks.set([STOCK_45]);
+
+    const options = component.itemOptions(0);
+
+    expect(options.map((option) => option.id)).toEqual([4, 5]);
+    expect(options[0].disabled).toBe(false);
+    expect(normalizeSpaces(options[0].label)).toContain('(в наявності: 45)');
+    expect(options[1].disabled).toBe(true);
+    expect(normalizeSpaces(options[1].label)).toContain('(немає в наявності)');
+  });
+
+  it('restores a saved draft on init', async () => {
+    saveDraft({
+      warehouseId: 1,
+      customerId: 7,
+      redeemPoints: 10,
+      items: [{ itemId: 4, quantity: 2 }],
+      savedAt: '2026-12-07T12:00:00.000Z',
+    });
+    salesStub.getCatalogItems = () =>
+      of([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.form.controls.warehouseId.value).toBe(1);
+    expect(component.form.controls.customerId.value).toBe(7);
+    expect(component.form.controls.redeemPoints.value).toBe(10);
+    expect(component.itemsFormArray.length).toBe(1);
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBe(4);
+    expect(component.itemsFormArray.at(0).controls.quantity.value).toBe(2);
+    expect(component.itemsFormArray.at(0).controls.search.value).toBe(
+      'SKU-001 · Ноутбук',
+    );
+    expect(component.restoredDraftAt()).toBe('2026-12-07T12:00:00.000Z');
+    expect(component.hasDraft()).toBe(true);
+
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#notice-order-draft')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#btn-order-draft-clear')).not.toBeNull();
+  });
+
+  it('persists form edits to Local Storage', async () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    component.itemsFormArray.at(0).controls.itemId.setValue(4);
+    component.itemsFormArray.at(0).controls.quantity.setValue(2);
+
+    await waitForDraft();
+
+    expect(loadDraft()).toMatchObject({
+      warehouseId: 1,
+      customerId: 7,
+      items: [{ itemId: 4, quantity: 2 }],
+    });
+    expect(component.hasDraft()).toBe(true);
+  });
+
+  it('clears the saved draft after the order is created', async () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.stocks.set([STOCK_45]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    const row = component.itemsFormArray.at(0);
+    row.controls.itemId.setValue(4);
+    row.controls.quantity.setValue(1);
+
+    await waitForDraft();
+    expect(loadDraft()).not.toBeNull();
+
+    component.save();
+
+    expect(loadDraft()).toBeNull();
+    expect(component.hasDraft()).toBe(false);
+    expect(navigations).toEqual([[['/sales']]]);
+  });
+
+  it('clears the draft and resets the form from the header action', async () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Ноутбук', basePrice: 100 }]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    component.itemsFormArray.at(0).controls.itemId.setValue(4);
+    await waitForDraft();
+    expect(loadDraft()).not.toBeNull();
+
+    component.clearDraftAndReset();
+
+    expect(loadDraft()).toBeNull();
+    expect(component.form.controls.warehouseId.value).toBeNull();
+    expect(component.form.controls.customerId.value).toBeNull();
+    expect(component.itemsFormArray.length).toBe(1);
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBeNull();
+    expect(component.hasDraft()).toBe(false);
+    expect(component.restoredDraftAt()).toBeNull();
+  });
+
+  it('ignores a corrupted draft instead of breaking the page', async () => {
+    localStorage.setItem(ORDER_DRAFT_KEY, '{broken json');
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.itemsFormArray.length).toBe(1);
+    expect(component.itemsFormArray.at(0).controls.itemId.value).toBeNull();
+    expect(component.restoredDraftAt()).toBeNull();
+  });
+
+  it('discards a saved draft that has no meaningful content', async () => {
+    saveDraft({
+      warehouseId: null,
+      customerId: null,
+      redeemPoints: 0,
+      items: [],
+      savedAt: '2026-12-07T12:00:00.000Z',
+    });
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.restoredDraftAt()).toBeNull();
+    expect(component.hasDraft()).toBe(false);
+    expect(loadDraft()).toBeNull();
   });
 });

@@ -1,0 +1,51 @@
+<div>
+  @if (label) {
+    <label class="erp-label" [attr.for]="id + '-input'">{{ label }}</label>
+  }
+  <div class="relative">
+    <input
+      [attr.id]="id + '-input'"
+      type="text"
+      autocomplete="off"
+      role="combobox"
+      [value]="value"
+      [placeholder]="placeholder"
+      [attr.aria-expanded]="isOpen()"
+      [attr.aria-controls]="listId"
+      [attr.aria-activedescendant]="activeOptionId()"
+      (input)="onInput($event)"
+      (focus)="onFocus()"
+      (blur)="onBlur()"
+      (keydown)="onKeydown($event)"
+      class="erp-field w-full"
+    />
+
+    @if (isOpen()) {
+      <div
+        [attr.id]="listId"
+        class="erp-dropdown"
+        role="listbox"
+        (mousedown)="$event.preventDefault()"
+      >
+        @if (filteredOptions().length === 0) {
+          <p class="erp-muted px-3 py-2">Нічого не знайдено.</p>
+        } @else {
+          @for (option of filteredOptions(); track option.id; let i = $index) {
+            <button
+              type="button"
+              [attr.id]="optionId(option)"
+              class="erp-menu-item"
+              [class.erp-menu-item--active]="i === activeIndex()"
+              [disabled]="option.disabled"
+              role="option"
+              [attr.aria-selected]="i === activeIndex() && !option.disabled"
+              (mousedown)="select(option, $event)"
+            >
+              <span class="flex-1">{{ option.label }}</span>
+            </button>
+          }
+        }
+      </div>
+    }
+  </div>
+</div>
