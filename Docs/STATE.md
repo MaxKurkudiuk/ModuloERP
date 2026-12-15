@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 26 — Sales OrderCreate UX, complete (manual browser E2E pending)
+## Current work: Stage 26 — Sales OrderCreate UX, complete (manual browser E2E passed 2026-12-15)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -37,10 +37,11 @@ login); Step 6 added the `/admin/outbox` page with counters, payload viewer and
 retry/process-now/cleanup; the final block updated `README.md`/`ERP.API.http` and ran the
 verification (295 backend / 480 frontend, HTTP E2E 25/25).
 Stage 26 plan: `Docs/Stages/Stage 26_Sales-UX-OrderCreate-Plan.md` (**complete**, manual
-browser E2E pending: new shared `UiAutocomplete` with local name/SKU filtering and keyboard
-navigation; the product `<select>` on `/sales/create` is replaced by it, with out-of-stock
-options disabled and a price/stock hint; the form is persisted to Local Storage and restored
-on open; `README.md` documents the stage; verification 295 backend / 507 frontend, build clean).
+browser E2E passed 2026-12-15: new shared `UiAutocomplete` with local name/SKU filtering and
+keyboard navigation; the product `<select>` on `/sales/create` is replaced by it, with
+out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
+and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
+508 frontend, build clean).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 26 — Sales UX (OrderCreate)
@@ -97,14 +98,16 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   notice and an explicit clear action) rather than asking first; the fields are the actual
   Stage 21 form (`customerId`, `redeemPoints`).
 
-### Final verification (2026-12-08)
+### Final verification (2026-12-08, manual browser E2E 2026-12-15)
 
 - `dotnet test ERP.IntegrationTests` — **295/295** passed (1 m 24 s), backend untouched.
-- `npx ng test --watch=false` — **507/507** (61 files); `npx ng build` — clean.
-- `README.md`: status line, tech-stack baseline, new «Sales order create UX» section and the
-  Stages table gained Stage 26; the Stage 26 plan checkboxes and baseline are updated.
-- Manual browser E2E of the checklist in the plan is still pending (needs a running API + UI);
-  its logic is covered by the `UiAutocomplete`, `order-draft` and `OrderCreate` specs.
+- `npx ng test --watch=false` — **508/508** (61 files); `npx ng build` — clean.
+- `README.md`/`README.ua.md`: status line, tech-stack baseline, new «Sales order create UX»
+  section and the Stages table gained Stage 26; the Stage 26 plan checkboxes and baseline are
+  updated.
+- Manual browser E2E passed 2026-12-15 against the running API + UI: autocomplete by name/SKU,
+  product selection with price/stock hint, draft restore after reload, «Очистити чернетку»,
+  draft removal after a successful save, and the light/dark theme check. Stage 26 is complete.
 
 ## Stage 25 — Admin UI (users + outbox)
 
