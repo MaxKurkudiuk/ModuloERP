@@ -25,6 +25,11 @@ describe('UiButton', () => {
     expect(component.buttonClasses).toContain('erp-btn--secondary');
   });
 
+  it('renders the warning variant with the warning palette', () => {
+    component.variant = 'warning';
+    expect(component.buttonClasses).toContain('erp-btn--warning');
+  });
+
   it('renders the success variant green', () => {
     component.variant = 'success';
     expect(component.buttonClasses).toContain('erp-btn--success');

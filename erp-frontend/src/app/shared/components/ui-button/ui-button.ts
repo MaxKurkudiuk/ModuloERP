@@ -1,10 +1,11 @@
 import { Component, Input } from '@angular/core';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'success';
+export type ButtonVariant = 'primary' | 'secondary' | 'warning' | 'danger' | 'success';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'erp-btn--primary',
   secondary: 'erp-btn--secondary',
+  warning: 'erp-btn--warning',
   danger: 'erp-btn--danger',
   success: 'erp-btn--success',
 };
