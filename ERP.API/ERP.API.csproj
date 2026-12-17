@@ -5,6 +5,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>c6007da1-a134-43b0-afaf-80b4f7ade1c3</UserSecretsId>
+    <!-- Stage 27: XML doc comments feed the Swagger descriptions; CS1591 is
+         suppressed because most existing public members are undocumented. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
