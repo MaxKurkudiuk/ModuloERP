@@ -64,11 +64,35 @@
       />
     </div>
     <app-ui-button id="btn-reset-filters" variant="secondary" (click)="resetFilters()">Скинути</app-ui-button>
+    <app-ui-button
+      id="btn-export-movements-xlsx"
+      variant="secondary"
+      [isLoading]="exporting() === 'xlsx'"
+      [disabled]="exporting() !== null"
+      (click)="onExport('xlsx')"
+    >
+      Експорт у Excel
+    </app-ui-button>
+    <app-ui-button
+      id="btn-export-movements-csv"
+      variant="secondary"
+      [isLoading]="exporting() === 'csv'"
+      [disabled]="exporting() !== null"
+      (click)="onExport('csv')"
+    >
+      Експорт у CSV
+    </app-ui-button>
   </div>
 
   @if (loadError()) {
     <p id="error-movements" class="erp-alert erp-alert--error">
       {{ loadError() }}
+    </p>
+  }
+
+  @if (exportError()) {
+    <p id="error-movements-export" class="erp-alert erp-alert--error">
+      {{ exportError() }}
     </p>
   }
 

@@ -34,17 +34,44 @@ const WAREHOUSES: Warehouse[] = [
   { id: 2, name: 'East', location: 'Kharkiv' },
 ];
 
+// Patches URL.createObjectURL/revokeObjectURL and HTMLAnchorElement.click so
+// the download can be asserted without touching the real browser APIs.
+function mockDownloads(): {
+  clicked: { href: string; download: string }[];
+  restore: () => void;
+} {
+  const clicked: { href: string; download: string }[] = [];
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  const originalClick = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = () => 'blob:mock';
+  URL.revokeObjectURL = () => undefined;
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+    clicked.push({ href: this.href, download: this.download });
+  };
+  return {
+    clicked,
+    restore: () => {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+      HTMLAnchorElement.prototype.click = originalClick;
+    },
+  };
+}
+
 describe('MovementList', () => {
   let component: MovementList;
   let fixture: ComponentFixture<MovementList>;
   let loads = 0;
   let lastQuery: { page: number; pageSize: number; filters: unknown } | null;
+  let lastExport: { filters: unknown; format: string } | null;
   let movementsStub: {
     getMovements: (
       page: number,
       pageSize: number,
       filters: unknown,
     ) => Observable<PagedMovements>;
+    exportMovements: (filters: unknown, format: string) => Observable<Blob>;
   };
 
   function paged(total: number): PagedMovements {
@@ -56,11 +83,16 @@ describe('MovementList', () => {
   async function setup(): Promise<void> {
     loads = 0;
     lastQuery = null;
+    lastExport = null;
     movementsStub = {
       getMovements: (page: number, pageSize: number, filters: unknown) => {
         loads++;
         lastQuery = { page, pageSize, filters };
         return of(paged(25));
+      },
+      exportMovements: (filters: unknown, format: string) => {
+        lastExport = { filters, format };
+        return of(new Blob(['a,b']));
       },
     };
     await TestBed.configureTestingModule({
@@ -181,5 +213,37 @@ describe('MovementList', () => {
     component.load();
 
     expect(component.loadError()).toBe('Не вдалося завантажити історію операцій.');
+  });
+
+  it('exports the journal with the current filters and format', async () => {
+    component.onWarehouseChange({ target: { value: '2' } } as unknown as Event);
+    const downloads = mockDownloads();
+    try {
+      component.onExport('csv');
+      expect(lastExport?.format).toBe('csv');
+      expect((lastExport?.filters as MovementFilters).warehouseId).toBe(2);
+
+      component.onExport('xlsx');
+      expect(lastExport?.format).toBe('xlsx');
+      expect(downloads.clicked).toEqual([
+        { href: 'blob:mock', download: 'stock-movements.csv' },
+        { href: 'blob:mock', download: 'stock-movements.xlsx' },
+      ]);
+      expect(component.exporting()).toBeNull();
+      expect(component.exportError()).toBeNull();
+    } finally {
+      // Let the deferred revoke timer fire before restoring the URL mocks.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      downloads.restore();
+    }
+  });
+
+  it('surfaces a Ukrainian error when the export fails', () => {
+    movementsStub.exportMovements = () => throwError(() => new Error('offline'));
+
+    component.onExport('xlsx');
+
+    expect(component.exportError()).toBe('Не вдалося виконати експорт.');
+    expect(component.exporting()).toBeNull();
   });
 });
