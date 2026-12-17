@@ -4,7 +4,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-26 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup), and Sales order-create UX with product autocomplete and Local Storage drafts — still in-process, with no external broker until the Stage 30–38 migration).
+> **Status:** Stages 1-27 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons — still in-process, with no external broker until the Stage 30–38 migration).
 
 ## Tech Stack
 
@@ -18,9 +18,10 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | API docs | Swagger (Swashbuckle, JWT Bearer support) |
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Charts | Chart.js 4 + ng2-charts 10 behind the shared theme-aware `UiChart` (Stage 24) |
+| File generation | QuestPDF (Community licence) for the PDF invoice; EPPlus (non-commercial licence) for .xlsx/.csv stock-movement export (Stage 27) |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 508 tests passing at Stage 26 closeout) |
-| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (295 tests passing at Stage 26 closeout) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 520 tests passing at Stage 27) |
+| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (304 tests passing at Stage 27) |
 
 ## Architecture
 
@@ -29,16 +30,16 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Stage 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, stock-movement export (EPPlus, Stage 27), order + receipt event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
 ├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
 │   └── Data/Migrations/     # InitialSales + cancel-compensation migrations
-├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, validators
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, PDF invoice service (QuestPDF, Stage 27), validators
 │   └── Data/Migrations/     # InitialFinance migration
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
@@ -47,7 +48,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
-├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
+├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -199,7 +200,28 @@ persists work in progress:
 - **Scope** — the draft is browser-local only: no backend `Draft` order status, no cross-device
   sync, and no draft for other pages.
 
-## Implemented so far (Stages 1–26)
+### File generation (Stage 27)
+
+Generated documents are produced in memory from the stored data and downloaded
+straight from the browser:
+
+- **Invoice PDF** — `GET /api/finance/invoices/{id}/pdf` (Admin/Manager) renders a Ukrainian
+  A4 invoice with QuestPDF from the immutable invoice snapshot (header, customer, meta block,
+  item table, totals and footer; `uk-UA` money/date formatting), so a later catalog change
+  cannot rewrite an issued document. An unknown invoice is 404. The invoice detail page adds
+  a «Завантажити PDF накладну» button.
+- **Stock-movement export** — `GET /api/stocks/movements/export?format=xlsx|csv`
+  (Admin/Manager/WarehouseWorker) builds the journal with EPPlus (.xlsx: styled frozen header
+  row, auto-filter, date format) or CSV (UTF-8 BOM, `;` separator) using the same
+  warehouse/type/date filters and newest-first ordering as the journal; paging is ignored
+  because an export always contains every matching row. Unknown or missing `format` → 400.
+  The `/movements` page adds «Експорт у Excel»/«Експорт у CSV» buttons next to the filters.
+- **Licences** — the PDF service sets the QuestPDF Community licence and the EPPlus
+  non-commercial licence is declared for the organisation «ModuloERP»; commercial use
+  requires paid keys. `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 to clear the NU1903
+  advisory pulled in by the new packages.
+
+## Implemented so far (Stages 1–27)
 
 | Stage | What was built |
 |---|---|
@@ -229,6 +251,7 @@ persists work in progress:
 | 24. Interactive charts & dashboards | `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day\|month` (order count + revenue per UTC bucket, cancelled excluded, whole-day `to`, 400 on a reversed range) and `GET /api/analytics/orders-by-warehouse` (per-warehouse count + revenue, count-descending) over the Stage 22 `OrderReadModels`. Frontend `chart.js` 4 + `ng2-charts` 10 behind the theme-aware `UiChart` (line/bar/pie palettes, axis/grid/legend/tooltip colours, skeleton/empty/error states), loaded with the lazy `/dashboard` chunk; revenue line chart with a `day`/`month` toggle, orders-by-warehouse doughnut, range selector (current month/3/6/12) on an inclusive UTC window, independent loading per chart and a 240px height cap below 640px; the dark-theme switch recolours charts live; 284 backend / 447 frontend tests green |
 | 25. Admin UI (users + outbox) | `UserStatus.Blocked` + blocked-login 403 and `UserAdminService` in Core, Admin-only `UsersController` (`GET /api/users` paged with search/status/role filters, `GET /api/users/{id}`, `PATCH .../activate\|block\|unblock\|role` plus a unified `.../status`; self-block/self-role-change → 400, unknown id → 404). Lazy `/admin` area behind `adminGuard` (anonymous → login with `returnUrl`, other roles → dashboard) with the Admin-only «Користувачі»/«Черга повідомлень» sidebar links. `/admin/users` supports activation, blocking/unblocking, role changes in a modal, a read-only self row, filters and paging; `/admin/outbox` shows counters, a processed filter, payload viewer and retry/process-now/cleanup over the Stage 23 endpoints. Tests: 10 `UserAdminTests`, 4 guard tests, 12 `UserList` + 11 `OutboxList` specs; 295 backend / 480 frontend tests green |
 | 26. Sales OrderCreate UX | Shared `UiAutocomplete` (local case-insensitive name/SKU filtering, ↑/↓/Enter/Esc, outside-click close, disabled out-of-stock options) replaces the product `<select>` on `/sales/create`; each row shows the code/name/price and a per-warehouse stock hint, and already-added products are excluded. The form is persisted to Local Storage (`moduloerp:order-create-draft`, 300 ms debounce: warehouse, customer id, redeemed points, item ids/quantities, `savedAt`) and restored on open with a Ukrainian notice, reloaded stocks/quote and an «Очистити чернетку» action; corrupted JSON is discarded, an empty form removes the key, and a successful save clears it before redirecting. Tests: 11 `UiAutocomplete` + 6 `order-draft` + new `OrderCreate` cases; 508 frontend tests green, backend unchanged, manual browser E2E passed 2026-12-15 |
+| 27. File generation | QuestPDF renders the Ukrainian A4 invoice PDF (`GET /api/finance/invoices/{id}/pdf`; 404 unknown) from the immutable invoice snapshot, and EPPlus exports the stock-movement journal as .xlsx (styled frozen header, auto-filter, date format) or CSV (UTF-8 BOM, `;` separator) with the journal's warehouse/type/date filters and newest-first order (`GET /api/stocks/movements/export?format=xlsx\|csv`; unknown format → 400). Frontend: `ApiService.download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and «Експорт у Excel»/«Експорт у CSV» on the movements journal. QuestPDF Community / EPPlus non-commercial licences; 304 backend / 520 frontend tests green |
 
 ## Getting Started
 
@@ -324,7 +347,8 @@ Base URL: `http://localhost:5001`
 | GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Stock rows from `analytics."StockLevelReadModels"` (snapshot item names/codes); 404 for an unknown warehouse |
 | POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — creates row or adjusts quantity (quantity ≥ 0); writes an Inbound/Outbound journal row |
 | POST | `/api/stocks/transfer` | Admin, Manager | Move quantity between warehouses; writes a Transfer journal row |
-| GET | `/api/stocks/movements` | any authenticated | Stock journal from `analytics` read models (paged; `warehouseId`/`type`/`from`/`to` filters, newest-first; transfers match either leg) |
+| GET | `/api/stocks/movements` | any authenticated | Stock journal from `analytics` read models (paged; `warehouseId`/`type`/`fromDate`/`toDate` filters, newest-first; transfers match either leg) |
+| GET | `/api/stocks/movements/export?format=xlsx\|csv` | Admin, Manager, WarehouseWorker | Export the journal as .xlsx (EPPlus) or CSV (UTF-8 BOM, `;` separator) with the same `warehouseId`/`type`/`fromDate`/`toDate` filters (paging ignored, newest-first); unknown or missing `format` → 400 |
 | POST | `/api/orders` | any authenticated | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }] }` → 201 with totals; the customer must exist and be Active (404 unknown, 400 blocked/inactive); name/phone snapshot and price breakdown come from `ICustomerDirectory`, prices snapshotted historically, stock decremented via event (409 on insufficient stock, order rolled back) |
 | GET | `/api/orders` | any authenticated | Order history (cancelled visible by default + status filter; includes items); optional `?customerId=` filter for the customer card |
 | GET | `/api/orders/{id}` | any authenticated | Order details by id |
@@ -353,6 +377,7 @@ Base URL: `http://localhost:5001`
 | GET | `/api/finance/invoices` | Admin,Manager | List invoices (filters: status, from, to, page, pageSize) |
 | GET | `/api/finance/invoices/{id}` | Admin,Manager | Invoice details |
 | GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Invoice line items |
+| GET | `/api/finance/invoices/{id}/pdf` | Admin,Manager | Download the invoice as a PDF (QuestPDF, Ukrainian A4); 404 for an unknown invoice |
 | PATCH | `/api/finance/invoices/{id}/status` | Admin,Manager | Change status (Issued → Paid \| Void) |
 | POST | `/api/finance/invoices/sync` | Admin,Manager | Generate missing invoices from `sales.Orders` |
 | GET | `/api/finance/transactions` | Admin,Manager | List financial transactions (filters: type, category, from, to, page, pageSize) |
@@ -406,7 +431,7 @@ Base URL: `http://localhost:5001`
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false. For the Admin UI, approve a pending account with `PATCH /api/users/{id}/activate`, browse `GET /api/users?status=1&page=1&pageSize=20`, then open `/admin/users` and `/admin/outbox` (`POST /api/core/outbox/process-now` runs a publish cycle immediately).
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false. For the Admin UI, approve a pending account with `PATCH /api/users/{id}/activate`, browse `GET /api/users?status=1&page=1&pageSize=20`, then open `/admin/users` and `/admin/outbox` (`POST /api/core/outbox/process-now` runs a publish cycle immediately). For file generation, finish with `GET /api/finance/invoices/{id}/pdf` (Admin) and `GET /api/stocks/movements/export?format=xlsx`.
 
 ## Configuration Notes
 
@@ -466,6 +491,6 @@ Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/S
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–25 implemented, Stages 26–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–27 implemented, Stages 28–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

@@ -114,15 +114,15 @@
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stage 27 — ендпоінти `finance/invoices/{id}/pdf` і `stocks/movements/export`, бібліотеки QuestPDF/EPPlus, формати xlsx/csv.
-* [ ] Оновити `ERP.API.http`: приклади `GET /api/finance/invoices/{id}/pdf`, `GET /api/stocks/movements/export?format=xlsx`.
+* [x] Оновити `README.md`: Stage 27 — ендпоінти `finance/invoices/{id}/pdf` і `stocks/movements/export`, бібліотеки QuestPDF/EPPlus, формати xlsx/csv. (Також `README.ua.md` — паралельні розділи/рядки, як на Етапі 26.)
+* [x] Оновити `ERP.API.http`: приклади `GET /api/finance/invoices/{id}/pdf`, `GET /api/stocks/movements/export?format=xlsx`. (Додано секцію «File generation (Stage 27)»: PDF, xlsx, csv і 400 на невідомий формат.)
 * [ ] Ручний E2E:
   1. Створити замовлення → інвойс (Stage 19) → на сторінці інвойсу натиснути «Завантажити PDF накладну» → файл завантажується, відкривається, містить номер/суму/позиції;
   2. На сторінці журналів двигуннів натиснути «Експорт у Excel» → .xlsx завантажується і відкривається з правильними стовпцями;
   3. Натиснути «Експорт у CSV» → .csv завантажується;
   4. Перевірити фільтри експорту (за складом/датою) — у файлі лише відфільтровані рядки;
   5. Перевірити темну тему кнопок завантаження.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 26.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 26. (Backend **304/304** = 295 + 9 нових; frontend **520/520** = 508 + 12, 64 файли; `ng build` чистий. Після цих замірів змінювався лише docs-вміст, тож baseline лишається чинним.)
 
 ---
 
@@ -138,9 +138,9 @@
 
 ## ✅ Критерії готовності
 
-* [ ] Додано бібліотеки PDF (QuestPDF або еквівалент) і Excel (EPPlus).
-* [ ] `GET /api/finance/invoices/{id}/pdf` генерує і віддає PDF-накладну; `GET /api/stocks/movements/export` — xlsx або csv із фільтрами.
-* [ ] Фронтенд має кнопки «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV» з українськими лейблами.
-* [ ] Доступ до експорту відповідає ролям (Admin/Manager/WarehouseWorker).
-* [ ] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
-* [ ] `README.md` і `ERP.API.http` оновлено.
+* [x] Додано бібліотеки PDF (QuestPDF або еквівалент) і Excel (EPPlus).
+* [x] `GET /api/finance/invoices/{id}/pdf` генерує і віддає PDF-накладну; `GET /api/stocks/movements/export` — xlsx або csv із фільтрами.
+* [x] Фронтенд має кнопки «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV» з українськими лейблами.
+* [x] Доступ до експорту відповідає ролям (Admin/Manager/WarehouseWorker).
+* [x] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
+* [x] `README.md` і `ERP.API.http` оновлено.

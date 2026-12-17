@@ -4,7 +4,7 @@
 
 Модульний моноліт ERP-системи, побудований на **.NET + PostgreSQL** (бекенд) і **Angular + Tailwind CSS** (фронтенд).
 
-> **Статус:** Етапи 1–26 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), а також UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
+> **Статус:** Етапи 1–27 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage, генерація PDF-рахунків (QuestPDF) та експорт руху товарів у .xlsx/.csv (EPPlus) з кнопками завантаження на фронтенді — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
 
 ## Технологічний стек
 
@@ -18,9 +18,10 @@
 | Документація API | Swagger (Swashbuckle, підтримка JWT Bearer) |
 | Фронтенд | Angular 21 (standalone-компоненти, роутинг, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Графіки | Chart.js 4 + ng2-charts 10 через спільний `UiChart` з підтримкою теми (Етап 24) |
+| Файлова генерація | QuestPDF (Community-ліцензія) для PDF-рахунку; EPPlus (некомерційна ліцензія) для експорту руху товарів у .xlsx/.csv (Етап 27) |
 | Стилізація | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + темна тема на основі класу (`.dark` на `<html>`, зберігається в Local Storage) |
-| Тести фронтенду | Vitest через `ng test` (поруч розташовані `*.spec.ts`, 508 тестів проходять на закритті Етапу 26) |
-| Тести бекенду | `ERP.IntegrationTests` — HTTP-тести на спільному Testcontainers PostgreSQL (295 тестів проходять на закритті Етапу 26) |
+| Тести фронтенду | Vitest через `ng test` (поруч розташовані `*.spec.ts`, 520 тестів проходять на Етапі 27) |
+| Тести бекенду | `ERP.IntegrationTests` — HTTP-тести на спільному Testcontainers PostgreSQL (304 тести проходять на Етапі 27) |
 
 ## Архітектура
 
@@ -29,16 +30,16 @@
 ```text
 ModuloERP/
 ├── ERP.API/                 # Хост: Program.cs, DI-розширення, контролери, middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Етап 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
 │   └── Data/Migrations/     # Міграції InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, order + receipt event handlers
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, експорт руху запасів (EPPlus, Етап 27), order + receipt event handlers
 │   └── Data/Migrations/     # Міграції InitialInventory + AddStockMovements + AddStockMovementReference
 ├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
 │   └── Data/Migrations/     # Міграції InitialSales + cancel-compensation
-├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, validators
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, сервіс PDF-рахунку (QuestPDF, Етап 27), validators
 │   └── Data/Migrations/     # Міграція InitialFinance
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # Міграції InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails
@@ -47,7 +48,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # Міграція InitialCrm
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
-├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
+├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
 ├── docker-compose.yml       # Контейнер PostgreSQL (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
@@ -199,7 +200,29 @@ ModuloERP/
 - **Обсяг** — чернетка лише локальна для браузера: жодного бекенд-статусу замовлення `Draft`, жодної
   синхронізації між пристроями і жодних чернеток для інших сторінок.
 
-## Реалізовано (Етапи 1–26)
+### Файлова генерація (Етап 27)
+
+Згенеровані документи формуються в пам'яті із збережених даних і завантажуються
+прямо з браузера:
+
+- **PDF-рахунок** — `GET /api/finance/invoices/{id}/pdf` (Admin/Manager) рендерить
+  український A4-рахунок QuestPDF з незмінного знімка рахунку (шапка, клієнт,
+  мета-блок, таблиця позицій, підсумки й підвал; форматування грошей/дат `uk-UA`), тож
+  пізніша зміна каталогу не може переписати виданий документ. Невідомий рахунок — 404.
+  Сторінка деталей рахунку має кнопку «Завантажити PDF накладну».
+- **Експорт руху товарів** — `GET /api/stocks/movements/export?format=xlsx|csv`
+  (Admin/Manager/WarehouseWorker) будує журнал за допомогою EPPlus (.xlsx: стилізований
+  закріплений рядок заголовка, автофільтр, формат дат) або CSV (UTF-8 BOM,
+  роздільник `;`) з тими самими фільтрами за складом/типом/датою та сортуванням
+  від новіших до старіших, як у журналі; пагінація ігнорується, бо експорт завжди
+  містить усі відповідні рядки. Невідомий або відсутній `format` → 400.
+  Сторінка `/movements` має кнопки «Експорт у Excel»/«Експорт у CSV» біля фільтрів.
+- **Ліцензії** — сервіс PDF встановлює ліцензію QuestPDF Community, а некомерційна
+  ліцензія EPPlus заявлена для організації «ModuloERP»; комерційне використання
+  потребує платних ключів. `Microsoft.Bcl.Cryptography` зафіксовано на 10.0.16, щоб зняти
+  попередження NU1903, яке тягнули нові пакети.
+
+## Реалізовано (Етапи 1–27)
 
 | Етап | Що зроблено |
 |---|---|
@@ -229,6 +252,7 @@ ModuloERP/
 | 24. Інтерактивні графіки й дашборди | `GET /api/analytics/sales-dynamics?from=&to=&groupBy=day\|month` (кількість замовлень + виручка на UTC-бакет, скасовані виключені, `to` на весь день, 400 при зворотному діапазоні) і `GET /api/analytics/orders-by-warehouse` (кількість + виручка на склад, за спаданням кількості) над `OrderReadModels` Етапу 22. Фронтенд `chart.js` 4 + `ng2-charts` 10 через `UiChart` з урахуванням теми (палітри line/bar/pie, кольори осей/сітки/легенди/тултіпів, стани skeleton/empty/error), завантажується з лінивим чанком `/dashboard`; лінійний графік виручки з перемикачем `day`/`month`, пончик orders-by-warehouse, селектор діапазону (поточний місяць/3/6/12) на інклюзивному UTC-вікні, незалежне завантаження кожного графіка й обмеження висоти 240px нижче 640px; перемикач темної теми перефарбовує графіки наживо; 284 бекенд / 447 фронтенд тестів зелені |
 | 25. Admin UI (користувачі + outbox) | `UserStatus.Blocked` + 403 при вході заблокованого і `UserAdminService` в Core, `UsersController` лише для Admin (`GET /api/users` з пагінацією, пошуком/фільтрами статусу й ролі, `GET /api/users/{id}`, `PATCH .../activate\|block\|unblock\|role` плюс уніфікований `.../status`; самоблокування/самозміна ролі → 400, невідомий id → 404). Лінива область `/admin` за `adminGuard` (анонім → вхід з `returnUrl`, інші ролі → дашборд) з посиланнями сайдбару «Користувачі»/«Черга повідомлень» лише для Admin. `/admin/users` підтримує активацію, блокування/розблокування, зміну ролей у модальному вікні, рядок самого себе лише для читання, фільтри й пагінацію; `/admin/outbox` показує лічильники, фільтр processed, перегляд payload і retry/process-now/cleanup поверх ендпоінтів Етапу 23. Тести: 10 `UserAdminTests`, 4 тести guard, 12 spec `UserList` + 11 `OutboxList`; 295 бекенд / 480 фронтенд тестів зелені |
 | 26. UX створення замовлення в Sales | Спільний `UiAutocomplete` (локальна фільтрація назви/SKU без урахування регістру, ↑/↓/Enter/Esc, закриття кліком зовні, недоступні варіанти без залишку) замінює `<select>` продукту на `/sales/create`; кожен рядок показує code/name/price і підказку залишку на складі, а вже додані товари виключено. Форма зберігається в Local Storage (`moduloerp:order-create-draft`, debounce 300 мс: склад, id клієнта, списані бали, id/кількості товарів, `savedAt`) і відновлюється при відкритті з українським сповіщенням, перезавантаженими залишками/котируванням і дією «Очистити чернетку»; пошкоджений JSON відкидається, порожня форма видаляє ключ, а успішне збереження очищає його перед переходом. Тести: 11 `UiAutocomplete` + 6 `order-draft` + нові кейси `OrderCreate`; 508 фронтенд тестів зелені, бекенд без змін, ручний E2E пройдено 2026-12-15 |
+| 27. Файлова генерація | QuestPDF рендерить український A4-рахунок PDF (`GET /api/finance/invoices/{id}/pdf`; 404 для невідомого) з незмінного знімка рахунку, а EPPlus експортує журнал руху товарів як .xlsx (стилізований закріплений заголовок, автофільтр, формат дат) або CSV (UTF-8 BOM, `;`-роздільник) з фільтрами журналу за складом/типом/датою та сортуванням від новіших до старіших (`GET /api/stocks/movements/export?format=xlsx\|csv`; невідомий формат → 400). Фронтенд: `ApiService.download` + спільний `saveBlob`, кнопка «Завантажити PDF накладну» на деталях рахунку та «Експорт у Excel»/«Експорт у CSV» у журналі рухів. Ліцензії QuestPDF Community / EPPlus non-commercial; 304 бекенд / 520 фронтенд тестів зелені |
 
 ## Початок роботи
 
@@ -324,7 +348,8 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | GET | `/api/stocks/{warehouseId}` | Admin, Manager, WarehouseWorker | Рядки запасів з `analytics."StockLevelReadModels"` (знімкові назви/коди товарів); 404 для невідомого складу |
 | POST | `/api/stocks/adjust` | Admin, Manager, WarehouseWorker | `{ warehouseId, itemId, quantity }` — створює рядок або коригує кількість (кількість ≥ 0); пише рядок журналу Inbound/Outbound |
 | POST | `/api/stocks/transfer` | Admin, Manager | Перемістити кількість між складами; пише рядок журналу Transfer |
-| GET | `/api/stocks/movements` | будь-який автентифікований | Журнал запасів з read-моделей `analytics` (з пагінацією; фільтри `warehouseId`/`type`/`from`/`to`, найновіші першими; переміщення збігається за будь-якою ногою) |
+| GET | `/api/stocks/movements` | будь-який автентифікований | Журнал запасів з read-моделей `analytics` (з пагінацією; фільтри `warehouseId`/`type`/`fromDate`/`toDate`, найновіші першими; переміщення збігається за будь-якою ногою) |
+| GET | `/api/stocks/movements/export?format=xlsx\|csv` | Admin, Manager, WarehouseWorker | Експорт журналу як .xlsx (EPPlus) або CSV (UTF-8 BOM, `;`-роздільник) з тими самими фільтрами `warehouseId`/`type`/`fromDate`/`toDate` (пагінація ігнорується, найновіші першими); невідомий або відсутній `format` → 400 |
 | POST | `/api/orders` | будь-який автентифікований | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }] }` → 201 з підсумками; клієнт має існувати й бути Active (404 невідомий, 400 заблокований/неактивний); знімок імені/телефону та розбивка ціни беруться з `ICustomerDirectory`, ціни фіксуються історично, запас зменшується через подію (409 при недостатньому запасі, замовлення відкочується) |
 | GET | `/api/orders` | будь-який автентифікований | Історія замовлень (скасовані видимі типово + фільтр статусу; включає товари); необов'язковий фільтр `?customerId=` для картки клієнта |
 | GET | `/api/orders/{id}` | будь-який автентифікований | Деталі замовлення за id |
@@ -353,6 +378,7 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | GET | `/api/finance/invoices` | Admin,Manager | Список рахунків (фільтри: status, from, to, page, pageSize) |
 | GET | `/api/finance/invoices/{id}` | Admin,Manager | Деталі рахунку |
 | GET | `/api/finance/invoices/{id}/items` | Admin,Manager | Рядки рахунку |
+| GET | `/api/finance/invoices/{id}/pdf` | Admin,Manager | Завантажити рахунок як PDF (QuestPDF, український A4); 404 для невідомого рахунку |
 | PATCH | `/api/finance/invoices/{id}/status` | Admin,Manager | Змінити статус (Issued → Paid \| Void) |
 | POST | `/api/finance/invoices/sync` | Admin,Manager | Згенерувати відсутні рахунки з `sales.Orders` |
 | GET | `/api/finance/transactions` | Admin,Manager | Список фінансових транзакцій (фільтри: type, category, from, to, page, pageSize) |
@@ -406,7 +432,7 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | PUT | `/api/profile/update-info` | будь-який автентифікований | `{ firstName, lastName, email, currentPassword? }` → оновлений профіль; імена обов'язкові; `currentPassword` обов'язковий лише при зміні email (перевіряється до перевірки унікальності) |
 | POST | `/api/profile/change-password` | будь-який автентифікований | `{ currentPassword, newPassword, confirmNewPassword }` → 200; помилка валідації з ключем `CurrentPassword`, коли старий пароль неправильний; новий пароль ≥ 8 символів із цифрою та спецсимволом |
 
-Типовий smoke-потік у Swagger: `register` → активувати акаунт `PendingApproval` у базі → `login` (скопіювати токен) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` може засіяти тестові товари каталогу. Для закупівель продовжте: `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. Для CRM продовжте: `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` з `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). Для сторони читання завершіть: `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin), якщо `IsHealthy` дорівнює false. Для Admin UI затвердіть очікуючий акаунт через `PATCH /api/users/{id}/activate`, перегляньте `GET /api/users?status=1&page=1&pageSize=20`, потім відкрийте `/admin/users` і `/admin/outbox` (`POST /api/core/outbox/process-now` негайно запускає цикл публікації).
+Типовий smoke-потік у Swagger: `register` → активувати акаунт `PendingApproval` у базі → `login` (скопіювати токен) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` може засіяти тестові товари каталогу. Для закупівель продовжте: `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. Для CRM продовжте: `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` з `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). Для сторони читання завершіть: `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin), якщо `IsHealthy` дорівнює false. Для Admin UI затвердіть очікуючий акаунт через `PATCH /api/users/{id}/activate`, перегляньте `GET /api/users?status=1&page=1&pageSize=20`, потім відкрийте `/admin/users` і `/admin/outbox` (`POST /api/core/outbox/process-now` негайно запускає цикл публікації). Для файлової генерації завершіть: `GET /api/finance/invoices/{id}/pdf` (Admin) та `GET /api/stocks/movements/export?format=xlsx`.
 
 ## Примітки щодо конфігурації
 
@@ -466,6 +492,6 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 ## Документація
 
 - `Docs/ERP_Development_Plan.md` — високорівневий план на 12 етапів (українською)
-- `Docs/Stages/` — детальні чек-листи на етап (Етапи 1–25 реалізовано, Етапи 26–29 — заплановані функції, Етапи 30–38 — міграція на мікросервіси; Етап 23 — це транзакційний Outbox, тож Етап 22 не обіцяє гарантованої доставки)
+- `Docs/Stages/` — детальні чек-листи на етап (Етапи 1–27 реалізовано, Етапи 28–29 — заплановані функції, Етапи 30–38 — міграція на мікросервіси; Етап 23 — це транзакційний Outbox, тож Етап 22 не обіцяє гарантованої доставки)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — індекс і стратегія міграції Етапів 30–38
 - `Docs/Як можна розширити цей проєкт надалі.txt` — ідеї майбутніх розширень

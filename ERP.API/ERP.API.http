@@ -300,7 +300,7 @@ GET {{ERP.API_HostAddress}}/api/stocks/1
 Accept: application/json
 Authorization: Bearer {{token}}
 
-### Movement journal from the read models (type: Inbound | Outbound | Transfer)
+### Movement journal from the read models (filters: warehouseId, type Inbound|Outbound|Transfer, fromDate, toDate)
 GET {{ERP.API_HostAddress}}/api/stocks/movements?warehouseId=1&type=Inbound&page=1&pageSize=20
 Accept: application/json
 Authorization: Bearer {{token}}
@@ -405,3 +405,25 @@ Authorization: Bearer {{token}}
 {
   "status": 0
 }
+
+### --- File generation (Stage 27) ---
+
+### Invoice PDF (Admin/Manager; Ukrainian A4 via QuestPDF; unknown id -> 404).
+# Response is application/pdf served as an attachment (invoice-{id}.pdf); use
+# your client's "save response" action to store invoice-1.pdf.
+GET {{ERP.API_HostAddress}}/api/finance/invoices/1/pdf
+Authorization: Bearer {{token}}
+
+### Stock movements export as .xlsx (EPPlus: styled frozen header, auto-filter,
+# date format). Filters match the journal (warehouseId, type, fromDate,
+# toDate); paging is ignored - the export always contains every matching row.
+GET {{ERP.API_HostAddress}}/api/stocks/movements/export?format=xlsx&warehouseId=1
+Authorization: Bearer {{token}}
+
+### Stock movements export as CSV (UTF-8 BOM, ";" separator)
+GET {{ERP.API_HostAddress}}/api/stocks/movements/export?format=csv&type=Inbound
+Authorization: Bearer {{token}}
+
+### Unknown or missing format -> 400 ValidationProblem
+GET {{ERP.API_HostAddress}}/api/stocks/movements/export?format=pdf
+Authorization: Bearer {{token}}

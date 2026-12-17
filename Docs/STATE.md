@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (Steps 1–3 done; final docs next)
+## Current work: Stage 27 — File generation (Steps 1–3 + final docs done; manual E2E remaining)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -48,8 +48,9 @@ finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journa
 registered in DI; `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export`
 shipped with Swagger descriptions and 9 HTTP tests; Step 3 added the frontend — `ApiService.
 download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and
-«Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; final docs
-block next).
+«Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; the final
+docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage and only
+the manual browser E2E remains).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
@@ -133,6 +134,28 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   E2E).
 - Verification: `npx ng test` **520/520** (64 files; baseline was 508/61), `npx ng build`
   clean. Manual E2E (including the dark-theme button check) belongs to the final block.
+
+### Final docs block (2026-12-17)
+
+- `README.md` + `README.ua.md` (parallel): status bumped to Stages 1–27 with the QuestPDF/EPPlus
+  mention; new tech-stack row «File generation»; test counts updated to 304 backend / 520
+  frontend; repository tree annotated (Controllers, Inventory, Finance, frontend `shared/
+  download`); new «File generation (Stage 27)» section (endpoints, formats, roles, licences,
+  `Microsoft.Bcl.Cryptography` pin); stage table row 27; API-table rows for
+  `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export?format=xlsx|csv`;
+  smoke-flow continuation for file generation; Docs list corrected to «Stages 1–27 implemented,
+  28–29 planned». Also fixed a pre-existing inaccuracy: the movements journal filter names are
+  `fromDate`/`toDate` (the tables said `from`/`to`).
+- `ERP.API/ERP.API.http`: new «File generation (Stage 27)» section — invoice PDF (404 for an
+  unknown id), xlsx and CSV exports with journal filters, and the 400 case for an unknown
+  format; the movements-journal comment now lists the real filter names.
+- Plan: documentation checkboxes and all readiness criteria checked; the manual E2E item stays
+  open. Double-checked the docs against the code (endpoint roles, `invoice-{id}.pdf` /
+  `stock-movements.{xlsx|csv}` filenames, `;` CSV separator + UTF-8 BOM, xlsx frozen header/
+  auto-filter/`dd.mm.yyyy hh:mm` date format, `uk-UA` PDF formatting, licence declarations,
+  10.0.16 pin). No code changed since the last verification runs, so the 304/520 baseline holds.
+- Next step: manual browser E2E (backend `--launch-profile https` + `npm start`): invoice PDF
+  download, xlsx/csv exports, filters, dark-theme buttons.
 
 ## Stage 26 — Sales UX (OrderCreate)
 
