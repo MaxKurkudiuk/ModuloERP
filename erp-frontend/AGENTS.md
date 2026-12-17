@@ -64,6 +64,7 @@ brand-blue button/pager fills (`bg-blue-600`), which intentionally stay constant
 | Warning banner | `erp-alert erp-alert--warning` |
 | Success banner | `erp-alert erp-alert--success` |
 | Filter/toolbar row | `erp-toolbar` (`flex flex-wrap items-end gap-4`) |
+| Header breadcrumb trail | `erp-breadcrumbs` (`erp-breadcrumb` + `erp-breadcrumb--current` + `erp-breadcrumb-sep`) |
 | Muted/secondary text | `erp-muted` |
 | Body text | `erp-text` |
 | Small caption | `erp-faint` |
@@ -120,6 +121,9 @@ and still accepts `rowClass` for per-row utilities.
 - **Autocomplete dropdown**: `erp-dropdown`; each option: `erp-menu-item`.
 - **Info panel inside a form**: `erp-panel-info`.
 - **Read-only value pill**: `erp-pill`.
+- **Unified control height**: every `.erp-field` / `.erp-btn` inside `.erp-toolbar` and
+  `.erp-page-header` is fixed at 38px (`height: 2.375rem` in `styles.css`), so native
+  select/date controls never drift from inputs and buttons in the same row.
 
 **`UiButton`** applies `erp-btn` plus one variant class:
 
@@ -127,10 +131,17 @@ and still accepts `rowClass` for per-row utilities.
 |---|---|
 | `primary` (default) | `erp-btn--primary` |
 | `secondary` | `erp-btn--secondary` |
+| `warning` | `erp-btn--warning` |
 | `danger` | `erp-btn--danger` |
 | `success` | `erp-btn--success` |
+| `quiet` | `erp-btn--quiet` |
 
 Disabled/loading state is handled inside `erp-btn`.
+
+- **`quiet`** is the low-emphasis action (e.g. «Скинути»): bind `[disabled]` to "nothing to
+  act on" — disabled renders a readable muted chip (subtle text on a light fill, soft border,
+  `opacity: 0.75`), enabled renders the white outline with contrast text, hover adds a light
+  blue accent. Reserve `primary` for the page's target actions (exports, create).
 
 **Inline actions:**
 - Text link / action: `class="erp-link"`; add `erp-link--success` / `erp-link--danger`

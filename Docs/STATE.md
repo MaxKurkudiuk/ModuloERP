@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (Steps 1–3 + final docs done; manual E2E remaining)
+## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -49,8 +49,8 @@ registered in DI; `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/move
 shipped with Swagger descriptions and 9 HTTP tests; Step 3 added the frontend — `ApiService.
 download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and
 «Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; the final
-docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage and only
-the manual browser E2E remains).
+docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage; the manual
+browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header redesign).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
@@ -156,6 +156,42 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   10.0.16 pin). No code changed since the last verification runs, so the 304/520 baseline holds.
 - Next step: manual browser E2E (backend `--launch-profile https` + `npm start`): invoice PDF
   download, xlsx/csv exports, filters, dark-theme buttons.
+
+### Toolbar and header redesign (2026-12-17, commits 27.12/27.13)
+
+Post-Stage-27 UI polish on the movements journal and the app header, iterated with the user in
+the browser under an approval-gated workflow (UI change → approval → docs → approval → commit).
+An earlier attempt (`4785236`) was reverted with `git reset --hard 564a127` because the branch
+was never pushed; its leftover polish edits live in `stash@{0}`.
+
+- Movements page: the «Експорт у Excel»/«Експорт у CSV» buttons moved from the filter toolbar
+  into the page-header row (right of the `<h2>`; `erp-page-header` is already space-between) as
+  `UiButton variant="primary"` with monochrome `currentColor` SVG icons (table grid / folded-
+  corner doc); the toolbar keeps only the four filter inputs plus «Скинути».
+- New `UiButton` variant **`quiet`** for low-emphasis actions: «Скинути» binds
+  `[disabled]="!hasActiveFilters()"`. Disabled renders a readable muted chip (light fill, soft
+  border, subtle text; `opacity: 0.75` via `.erp-btn.erp-btn--quiet:disabled` to outrank the
+  shared `.erp-btn:disabled` opacity rule), enabled renders the white outline with contrast
+  text and a strong border, hover adds the light-blue accent. `MovementList` gained the
+  `hasActiveFilters` computed signal (any filter non-empty).
+- `styles.css`: `cursor-pointer` on `.erp-btn`; unified 38px height for every `.erp-field` /
+  `.erp-btn` inside `.erp-toolbar` and `.erp-page-header`; the transient `accent` variant from
+  the first iteration was removed as dead code (tokens, class, union member, test).
+- App header: the page-title `<h1>` that duplicated the page heading is replaced by a
+  breadcrumb trail (`erp-breadcrumbs`; the `page-title` id stays on the `<nav>` per the ID
+  convention): muted section crumb + contrast current-page crumb. The sidebar nav is a flat
+  link list (no titled parent routes), so `header.ts` groups top-level areas by URL prefix
+  (`BREADCRUMB_SECTIONS`; `/movements` → «Складський облік»); Dashboard/Profile have no
+  section (single crumb). Routing is unchanged — only `router.url` is read. `pageTitle` /
+  `findTitle` and the dead `.erp-header-title` class were removed.
+- Tests: `header.spec.ts` (default crumb; section-prefix crumbs after navigating to
+  `/movements`), `movement-list.spec.ts` (`hasActiveFilters` derivation), `ui-button.spec.ts`
+  (`quiet` class). Full frontend suite **523/523** (64 files); `npx ng build` clean.
+- GitNexus: `UiButton` HIGH / `ButtonVariant` MEDIUM (additive, 0 processes), `MovementList`
+  LOW, `Header` LOW — all recorded before editing.
+- Manual browser E2E passed 2026-12-17 (user-confirmed) against the redesigned toolbar and
+  header; the Stage 27 plan checkbox is checked and the stage is closed. Next work follows
+  `Docs/Stages` (Stages 28–29 remain plans).
 
 ## Stage 26 — Sales UX (OrderCreate)
 
