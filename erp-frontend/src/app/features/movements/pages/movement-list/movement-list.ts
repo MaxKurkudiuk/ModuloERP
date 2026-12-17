@@ -3,8 +3,9 @@ import { ActivatedRoute } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
-import { MovementType, StockMovement } from '../../models/movements.models';
+import { ExportFormat, MovementType, StockMovement } from '../../models/movements.models';
 import { MovementsService } from '../../services/movements';
+import { saveBlob } from '../../../../shared/utils/download';
 
 const TYPE_LABELS: Record<MovementType, string> = {
   [MovementType.Inbound]: 'Оприбуткування',
@@ -44,8 +45,20 @@ export class MovementList implements OnInit {
   readonly fromDate = signal('');
   readonly toDate = signal('');
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.warehouseId() !== null ||
+      this.movementType() !== null ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
+
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
+  readonly exporting = signal<ExportFormat | null>(null);
+  readonly exportError = signal<string | null>(null);
 
   ngOnInit(): void {
     const preset = Number(this.route.snapshot.queryParamMap.get('warehouseId'));
@@ -120,6 +133,32 @@ export class MovementList implements OnInit {
     this.toDate.set('');
     this.page.set(1);
     this.load();
+  }
+
+  onExport(format: ExportFormat): void {
+    if (this.exporting()) return;
+    this.exporting.set(format);
+    this.exportError.set(null);
+    this.movements
+      .exportMovements(
+        {
+          warehouseId: this.warehouseId(),
+          type: this.movementType(),
+          fromDate: this.fromDate(),
+          toDate: this.toDate(),
+        },
+        format,
+      )
+      .subscribe({
+        next: (blob) => {
+          saveBlob(blob, `stock-movements.${format}`);
+          this.exporting.set(null);
+        },
+        error: () => {
+          this.exporting.set(null);
+          this.exportError.set('Не вдалося виконати експорт.');
+        },
+      });
   }
 
   nextPage(): void {

@@ -15,18 +15,22 @@
   @if (isLoading()) {
     <p id="loading-transactions" class="erp-muted">Завантаження…</p>
   } @else {
-    <form id="form-transaction-filter" (ngSubmit)="loadTransactions()" class="erp-toolbar">
+    <div id="filter-transactions" class="erp-toolbar gap-3">
       <div>
-        <label class="erp-label">Тип</label>
-        <select id="input-transaction-type" [(ngModel)]="typeFilter" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
+        <label class="erp-label" for="input-transaction-type">
+          Тип
+        </label>
+        <select id="input-transaction-type" [value]="typeFilter()" (change)="onTypeChange($event)" class="erp-field w-full">
           <option value="">Усі</option>
           <option value="0">Дохід</option>
           <option value="1">Витрата</option>
         </select>
       </div>
       <div>
-        <label class="erp-label">Категорія</label>
-        <select id="input-transaction-category" [(ngModel)]="categoryFilter" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
+        <label class="erp-label" for="input-transaction-category">
+          Категорія
+        </label>
+        <select id="input-transaction-category" [value]="categoryFilter()" (change)="onCategoryChange($event)" class="erp-field w-full">
           <option value="">Усі</option>
           <option value="0">Продажі</option>
           <option value="1">Оренда</option>
@@ -37,15 +41,34 @@
         </select>
       </div>
       <div>
-        <label class="erp-label">З дати</label>
-        <input id="input-transaction-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
+        <label class="erp-label" for="input-transaction-from">
+          З дати
+        </label>
+        <input id="input-transaction-from" type="date" [value]="fromDate()" (change)="onFromDateChange($event)" class="erp-field w-48" />
       </div>
       <div>
-        <label class="erp-label">По дату</label>
-        <input id="input-transaction-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
+        <label class="erp-label" for="input-transaction-to">
+          По дату
+        </label>
+        <input id="input-transaction-to" type="date" [value]="toDate()" (change)="onToDateChange($event)" class="erp-field w-48" />
       </div>
-      <button id="btn-find-transactions" type="submit" class="erp-btn erp-btn--primary">Знайти</button>
-    </form>
+      <app-ui-button id="btn-reset-transactions" variant="quiet" [disabled]="!hasActiveFilters()" (click)="resetFilters()">
+        <svg
+          class="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        Скинути
+      </app-ui-button>
+    </div>
 
     <div class="erp-table-wrap">
       <table id="table-transactions" class="erp-table">

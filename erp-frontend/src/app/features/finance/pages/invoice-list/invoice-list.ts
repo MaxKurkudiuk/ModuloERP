@@ -6,7 +6,6 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
@@ -28,7 +27,6 @@ import { FinanceService } from '../../services/finance';
   selector: 'app-invoice-list',
   imports: [
     DatePipe,
-    FormsModule,
     UiButton,
     UiModal,
     UiToasts,
@@ -53,6 +51,18 @@ export class FinanceList {
   readonly fromDate = signal('');
   readonly toDate = signal('');
   readonly search = signal('');
+
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  // The text search narrows the loaded page client-side, so it counts here too
+  // even though it never hits the API.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.search().trim() !== '' ||
+      this.statusFilter() !== '' ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
 
   readonly sortBy = signal<'number' | 'issuedAt' | 'totalAmount' | 'status' | null>(null);
   readonly sortDir = signal<'asc' | 'desc'>('asc');
@@ -169,6 +179,36 @@ export class FinanceList {
   onFilterChange(): void {
     this.page.set(1);
     this.loadInvoices();
+  }
+
+  // Search narrows the loaded page client-side (filteredInvoices), so it
+  // applies as you type; the select and date pickers fire change and reload
+  // the server query like every other toolbar in the app.
+  onSearchInput(event: Event): void {
+    this.search.set((event.target as HTMLInputElement | null)?.value ?? '');
+  }
+
+  onStatusChange(event: Event): void {
+    this.statusFilter.set((event.target as HTMLSelectElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onFromDateChange(event: Event): void {
+    this.fromDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onToDateChange(event: Event): void {
+    this.toDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  resetFilters(): void {
+    this.search.set('');
+    this.statusFilter.set('');
+    this.fromDate.set('');
+    this.toDate.set('');
+    this.onFilterChange();
   }
 
   onPage(page: number): void {

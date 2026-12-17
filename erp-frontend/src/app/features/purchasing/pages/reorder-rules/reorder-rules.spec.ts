@@ -257,6 +257,22 @@ describe('ReorderRules', () => {
     expect(component.visibleRules()).toHaveLength(2);
   });
 
+  it('derives hasActiveFilters and resets every filter', () => {
+    expect(component.hasActiveFilters()).toBe(false);
+
+    component.onSearchInput({ target: { value: 'мишка' } } as unknown as Event);
+    expect(component.hasActiveFilters()).toBe(true);
+
+    component.onWarehouseChange({ target: { value: '2' } } as unknown as Event);
+    component.resetFilters();
+
+    expect(component.search()).toBe('');
+    expect(component.activeFilter()).toBe('all');
+    expect(component.warehouseFilter()).toBeNull();
+    expect(component.supplierFilter()).toBeNull();
+    expect(component.hasActiveFilters()).toBe(false);
+  });
+
   it('opens the create modal with empty targets and no active checkbox', () => {
     component.openCreate();
     fixture.detectChanges();

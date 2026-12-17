@@ -41,3 +41,6 @@ export interface MovementFilters {
   fromDate: string; // yyyy-MM-dd from <input type="date">
   toDate: string; // yyyy-MM-dd from <input type="date">
 }
+
+// File format accepted by GET /api/stocks/movements/export.
+export type ExportFormat = 'xlsx' | 'csv';

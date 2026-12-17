@@ -154,6 +154,20 @@ describe('OutboxList', () => {
     expect(lastQuery?.page).toBe(1);
   });
 
+  it('derives hasActiveFilters and resets the processed filter', () => {
+    expect(component.hasActiveFilters()).toBe(false);
+
+    component.onProcessedChange(change('true'));
+    expect(component.hasActiveFilters()).toBe(true);
+
+    component.resetFilters();
+
+    expect(component.processedFilter()).toBeNull();
+    expect(component.processedFilterValue()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
+    expect(lastQuery?.processed).toBeNull();
+  });
+
   it('pages through the list and reports the range', () => {
     totalCount = 45;
     component.load();

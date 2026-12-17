@@ -5,6 +5,17 @@
       <p class="erp-muted">№ {{ invoice()?.number }} · замовлення #{{ invoice()?.orderId }}</p>
     </div>
     <div class="flex gap-2">
+      @if (invoice()) {
+        <app-ui-button
+          id="btn-download-invoice-pdf"
+          variant="secondary"
+          [isLoading]="isDownloadingPdf()"
+          [disabled]="isDownloadingPdf()"
+          (click)="downloadPdf()"
+        >
+          Завантажити PDF накладну
+        </app-ui-button>
+      }
       <app-ui-button id="btn-back-invoice" variant="secondary" (click)="goBack()">Назад</app-ui-button>
     </div>
   </div>
@@ -12,6 +23,12 @@
   @if (loadError()) {
     <p id="error-invoice-detail" class="erp-alert erp-alert--error">
       {{ loadError() }}
+    </p>
+  }
+
+  @if (pdfError()) {
+    <p id="error-invoice-pdf" class="erp-alert erp-alert--error">
+      {{ pdfError() }}
     </p>
   }
 

@@ -15,6 +15,7 @@ public static class FinanceExtension
     public static void ConfigureFinance(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<IInvoiceService, InvoiceService>();
+        builder.Services.AddScoped<IPdfInvoiceService, PdfInvoiceService>();
         builder.Services.AddScoped<ICurrencyRateService, CurrencyRateService>();
         builder.Services.AddScoped<INbuRateService, NbuRateService>();
 

@@ -24,8 +24,9 @@ export class Header {
   private readonly router = inject(Router);
   private readonly themeService = inject(ThemeService);
 
-  // Deepest route `title` (routes define Ukrainian titles); falls back to Dashboard.
-  readonly pageTitle = signal('Дашборд');
+  // Breadcrumb trail for the header: conceptual section + current page label.
+  // Falls back to the page title alone (Dashboard) before the first navigation.
+  readonly breadcrumbs = signal<string[]>(['Дашборд']);
   readonly isMenuOpen = signal(false);
   readonly theme = this.themeService.theme;
   readonly MENU_POSITIONS = MENU_POSITIONS;
@@ -50,7 +51,9 @@ export class Header {
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        this.pageTitle.set(findTitle(this.router.routerState.snapshot.root));
+        this.breadcrumbs.set(
+          findBreadcrumbs(this.router.routerState.snapshot.root, this.router.url),
+        );
       });
   }
 
@@ -83,14 +86,31 @@ export class Header {
   }
 }
 
-function findTitle(route: ActivatedRouteSnapshot | null): string {
-  let title = 'Дашборд';
+// Conceptual nav sections for the breadcrumb trail; mirrors the sidebar's
+// top-level areas. The sidebar is a flat link list (no titled parent routes),
+// so the grouping lives here: /movements counts as Складський облік because
+// stock movements belong to that area. Dashboard and profile have no section.
+const BREADCRUMB_SECTIONS: ReadonlyArray<{ prefix: string; label: string }> = [
+  { prefix: '/inventory', label: 'Складський облік' },
+  { prefix: '/movements', label: 'Складський облік' },
+  { prefix: '/sales', label: 'Продажі' },
+  { prefix: '/crm', label: 'Клієнти' },
+  { prefix: '/catalog', label: 'Товари' },
+  { prefix: '/purchasing', label: 'Закупівлі' },
+  { prefix: '/finance', label: 'Фінанси' },
+  { prefix: '/admin', label: 'Адміністрування' },
+];
+
+function findBreadcrumbs(route: ActivatedRouteSnapshot | null, url: string): string[] {
+  // Deepest titled route node is the current page label; falls back to Dashboard.
+  let page = 'Дашборд';
   let node: ActivatedRouteSnapshot | null = route;
   while (node !== null) {
     if (typeof node.title === 'string' && node.title !== '') {
-      title = node.title;
+      page = node.title;
     }
     node = node.firstChild;
   }
-  return title;
+  const section = BREADCRUMB_SECTIONS.find((s) => url.startsWith(s.prefix))?.label;
+  return section === undefined ? [page] : [section, page];
 }

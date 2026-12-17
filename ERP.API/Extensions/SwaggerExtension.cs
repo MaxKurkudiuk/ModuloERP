@@ -10,6 +10,11 @@ public static class SwaggerExtension
         builder.Services.AddSwaggerGen(options =>
         {
             options.SwaggerDoc("v1", new OpenApiInfo { Title = "ModularERP API", Version = "v1" });
+            // Stage 27: surface the XML doc comments of the controllers as
+            // endpoint descriptions in the Swagger UI.
+            options.IncludeXmlComments(
+                Path.Combine(AppContext.BaseDirectory, "ERP.API.xml"),
+                includeControllerXmlComments: true);
             options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
             {
                 Type = SecuritySchemeType.Http,

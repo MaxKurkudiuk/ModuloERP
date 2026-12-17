@@ -34,4 +34,9 @@ describe('UiButton', () => {
     component.variant = 'success';
     expect(component.buttonClasses).toContain('erp-btn--success');
   });
+
+  it('renders the quiet variant for low-emphasis actions', () => {
+    component.variant = 'quiet';
+    expect(component.buttonClasses).toContain('erp-btn--quiet');
+  });
 });

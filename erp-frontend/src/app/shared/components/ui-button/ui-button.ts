@@ -1,6 +1,14 @@
 import { Component, Input } from '@angular/core';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'warning' | 'danger' | 'success';
+// quiet: low-emphasis action (reset/cancel); muted while disabled,
+// armed outline once the template enables it.
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'warning'
+  | 'danger'
+  | 'success'
+  | 'quiet';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'erp-btn--primary',
@@ -8,6 +16,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   warning: 'erp-btn--warning',
   danger: 'erp-btn--danger',
   success: 'erp-btn--success',
+  quiet: 'erp-btn--quiet',
 };
 
 @Component({

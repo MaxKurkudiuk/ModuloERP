@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 26 — Sales OrderCreate UX, complete (manual browser E2E passed 2026-12-15)
+## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13; filter-panel unification in 27.14–27.19)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -42,7 +42,194 @@ keyboard navigation; the product `<select>` on `/sales/create` is replaced by it
 out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
 and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
 508 frontend, build clean).
+Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Steps 1–3 done: QuestPDF + EPPlus
+added to the module projects, `PdfInvoiceService` renders a Ukrainian A4 invoice from the
+finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journal filters, both
+registered in DI; `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export`
+shipped with Swagger descriptions and 9 HTTP tests; Step 3 added the frontend — `ApiService.
+download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and
+«Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; the final
+docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage; the manual
+browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header redesign).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 27 — File generation (PDF invoice, stock-movement export)
+
+### Step 1 — backend libraries and generators (2026-12-15)
+
+- `ERP.Modules.Finance/Services/IPdfInvoiceService.cs` + `PdfInvoiceService.cs`: QuestPDF renders
+  an A4 invoice (header, customer, meta block, item table, totals, footer) from the immutable
+  invoice snapshot, so a later catalog change cannot rewrite an issued document. Money/date
+  formatting uses `uk-UA` (matching the frontend `formatCurrency`) and all labels are Ukrainian.
+  The Community licence is set in the static constructor; a missing invoice throws
+  `KeyNotFoundException` (the controller will map it to 404).
+- `ERP.Modules.Inventory/Services/IStockMovementExportService.cs` +
+  `StockMovementExportService.cs` + `DTOs/StockMovementExportFormat.cs`: .xlsx via EPPlus and
+  .csv (UTF-8 BOM, `;` separator) with the same warehouse/type/date filters and newest-first
+  ordering as the journal (paging ignored). The worksheet gets a styled frozen header row,
+  auto-filter, date/number formats; `TryParse` accepts `xlsx`/`csv` case-insensitively for the
+  endpoint's 400 path. The EPPlus non-commercial organisation licence is declared in the static
+  constructor (a commercial key is required for commercial use).
+- Packages live in the module projects (`QuestPDF` in Finance, `EPPlus` in Inventory) rather than
+  `ERP.API.csproj`, because the services live in those modules. `Microsoft.Bcl.Cryptography` is
+  pinned to 10.0.16 in both projects to clear NU1903 / CVE-2026-128145 pulled in by the new
+  packages.
+- DI: `IPdfInvoiceService` in `FinanceExtension`, `IStockMovementExportService` in
+  `InventoryExtension`. `ERP.API.csproj` already referenced both modules, so no change there.
+- Verified against the dev database with a throwaway harness: the PDF renders (Ukrainian and ₴
+  glyphs included), the CSV opens with a BOM and the expected `;` columns, and the .xlsx has
+  25 rows / 9 columns with Ukrainian headers.
+
+### Step 2 — export endpoints and HTTP tests (2026-12-17)
+
+- `InvoicesController`: `GET /api/finance/invoices/{id}/pdf` (class-level Admin/Manager) returns
+  the Step 1 PDF as `application/pdf` with the `invoice-{id}.pdf` download name. A missing
+  invoice throws `KeyNotFoundException`, caught in the controller → 404 (same pattern as
+  `UpdateInvoiceStatus`; the middleware mapping stays as a safety net).
+- `StocksController`: `GET /api/stocks/movements/export?format=xlsx|csv&warehouseId=&type=&
+  fromDate=&toDate=` (Admin/Manager/WarehouseWorker) binds the journal's `StockMovementQuery`
+  (paging ignored) and answers `stock-movements.xlsx`
+  (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) or `stock-movements.csv`
+  (`text/csv`). An unknown or missing format → 400 `ValidationProblem` with a Ukrainian message
+  via `StockMovementExportFormats.TryParse`.
+- Swagger descriptions: `ERP.API.csproj` now sets `GenerateDocumentationFile` (CS1591 suppressed —
+  most existing members are undocumented) and `SwaggerExtension` includes `ERP.API.xml` with
+  controller summaries, so the two new endpoints surface in the UI. This also exposed a
+  pre-existing CS1574 in `ReadModelProjectionWorker` (the `ProjectionCheckpoint.LastError` cref
+  could not resolve) — fixed by adding the missing `ERP.Modules.Analytics.Entities` using.
+- Tests: `InvoicePdfTests` (3) — 200 + `%PDF` magic + `invoice-{id}.pdf` filename for a real
+  invoice, 404 for id 999999, 403 for WarehouseWorker. `StockMovementsExportTests` (6) — xlsx
+  `PK` magic + content type + filename (and a case-insensitive `format=XLSX`); CSV row count
+  equals the journal `totalCount` for the same filter even with nonsense `page/pageSize`, with
+  BOM, Ukrainian headers, item code, author and newest-first order; warehouse+type filter
+  matches the journal (transfer row) and a far-future date filter yields a header-only file;
+  unknown and missing format → 400; anonymous → 401; WarehouseWorker allowed. Deviation from
+  the plan: the movements endpoint has no "403 disallowed role" case because all three existing
+  roles may read movements — anonymous 401 and worker 200 cover the access boundary instead.
+- Verification: `dotnet build` clean; focused run 9/9; full backend suite **304/304** (295 + 9).
+
+### Step 3 — frontend download/export buttons (2026-12-17)
+
+- `ApiService.download()`: new binary-endpoint method (`responseType: 'blob'`) with the same
+  query filtering as `get()` — the param builder was extracted into a private `buildParams`.
+- `shared/utils/download.ts`: `saveBlob(blob, filename)` — object URL, a temporary `<a download>`
+  attached to `document.body` (Safari ignores detached clicks) and removed after the click, with
+  `URL.revokeObjectURL` deferred to the next task so the browser can start the download first.
+  `download.spec.ts` mocks `URL.createObjectURL`/`revokeObjectURL` and `HTMLAnchorElement.click`
+  (the repo avoids `vi.*`/`spyOn`, so the patches are manual with restore in `finally`).
+- `FinanceService.downloadInvoicePdf(id)` → `finance/invoices/{id}/pdf`; new `finance.spec.ts`
+  (creation + PDF URL/blob check).
+- `MovementsService.exportMovements(filters, format)` → `stocks/movements/export` with the
+  current filters (the backend ignores paging); `ExportFormat = 'xlsx' | 'csv'` added to the
+  movements models. The journal lives in `features/movements/`, not `features/inventory/` as
+  the plan wording suggested.
+- Invoice detail: «Завантажити PDF накладну» button (`btn-download-invoice-pdf`, rendered once
+  the invoice is loaded), saves `invoice-{id}.pdf`, Ukrainian error «Не вдалося завантажити
+  PDF-накладну» (`error-invoice-pdf`); new `invoice-detail.spec.ts` (4 tests).
+- Movements journal: «Експорт у Excel»/«Експорт у CSV» buttons next to the filters
+  (`btn-export-movements-xlsx`/`btn-export-movements-csv`, always visible — an empty result
+  still exports a header-only file), saves `stock-movements.{xlsx|csv}`, Ukrainian error
+  «Не вдалося виконати експорт.» (`error-movements-export`). Both buttons are `UiButton
+  secondary`, so the dark theme flips automatically via tokens (visual check in the manual
+  E2E).
+- Verification: `npx ng test` **520/520** (64 files; baseline was 508/61), `npx ng build`
+  clean. Manual E2E (including the dark-theme button check) belongs to the final block.
+
+### Final docs block (2026-12-17)
+
+- `README.md` + `README.ua.md` (parallel): status bumped to Stages 1–27 with the QuestPDF/EPPlus
+  mention; new tech-stack row «File generation»; test counts updated to 304 backend / 520
+  frontend; repository tree annotated (Controllers, Inventory, Finance, frontend `shared/
+  download`); new «File generation (Stage 27)» section (endpoints, formats, roles, licences,
+  `Microsoft.Bcl.Cryptography` pin); stage table row 27; API-table rows for
+  `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export?format=xlsx|csv`;
+  smoke-flow continuation for file generation; Docs list corrected to «Stages 1–27 implemented,
+  28–29 planned». Also fixed a pre-existing inaccuracy: the movements journal filter names are
+  `fromDate`/`toDate` (the tables said `from`/`to`).
+- `ERP.API/ERP.API.http`: new «File generation (Stage 27)» section — invoice PDF (404 for an
+  unknown id), xlsx and CSV exports with journal filters, and the 400 case for an unknown
+  format; the movements-journal comment now lists the real filter names.
+- Plan: documentation checkboxes and all readiness criteria checked; the manual E2E item stays
+  open. Double-checked the docs against the code (endpoint roles, `invoice-{id}.pdf` /
+  `stock-movements.{xlsx|csv}` filenames, `;` CSV separator + UTF-8 BOM, xlsx frozen header/
+  auto-filter/`dd.mm.yyyy hh:mm` date format, `uk-UA` PDF formatting, licence declarations,
+  10.0.16 pin). No code changed since the last verification runs, so the 304/520 baseline holds.
+- Next step: manual browser E2E (backend `--launch-profile https` + `npm start`): invoice PDF
+  download, xlsx/csv exports, filters, dark-theme buttons.
+
+### Toolbar and header redesign (2026-12-17, commits 27.12/27.13)
+
+Post-Stage-27 UI polish on the movements journal and the app header, iterated with the user in
+the browser under an approval-gated workflow (UI change → approval → docs → approval → commit).
+An earlier attempt (`4785236`) was reverted with `git reset --hard 564a127` because the branch
+was never pushed; its leftover polish edits live in `stash@{0}`.
+
+- Movements page: the «Експорт у Excel»/«Експорт у CSV» buttons moved from the filter toolbar
+  into the page-header row (right of the `<h2>`; `erp-page-header` is already space-between) as
+  `UiButton variant="primary"` with monochrome `currentColor` SVG icons (table grid / folded-
+  corner doc); the toolbar keeps only the four filter inputs plus «Скинути».
+- New `UiButton` variant **`quiet`** for low-emphasis actions: «Скинути» binds
+  `[disabled]="!hasActiveFilters()"`. Disabled renders a readable muted chip (light fill, soft
+  border, subtle text; `opacity: 0.75` via `.erp-btn.erp-btn--quiet:disabled` to outrank the
+  shared `.erp-btn:disabled` opacity rule), enabled renders the white outline with contrast
+  text and a strong border, hover adds the light-blue accent. `MovementList` gained the
+  `hasActiveFilters` computed signal (any filter non-empty).
+- `styles.css`: `cursor-pointer` on `.erp-btn`; unified 38px height for every `.erp-field` /
+  `.erp-btn` inside `.erp-toolbar` and `.erp-page-header`; the transient `accent` variant from
+  the first iteration was removed as dead code (tokens, class, union member, test).
+- App header: the page-title `<h1>` that duplicated the page heading is replaced by a
+  breadcrumb trail (`erp-breadcrumbs`; the `page-title` id stays on the `<nav>` per the ID
+  convention): muted section crumb + contrast current-page crumb. The sidebar nav is a flat
+  link list (no titled parent routes), so `header.ts` groups top-level areas by URL prefix
+  (`BREADCRUMB_SECTIONS`; `/movements` → «Складський облік»); Dashboard/Profile have no
+  section (single crumb). Routing is unchanged — only `router.url` is read. `pageTitle` /
+  `findTitle` and the dead `.erp-header-title` class were removed.
+- Tests: `header.spec.ts` (default crumb; section-prefix crumbs after navigating to
+  `/movements`), `movement-list.spec.ts` (`hasActiveFilters` derivation), `ui-button.spec.ts`
+  (`quiet` class). Full frontend suite **523/523** (64 files); `npx ng build` clean.
+- GitNexus: `UiButton` HIGH / `ButtonVariant` MEDIUM (additive, 0 processes), `MovementList`
+  LOW, `Header` LOW — all recorded before editing.
+- Manual browser E2E passed 2026-12-17 (user-confirmed) against the redesigned toolbar and
+  header; the Stage 27 plan checkbox is checked and the stage is closed. Next work follows
+  `Docs/Stages` (Stages 28–29 remain plans).
+
+### Filter-panel unification (2026-12-17, commits 27.14–27.19)
+
+Post-Stage-27 UI polish on the same approval-gated workflow (UI → approval → docs → approval →
+commit). Every remaining `erp-toolbar` filter panel now matches the `/movements` benchmark:
+instant filtering on every control, a quiet «Скинути» `UiButton` replacing «Показати»/«Знайти»,
+identical reset SVG and `hasActiveFilters`-driven disabled state.
+
+- Pages (10): `supplier-list`, `purchase-order-list`, `reorder-rules` (purchasing);
+  `customer-list` (CRM); `user-list`, `outbox-list` (admin); `summary`, `rates`,
+  `transactions`, `invoice-list` (finance). GitNexus impacts for all 10 classes recorded
+  LOW pre-edit.
+- Markup: `<form …(ngSubmit)… class="erp-toolbar">` →
+  `<div id="filter-{feature}" class="erp-toolbar gap-3">`; selects/dates use `[value]` +
+  `(change)`, text search `[value]` + `(input)`; reset button
+  `<app-ui-button id="btn-reset-{feature}" variant="quiet" [disabled]="!hasActiveFilters()">`.
+  Each component gained a `hasActiveFilters` computed and `resetFilters()` (clear all fields +
+  reload); `applyFilters()` stayed public where specs call it.
+- Debounce: server-side text search (`supplier-list`, `customer-list`, `user-list` search;
+  `rates` currency) batches keystrokes into one request via the new shared
+  `shared/utils/debounce.ts` (`createDebouncer(callback, waitMs=300)` → `{schedule, cancel}`,
+  + spec with fake timers). `schedule()` per keystroke; `cancel()` from every instant control
+  (selects, date pickers, reset) and from `ngOnDestroy`, so no stale request lands after an
+  instant control takes over. Client-side searches (`reorder-rules`, `invoice-list`) stay
+  instant — no debounce.
+- `purchase-order-list` date handlers switched `(input)`→`(change)` (method names
+  `onFromDateInput`/`onToDateInput` kept — specs call them).
+- `FormsModule` dropped from `summary`/`transactions`/`invoice-list` (their remaining forms are
+  reactive); kept in `rates` for the refresh modal.
+- `erp-frontend/AGENTS.md`: the stale «Показати» filter-form example in section 1a replaced
+  with the new toolbar pattern plus the filter-toolbar rules (instant apply, quiet reset,
+  300 ms debounced server-side search).
+- Tests: 4 new finance specs (`summary`, `rates`, `transactions`, `invoice-list`), debounce +
+  cancel tests in `supplier-list`/`user-list` specs, `hasActiveFilters`/`resetFilters` tests on
+  every page, `customer-list` spec switched to fake timers for the debounce. Full frontend
+  suite **554/554** (69 files; baseline 523/64); `npx ng build` clean.
+- Next step: none for this polish — the unification is committed (27.14–27.19); further work
+  follows `Docs/Stages` (Stages 28–29 remain plans).
 
 ## Stage 26 — Sales UX (OrderCreate)
 

@@ -1,13 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { formatMoney } from '../../../../shared/utils/format';
+import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import {
   FinanceSummaryDto,
   FinancialTransactionDto,
@@ -22,7 +23,7 @@ import { FinanceService } from '../../services/finance';
 
 @Component({
   selector: 'app-finance-summary',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [DatePipe, RouterLink, UiButton],
   templateUrl: './summary.html',
   styleUrl: './summary.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +38,12 @@ export class FinanceSummary {
 
   readonly fromDate = signal('');
   readonly toDate = signal('');
+
+  // True when at least one date deviates from empty; drives the reset
+  // button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () => this.fromDate() !== '' || this.toDate() !== '',
+  );
 
   readonly TransactionType = TransactionType;
   readonly typeBadgeClass = (type: TransactionType) => TRANSACTION_TYPE_BADGE_CLASSES[type];
@@ -100,6 +107,24 @@ export class FinanceSummary {
 
   onFilterChange(): void {
     this.loadSummary();
+  }
+
+  // Date pickers fire change once a day is chosen, so the report refreshes
+  // instantly like every other filter toolbar in the app.
+  onFromDateChange(event: Event): void {
+    this.fromDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onToDateChange(event: Event): void {
+    this.toDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  resetFilters(): void {
+    this.fromDate.set('');
+    this.toDate.set('');
+    this.onFilterChange();
   }
 
   money(value: number): string {

@@ -43,6 +43,10 @@ export class FinanceService {
     return this.api.get<InvoiceItemDto[]>(`finance/invoices/${id}/items`);
   }
 
+  downloadInvoicePdf(id: number): Observable<Blob> {
+    return this.api.download(`finance/invoices/${id}/pdf`);
+  }
+
   updateInvoiceStatus(id: number, status: string): Observable<InvoiceDto> {
     return this.api.patch<InvoiceDto>(`finance/invoices/${id}/status`, { status });
   }

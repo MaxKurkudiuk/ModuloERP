@@ -1,4 +1,5 @@
 using ERP.Modules.Analytics.Data;
+using ERP.Modules.Analytics.Entities;
 using ERP.Modules.Analytics.Options;
 using ERP.Modules.Analytics.Projections;
 using Microsoft.EntityFrameworkCore;

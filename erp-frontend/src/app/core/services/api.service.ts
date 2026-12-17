@@ -16,16 +16,21 @@ export class ApiService {
     endpoint: string,
     query?: Record<string, string | number | boolean | null | undefined>,
   ): Observable<T> {
-    let params: HttpParams | undefined;
-    if (query) {
-      params = new HttpParams();
-      for (const [key, value] of Object.entries(query)) {
-        if (value !== null && value !== undefined && value !== '') {
-          params = params.set(key, String(value));
-        }
-      }
-    }
-    return this.http.get<T>(`${this.baseUrl}/${endpoint}`, { params });
+    return this.http.get<T>(`${this.baseUrl}/${endpoint}`, {
+      params: this.buildParams(query),
+    });
+  }
+
+  // Binary file download (PDF/XLSX/CSV): same query filtering as get(),
+  // but the response body arrives as a Blob instead of parsed JSON.
+  download(
+    endpoint: string,
+    query?: Record<string, string | number | boolean | null | undefined>,
+  ): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/${endpoint}`, {
+      params: this.buildParams(query),
+      responseType: 'blob',
+    });
   }
 
   post<T>(endpoint: string, body: unknown): Observable<T> {
@@ -42,5 +47,21 @@ export class ApiService {
 
   delete<T>(endpoint: string): Observable<T> {
     return this.http.delete<T>(`${this.baseUrl}/${endpoint}`);
+  }
+
+  // Shared query builder: skips null/undefined/empty values.
+  private buildParams(
+    query?: Record<string, string | number | boolean | null | undefined>,
+  ): HttpParams | undefined {
+    if (!query) {
+      return undefined;
+    }
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== null && value !== undefined && value !== '') {
+        params = params.set(key, String(value));
+      }
+    }
+    return params;
   }
 }

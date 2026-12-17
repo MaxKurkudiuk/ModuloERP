@@ -165,6 +165,16 @@
     @apply flex flex-wrap items-end gap-4;
   }
 
+  /* Every toolbar/header control shares one deterministic 38px height
+     (py-2 + text-sm line-height + 1px border) so native select/date
+     controls never drift from text inputs and buttons, and page-header
+     action buttons match the filter row below them. */
+  .erp-toolbar .erp-field,
+  .erp-toolbar .erp-btn,
+  .erp-page-header .erp-btn {
+    height: 2.375rem;
+  }
+
   /* --- Surfaces --------------------------------------------------------- */
   .erp-card {
     @apply space-y-4 rounded-lg border p-6;
@@ -502,8 +512,10 @@
   }
 
   /* --- Buttons ---------------------------------------------------------- */
+  /* cursor-pointer: browsers do not give native buttons a pointer cursor;
+     the :disabled rule below still wins on specificity. */
   .erp-btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-0;
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-0;
   }
 
   .erp-btn--primary {
@@ -519,6 +531,36 @@
 
   .erp-btn--secondary:hover {
     background-color: var(--erp-btn-secondary-hover);
+  }
+
+  /* Quiet low-emphasis action (e.g. reset filters). The template binds
+     [disabled] to "nothing to act on": disabled keeps the label readable
+     (subtle slate text on a light chip with a soft border) at softened
+     opacity; armed (enabled) renders the white outline with contrast text;
+     hover adds a light blue accent. */
+  .erp-btn--quiet {
+    @apply border;
+    background-color: var(--erp-surface-subtle);
+    border-color: var(--erp-surface-raised);
+    color: var(--erp-text-subtle);
+  }
+
+  /* Two classes so this beats the shared .erp-btn:disabled opacity rule
+     below (equal specificity there, but that rule sits later in the file). */
+  .erp-btn.erp-btn--quiet:disabled {
+    opacity: 0.75;
+  }
+
+  .erp-btn--quiet:not(:disabled) {
+    background-color: var(--erp-surface);
+    border-color: var(--erp-border-strong);
+    color: var(--erp-text);
+  }
+
+  .erp-btn--quiet:hover:not(:disabled) {
+    background-color: var(--erp-alert-info-bg);
+    border-color: var(--erp-alert-info-border);
+    color: var(--erp-link);
   }
 
   .erp-btn--warning {
@@ -643,9 +685,24 @@
     border-color: var(--erp-border);
   }
 
-  .erp-header-title {
-    @apply text-lg font-semibold;
+  /* Header breadcrumb trail: muted section crumb + contrast current-page
+     crumb. The page heading below repeats only the last crumb, so the page
+     title no longer appears twice in a row. */
+  .erp-breadcrumbs {
+    @apply flex items-center gap-2 text-sm;
+  }
+
+  .erp-breadcrumb {
+    color: var(--erp-text-subtle);
+  }
+
+  .erp-breadcrumb--current {
+    @apply font-medium;
     color: var(--erp-text);
+  }
+
+  .erp-breadcrumb-sep {
+    color: var(--erp-text-faint);
   }
 
   .erp-user-btn {

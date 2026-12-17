@@ -11,9 +11,11 @@ namespace ERP.API.Controllers;
 [Authorize(Roles = "Admin,Manager")]
 public class InvoicesController(
     IInvoiceService invoiceService,
+    IPdfInvoiceService pdfInvoiceService,
     IValidator<UpdateInvoiceStatusDto> statusValidator) : ControllerBase
 {
     private readonly IInvoiceService _invoiceService = invoiceService;
+    private readonly IPdfInvoiceService _pdfInvoiceService = pdfInvoiceService;
     private readonly IValidator<UpdateInvoiceStatusDto> _statusValidator = statusValidator;
 
     [HttpGet]
@@ -33,6 +35,28 @@ public class InvoicesController(
     [HttpGet("{id:int}/items")]
     public async Task<ActionResult<IReadOnlyList<InvoiceItemDto>>> GetInvoiceItems(int id)
         => Ok(await _invoiceService.GetInvoiceItemsAsync(id));
+
+    /// <summary>
+    /// Downloads the invoice as a printable A4 PDF (Stage 27). The document is
+    /// rendered from the immutable invoice snapshot: number, status, dates,
+    /// customer, every line item and the totals. Returns 404 when the invoice
+    /// does not exist.
+    /// </summary>
+    /// <param name="id">Invoice id.</param>
+    /// <param name="cancellationToken">Request cancellation token.</param>
+    [HttpGet("{id:int}/pdf")]
+    public async Task<IActionResult> DownloadPdf(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var pdf = await _pdfInvoiceService.GenerateInvoicePdfAsync(id, cancellationToken);
+            return File(pdf, "application/pdf", $"invoice-{id}.pdf");
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
 
     [HttpPatch("{id:int}/status")]
     public async Task<ActionResult<InvoiceDto>> UpdateInvoiceStatus(

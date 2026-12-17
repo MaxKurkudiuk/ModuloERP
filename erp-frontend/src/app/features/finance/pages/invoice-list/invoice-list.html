@@ -19,21 +19,25 @@
   @if (isLoading()) {
     <p class="erp-muted">Завантаження…</p>
   } @else {
-    <form id="form-invoice-filter" (ngSubmit)="onFilterChange()" class="erp-toolbar">
+    <div id="filter-invoices" class="erp-toolbar gap-3">
       <div>
-        <label class="erp-label">Пошук</label>
+        <label class="erp-label" for="input-invoice-search">
+          Пошук
+        </label>
         <input
           id="input-invoice-search"
           type="text"
-          [(ngModel)]="search"
-          [ngModelOptions]="{standalone: true}"
+          [value]="search()"
+          (input)="onSearchInput($event)"
           placeholder="Номер, клієнт, замовлення"
           class="erp-field w-full"
         />
       </div>
       <div>
-        <label class="erp-label">Статус</label>
-        <select id="input-invoice-status" [(ngModel)]="statusFilter" [ngModelOptions]="{standalone: true}" class="erp-field w-full">
+        <label class="erp-label" for="input-invoice-status">
+          Статус
+        </label>
+        <select id="input-invoice-status" [value]="statusFilter()" (change)="onStatusChange($event)" class="erp-field w-full">
           <option value="">Усі</option>
           @for (s of [InvoiceStatus.Issued, InvoiceStatus.Paid, InvoiceStatus.Void, InvoiceStatus.Refunded]; track s) {
             <option [value]="s">{{ statusLabel(s) }}</option>
@@ -41,14 +45,34 @@
         </select>
       </div>
       <div>
-        <label class="erp-label">З дати</label>
-        <input id="input-invoice-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
+        <label class="erp-label" for="input-invoice-from">
+          З дати
+        </label>
+        <input id="input-invoice-from" type="date" [value]="fromDate()" (change)="onFromDateChange($event)" class="erp-field w-48" />
       </div>
       <div>
-        <label class="erp-label">По дату</label>
-        <input id="input-invoice-to" type="date" [(ngModel)]="toDate" [ngModelOptions]="{standalone: true}" class="erp-field w-48" />
+        <label class="erp-label" for="input-invoice-to">
+          По дату
+        </label>
+        <input id="input-invoice-to" type="date" [value]="toDate()" (change)="onToDateChange($event)" class="erp-field w-48" />
       </div>
-    </form>
+      <app-ui-button id="btn-reset-invoices" variant="quiet" [disabled]="!hasActiveFilters()" (click)="resetFilters()">
+        <svg
+          class="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+        Скинути
+      </app-ui-button>
+    </div>
 
     <div class="erp-table-wrap">
       <table id="table-invoices" class="erp-table">

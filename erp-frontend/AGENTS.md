@@ -64,6 +64,7 @@ brand-blue button/pager fills (`bg-blue-600`), which intentionally stay constant
 | Warning banner | `erp-alert erp-alert--warning` |
 | Success banner | `erp-alert erp-alert--success` |
 | Filter/toolbar row | `erp-toolbar` (`flex flex-wrap items-end gap-4`) |
+| Header breadcrumb trail | `erp-breadcrumbs` (`erp-breadcrumb` + `erp-breadcrumb--current` + `erp-breadcrumb-sep`) |
 | Muted/secondary text | `erp-muted` |
 | Body text | `erp-text` |
 | Small caption | `erp-faint` |
@@ -120,6 +121,9 @@ and still accepts `rowClass` for per-row utilities.
 - **Autocomplete dropdown**: `erp-dropdown`; each option: `erp-menu-item`.
 - **Info panel inside a form**: `erp-panel-info`.
 - **Read-only value pill**: `erp-pill`.
+- **Unified control height**: every `.erp-field` / `.erp-btn` inside `.erp-toolbar` and
+  `.erp-page-header` is fixed at 38px (`height: 2.375rem` in `styles.css`), so native
+  select/date controls never drift from inputs and buttons in the same row.
 
 **`UiButton`** applies `erp-btn` plus one variant class:
 
@@ -127,10 +131,17 @@ and still accepts `rowClass` for per-row utilities.
 |---|---|
 | `primary` (default) | `erp-btn--primary` |
 | `secondary` | `erp-btn--secondary` |
+| `warning` | `erp-btn--warning` |
 | `danger` | `erp-btn--danger` |
 | `success` | `erp-btn--success` |
+| `quiet` | `erp-btn--quiet` |
 
 Disabled/loading state is handled inside `erp-btn`.
+
+- **`quiet`** is the low-emphasis action (e.g. «Скинути»): bind `[disabled]` to "nothing to
+  act on" — disabled renders a readable muted chip (subtle text on a light fill, soft border,
+  `opacity: 0.75`), enabled renders the white outline with contrast text, hover adds a light
+  blue accent. Reserve `primary` for the page's target actions (exports, create).
 
 **Inline actions:**
 - Text link / action: `class="erp-link"`; add `erp-link--success` / `erp-link--danger`
@@ -248,22 +259,45 @@ IDs follow kebab-case naming with a page-scoped prefix pattern: `page-{feature}-
 </div>
 ```
 
-### Example — filter form with IDs:
+### Example — filter toolbar with IDs:
 
 ```html
-<form id="form-invoice-filter" (ngSubmit)="onFilterChange()" class="flex flex-wrap items-end gap-4">
+<!-- ✅ Правильно — миттєві фільтри + тиха кнопка «Скинути» (еталон: /movements) -->
+<div id="filter-invoices" class="erp-toolbar gap-3">
   <div>
-    <label class="mb-1 block text-sm font-medium text-slate-700">Пошук</label>
-    <input id="input-invoice-search" type="text" [(ngModel)]="search" [ngModelOptions]="{standalone: true}"
-      class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+    <label class="erp-label" for="input-invoice-search">
+      Пошук
+    </label>
+    <input id="input-invoice-search" type="text" [value]="search()" (input)="onSearchInput($event)"
+      placeholder="Номер, клієнт, замовлення" class="erp-field w-full" />
   </div>
   <div>
-    <label class="mb-1 block text-sm font-medium text-slate-700">З дати</label>
-    <input id="input-invoice-from" type="date" [(ngModel)]="fromDate" [ngModelOptions]="{standalone: true}"
-      class="w-48 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+    <label class="erp-label" for="input-invoice-from">
+      З дати
+    </label>
+    <input id="input-invoice-from" type="date" [value]="fromDate()" (change)="onFromDateChange($event)"
+      class="erp-field w-48" />
   </div>
-  <button id="btn-show-invoices" type="submit" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700">
-    Показати
-  </button>
-</form>
+  <app-ui-button id="btn-reset-invoices" variant="quiet" [disabled]="!hasActiveFilters()" (click)="resetFilters()">
+    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+    Скинути
+  </app-ui-button>
+</div>
 ```
+
+**Правила тулбара фільтрів (еталон — `/movements`):**
+
+- Панель — `<div id="filter-{feature}" class="erp-toolbar gap-3">`; жодного `<form>`/`ngSubmit`
+  і кнопки «Показати»/«Знайти».
+- Фільтри застосовуються миттєво: селекти та дати — `[value]` + `(change)`, текстовий пошук —
+  `[value]` + `(input)` (без `ngModel` у фільтрах).
+- Кнопка скидання — `UiButton variant="quiet"` з `id="btn-reset-{feature}"` та
+  `[disabled]="!hasActiveFilters()"`; `hasActiveFilters` — computed по всіх полях фільтра,
+  `resetFilters()` очищає всі поля та перезавантажує список.
+- Серверний текстовий пошук дебаунситься 300 мс через `createDebouncer`
+  (`shared/utils/debounce.ts`): `schedule()` на кожен keystroke, `cancel()` у миттєвих
+  контролів (селекти/дати/скидання) та в `ngOnDestroy`.

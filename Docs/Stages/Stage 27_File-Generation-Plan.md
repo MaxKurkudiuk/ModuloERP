@@ -23,83 +23,112 @@
 
 ## 🏗 Крок 1. Бекенд: бібліотеки та інфраструктура генерації файлів
 
-* [ ] Додати пакети у `ERP.API.csproj`:
-  * `QuestPDF` (або альтернативу PDF) для генерації накладних;
-  * `EPPlus` для генерації .xlsx.
-* [ ] Створити сервіс `IPdfInvoiceService` / `PdfInvoiceService` у `ERP.Modules.Finance/Services`:
-  * `GenerateInvoicePdfAsync(invoiceId)` — повертає `byte[]` PDF-надлитку рахунку (з даними інвойсу, позицій, клієнта, суми, дати, номера);
-  * використовує `FinanceDbContext` (read-only) для даних інвойсу, `SalesDbContext` (read-only) для замовлення, `CoreDbContext` (read-only) для товарів/складів за потреби.
-* [ ] Створити сервіс `IStockMovementExportService` / `StockMovementExportService` у `ERP.Modules.Inventory/Services`:
-  * `ExportMovementsAsync(query, format)` — повертає `byte[]` у форматі xlsx або csv із теми ж фільтрами, що й журнал двигуннів;
+> Відхилення: пакети додано в модульні проєкти (`QuestPDF` → `ERP.Modules.Finance.csproj`,
+> `EPPlus` → `ERP.Modules.Inventory.csproj`), бо сервіси живуть у цих модулях, а не в `ERP.API`.
+> `ERP.API.csproj` уже посилався на обидва модулі. Додатково `Microsoft.Bcl.Cryptography`
+> запінено на 10.0.16 в обох проєктах: транзитивна 10.0.2 з нових пакетів має
+> CVE-2026-128145 (NU1903).
+
+* [x] Додати пакети (у модульні проєкти, див. примітку):
+  * `QuestPDF` (обрано для PDF-накладних) — `ERP.Modules.Finance`;
+  * `EPPlus` (обрано для .xlsx) — `ERP.Modules.Inventory`.
+* [x] Створити сервіс `IPdfInvoiceService` / `PdfInvoiceService` у `ERP.Modules.Finance/Services`:
+  * `GenerateInvoicePdfAsync(invoiceId)` — повертає `byte[]` PDF-накладеної рахунку (номер, статус, дати, покупець, позиції, суми);
+  * використовує `FinanceDbContext` (read-only) — інвойс і позиції беруться з незмінного снапшоту, тож `SalesDbContext`/`CoreDbContext` не потрібні.
+* [x] Створити сервіс `IStockMovementExportService` / `StockMovementExportService` у `ERP.Modules.Inventory/Services`:
+  * `ExportMovementsAsync(query, format)` — повертає `byte[]` у форматі xlsx або csv із тими ж фільтрами, що й журнал рухів (пагінація ігнорується);
   * columns: дата, тип, товар (код/назва), кількість, склад джерела, склад призначення, хто створив, номер/посилання (Reference з Stage 20).
-* [ ] Зареєструвати обидва сервіси у DI (`FinanceExtension`, `InventoryExtension` або безпосередньо в `Program.cs`).
-* [ ] Оновити `ERP.API.csproj` — додати `ProjectReference` на `ERP.Modules.Finance` та `ERP.Modules.Inventory`, якщо ще не додано.
+* [x] Зареєструвати обидва сервіси у DI (`FinanceExtension`, `InventoryExtension`).
+* [x] `ERP.API.csproj` уже має `ProjectReference` на `ERP.Modules.Finance` і `ERP.Modules.Inventory` — змін не потрібно.
 
 ---
 
 ## 🎮 Крок 2. Бекенд: ендпоінти експорту
 
-* [ ] У `FinanceController` (або новому `InvoicesController`) додати:
+> Реалізація: PDF-ендпоінт живиться від `IPdfInvoiceService` в `InvoicesController`
+> (404 через локальний catch `KeyNotFoundException`, як в `UpdateInvoiceStatus`);
+> експорт — у `StocksController` з `StockMovementExportFormats.TryParse` → 400
+> `ValidationProblem` (українське повідомлення). Для SWAGGER-описів увімкнено
+> `GenerateDocumentationFile` в `ERP.API.csproj` (CS1591 приглушено) та
+> `IncludeXmlComments` у `SwaggerExtension`; додано XML-коментарі обох ендпоінтів.
+> Побічно виправлено CS1574 у `ReadModelProjectionWorker` (не вистачало using
+> `ERP.Modules.Analytics.Entities` для cref `ProjectionCheckpoint.LastError`).
+
+* [x] У `FinanceController` (або новому `InvoicesController`) додати:
   * `GET /api/finance/invoices/{id}/pdf` — `[Authorize(Roles = "Admin,Manager")]`; повертає `File(pdfBytes, "application/pdf", $"invoice-{id}.pdf")`; 404 якщо інвойс не знайдено.
-* [ ] У `StocksController` додати:
+* [x] У `StocksController` додати:
   * `GET /api/stocks/movements/export?format=xlsx|csv&warehouseId=&type=&fromDate=&toDate=` — `[Authorize(Roles = "Admin,Manager,WarehouseWorker")]`;
   * для `xlsx` — `File(xlsxBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "stock-movements.xlsx")`;
   * для `csv` — `File(csvBytes, "text/csv", "stock-movements.csv")`;
   * 400 якщо формат не підтримується.
-* [ ] Додати SWAGGER-опис для обох ендпоінтів.
-* [ ] Технічна примітка: великі файли_genеруються в пам’яті; для великих обсягів можна додати потік (stream), але для Stage 27 достатньо `byte[]`.
+* [x] Додати SWAGGER-опис для обох ендпоінтів.
+* [x] Технічна примітка: великі файли генеруються в пам'яті; для великих обсягів можна додати потік (stream), але для Stage 27 достатньо `byte[]`.
 
 ---
 
 ## 🎨 Крок 3. Frontend: кнопки завантаження та файли
 
-* [ ] Фронтенд-сервіси (`erp-frontend/src/app/features/finance/services/finance.ts` та `erp-frontend/src/app/features/inventory/services/inventory.ts`):
-  * `downloadInvoicePdf(id: number): Observable<Blob>` → `GET finance/invoices/{id}/pdf`;
-  * `exportMovements(format: 'xlsx' | 'csv', query): Observable<Blob>` → `GET stocks/movements/export?...`.
-* [ ] `Finance` сторінка інвойсу / деталі замовлення:
-  * кнопка «Завантажити PDF» (ukrainian label) біля інвойсу; при кліку — завантаження файлу через `URL.createObjectURL` і `<a download>`.
-* [ ] `Inventory` сторінка журналів двигуннів (`movements` / `stocks/movements`):
-  * кнопки «Експорт у Excel» і «Експорт у CSV» біля фільтрів журнал;
-  * кнопки відображаються лише якщо є дані (або завжди, якщо хочемо).
-* [ ] Українські лейбли: «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV».
-* [ ] Темна тема: кнопки використовують `UiButton` з поточною палітрою.
+* [x] Фронтенд-сервіси:
+  * `downloadInvoicePdf(id: number): Observable<Blob>` → `GET finance/invoices/{id}/pdf` (`FinanceService`);
+  * `exportMovements(filters, format: 'xlsx' | 'csv'): Observable<Blob>` → `GET stocks/movements/export?...` (`MovementsService`).
+* [x] `Finance` сторінка деталей інвойсу:
+  * кнопка «Завантажити PDF накладну» біля інвойсу; при кліку — завантаження файлу через `URL.createObjectURL` і `<a download>` (спільна утиліта `saveBlob`).
+* [x] `Movements` сторінка журналу рухів (`movements` / `stocks/movements`):
+  * кнопки «Експорт у Excel» і «Експорт у CSV» біля фільтрів журналу;
+  * кнопки відображаються завжди (порожній результат — файл лише із заголовками).
+* [x] Українські лейбли: «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV»; помилки — «Не вдалося завантажити PDF-накладну», «Не вдалося виконати експорт.».
+* [x] Темна тема: кнопки використовують `UiButton` (`secondary`) з поточною палітрою.
+
+> Реалізація (2026-12-17): експорт рухів жив у `features/movements/services/movements.ts`
+> (журнал — у фічі `movements`, а не в `inventory`); новий метод `ApiService.download()`
+> (`responseType: 'blob'`, та сама фільтрація query, що в `get`); `saveBlob` — спільна
+> утиліта `shared/utils/download.ts` (якір додається в DOM і прибирається після кліку,
+> `revokeObjectURL` — на наступному таску). Кнопка PDF з'являється лише після завантаження
+> інвойсу; кнопки експорту відправляють поточні фільтри (бекенд ігнорує пагінацію).
+> Темна тема кнопок (`UiButton secondary`) — перевірка в ручному E2E фінального блоку.
 
 ---
 
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `InvoicePdfTests`:
+* [x] `InvoicePdfTests`:
   * `GET /api/finance/invoices/{id}/pdf` повертає `application/pdf` із непустим тілом для існуючого інвойсу;
   * 404 для неіснуючого інвойсу;
   * 403 для не-Admin/Manager.
-* [ ] `StockMovementsExportTests`:
+* [x] `StockMovementsExportTests`:
   * `GET /api/stocks/movements/export?format=xlsx` повертає непустий xlsx з правильним content-type;
   * `GET /api/stocks/movements/export?format=csv` повертає непустий csv;
   * фільтри (склад, тип, дати) застосовуються до експорту як і до журнала;
   * 400 для невідомого формату;
-  * 403 для не дозволеної ролі.
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
+  * ~~403 для не дозволеної ролі~~ — відносно цього ендпоінту не застосовно: усі три існуючі ролі (Admin/Manager/WarehouseWorker) мають читати рухи; замість цього перевірено 401 для анонімного запиту та 200 для WarehouseWorker.
+* [x] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
 
 ### Frontend
-* [ ] Спеки на сервіси експорту: правильні URL, методи, параметри формату.
-* [ ] Спеки на кнопки завантаження: клік ініціює завантаження файлу (мокнутим `URL.createObjectURL`).
-* [ ] Існуючі finance/inventory спеки проходять без змін.
-* [ ] `ng test`, `ng build` — чисто; перевірити темну тему кнопок.
+* [x] Спеки на сервіси експорту: правильні URL, методи, параметри формату (`movements.spec.ts` +2, новий `finance.spec.ts`).
+* [x] Спеки на кнопки завантаження: клік ініціює завантаження файлу (мокнуті `URL.createObjectURL`/`revokeObjectURL` та клік якірa — `download.spec.ts`, `invoice-detail.spec.ts`, `movement-list.spec.ts`).
+* [x] Існуючі finance/inventory спеки проходять без змін.
+* [x] `ng test` (520/520, 64 файли), `ng build` — чисто; темна тема кнопок (`UiButton secondary`) — перевірка в ручному E2E фінального блоку.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stage 27 — ендпоінти `finance/invoices/{id}/pdf` і `stocks/movements/export`, бібліотеки QuestPDF/EPPlus, формати xlsx/csv.
-* [ ] Оновити `ERP.API.http`: приклади `GET /api/finance/invoices/{id}/pdf`, `GET /api/stocks/movements/export?format=xlsx`.
-* [ ] Ручний E2E:
+* [x] Оновити `README.md`: Stage 27 — ендпоінти `finance/invoices/{id}/pdf` і `stocks/movements/export`, бібліотеки QuestPDF/EPPlus, формати xlsx/csv. (Також `README.ua.md` — паралельні розділи/рядки, як на Етапі 26.)
+* [x] Оновити `ERP.API.http`: приклади `GET /api/finance/invoices/{id}/pdf`, `GET /api/stocks/movements/export?format=xlsx`. (Додано секцію «File generation (Stage 27)»: PDF, xlsx, csv і 400 на невідомий формат.)
+* [x] Ручний E2E (2026-12-17 — пройдено):
   1. Створити замовлення → інвойс (Stage 19) → на сторінці інвойсу натиснути «Завантажити PDF накладну» → файл завантажується, відкривається, містить номер/суму/позиції;
   2. На сторінці журналів двигуннів натиснути «Експорт у Excel» → .xlsx завантажується і відкривається з правильними стовпцями;
   3. Натиснути «Експорт у CSV» → .csv завантажується;
   4. Перевірити фільтри експорту (за складом/датою) — у файлі лише відфільтровані рядки;
   5. Перевірити темну тему кнопок завантаження.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 26.
+
+> Реалізація (2026-12-17): E2E виконано на редизайн-версії тулбара (коміти 27.12/27.13):
+> кнопки експорту перенесено в заголовок сторінки (`UiButton primary` + SVG-іконки),
+> «Скинути» — варіант `quiet` зі станом за `hasActiveFilters`, а верхній хедер показує
+> хлібні крихти «Складський облік / Історія операцій» замість дубля заголовка сторінки.
+> Темну тему перевірено в обох станах кнопок експорту та обох станах «Скинути».
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 26. (Backend **304/304** = 295 + 9 нових; frontend **520/520** = 508 + 12, 64 файли; `ng build` чистий. Після цих замірів змінювався лише docs-вміст, тож baseline лишається чинним.)
 
 ---
 
@@ -115,9 +144,9 @@
 
 ## ✅ Критерії готовності
 
-* [ ] Додано бібліотеки PDF (QuestPDF або еквівалент) і Excel (EPPlus).
-* [ ] `GET /api/finance/invoices/{id}/pdf` генерує і віддає PDF-накладну; `GET /api/stocks/movements/export` — xlsx або csv із фільтрами.
-* [ ] Фронтенд має кнопки «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV» з українськими лейблами.
-* [ ] Доступ до експорту відповідає ролям (Admin/Manager/WarehouseWorker).
-* [ ] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
-* [ ] `README.md` і `ERP.API.http` оновлено.
+* [x] Додано бібліотеки PDF (QuestPDF або еквівалент) і Excel (EPPlus).
+* [x] `GET /api/finance/invoices/{id}/pdf` генерує і віддає PDF-накладну; `GET /api/stocks/movements/export` — xlsx або csv із фільтрами.
+* [x] Фронтенд має кнопки «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV» з українськими лейблами.
+* [x] Доступ до експорту відповідає ролям (Admin/Manager/WarehouseWorker).
+* [x] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять.
+* [x] `README.md` і `ERP.API.http` оновлено.

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnDestroy,
   computed,
   inject,
   signal,
@@ -8,6 +9,7 @@ import {
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { formatMoney } from '../../../../shared/utils/format';
+import { createDebouncer } from '../../../../shared/utils/debounce';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiToasts } from '../../../../shared/components/ui-toasts/ui-toasts';
@@ -25,7 +27,7 @@ import { FinanceService } from '../../services/finance';
   styleUrl: './rates.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class RatesList {
+export class RatesList implements OnDestroy {
   private readonly finance = inject(FinanceService);
 
   readonly rates = signal<CurrencyRateDto[]>([]);
@@ -36,6 +38,15 @@ export class RatesList {
   readonly currencyFilter = signal('');
   readonly fromDate = signal('');
   readonly toDate = signal('');
+
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.currencyFilter().trim() !== '' ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
 
   readonly sortBy = signal<'currencyCode' | 'rate' | 'effectiveDate' | 'source' | 'fetchedAt' | null>(null);
   readonly sortDir = signal<'asc' | 'desc'>('asc');
@@ -67,10 +78,20 @@ export class RatesList {
   readonly refreshError = signal<string | null>(null);
   readonly showRefreshModal = signal(false);
 
+  // The currency filter is a server-side text search, so keystrokes are
+  // batched into a single request. The window is cancelled when an instant
+  // control (date picker, reset) takes over, so no stale request lands
+  // after it.
+  private readonly searchDebouncer = createDebouncer(() => this.onFilterChange(), 300);
+
   ngOnInit(): void {
     this.loadRates();
     const today = new Date().toISOString().split('T')[0];
     this.refreshDate.set(today);
+  }
+
+  ngOnDestroy(): void {
+    this.searchDebouncer.cancel();
   }
 
   openRefreshModal(): void {
@@ -107,6 +128,33 @@ export class RatesList {
 
   onFilterChange(): void {
     this.loadRates();
+  }
+
+  onCurrencyInput(event: Event): void {
+    this.currencyFilter.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.searchDebouncer.schedule();
+  }
+
+  // Date pickers fire change once a day is chosen, so the list refreshes
+  // instantly like every other filter toolbar in the app.
+  onFromDateChange(event: Event): void {
+    this.searchDebouncer.cancel();
+    this.fromDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onToDateChange(event: Event): void {
+    this.searchDebouncer.cancel();
+    this.toDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  resetFilters(): void {
+    this.searchDebouncer.cancel();
+    this.currencyFilter.set('');
+    this.fromDate.set('');
+    this.toDate.set('');
+    this.onFilterChange();
   }
 
   toggleSort(key: 'currencyCode' | 'rate' | 'effectiveDate' | 'source' | 'fetchedAt'): void {

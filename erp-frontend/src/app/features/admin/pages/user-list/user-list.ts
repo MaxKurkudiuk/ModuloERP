@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnDestroy,
   OnInit,
   computed,
   inject,
@@ -12,6 +13,7 @@ import { readErrorMessage } from '../../../../core/utils/http-error';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
 import { formatDateTime } from '../../../../shared/utils/format';
+import { createDebouncer } from '../../../../shared/utils/debounce';
 import {
   UserListItem,
   UserRole,
@@ -37,7 +39,7 @@ import {
   styleUrl: './user-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class UserList implements OnInit {
+export class UserList implements OnInit, OnDestroy {
   private readonly users = inject(AdminUsersService);
   private readonly auth = inject(AuthService);
   private readonly toasts = inject(ToastService);
@@ -66,6 +68,15 @@ export class UserList implements OnInit {
   readonly statusFilter = signal<UserStatus | null>(null);
   readonly roleFilter = signal<UserRole | null>(null);
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.search().trim() !== '' ||
+      this.statusFilter() !== null ||
+      this.roleFilter() !== null,
+  );
+
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
 
@@ -83,8 +94,18 @@ export class UserList implements OnInit {
     () => this.auth.currentUser()?.email.toLowerCase() ?? '',
   );
 
+  // The toolbar applies every filter change at once; the text search is a
+  // server-side query, so keystrokes are batched into a single request. The
+  // window is cancelled when an instant control (select, reset) takes over,
+  // so no stale request lands after it.
+  private readonly searchDebouncer = createDebouncer(() => this.applyFilters(), 300);
+
   ngOnInit(): void {
     this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.searchDebouncer.cancel();
   }
 
   load(): void {
@@ -116,18 +137,29 @@ export class UserList implements OnInit {
     this.load();
   }
 
+  resetFilters(): void {
+    this.searchDebouncer.cancel();
+    this.search.set('');
+    this.statusFilter.set(null);
+    this.roleFilter.set(null);
+    this.applyFilters();
+  }
+
   onSearchInput(event: Event): void {
     this.search.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.searchDebouncer.schedule();
   }
 
   onStatusChange(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? '';
+    this.searchDebouncer.cancel();
     this.statusFilter.set(value === '' ? null : (Number(value) as UserStatus));
     this.applyFilters();
   }
 
   onRoleFilterChange(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? '';
+    this.searchDebouncer.cancel();
     this.roleFilter.set(value === '' ? null : (Number(value) as UserRole));
     this.applyFilters();
   }

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -8,7 +9,7 @@ import {
   DatePipe,
   DecimalPipe,
 } from '@angular/common';
-import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
@@ -38,7 +39,7 @@ const CURRENCY_LABELS: Record<string, string> = {
 
 @Component({
   selector: 'app-transactions-list',
-  imports: [DatePipe, DecimalPipe, FormsModule, ReactiveFormsModule, UiButton, UiModal, UiToasts],
+  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, UiButton, UiModal, UiToasts],
   templateUrl: './transactions.html',
   styleUrl: './transactions.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,6 +60,16 @@ export class TransactionsList {
   readonly categoryFilter = signal('');
   readonly fromDate = signal('');
   readonly toDate = signal('');
+
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.typeFilter() !== '' ||
+      this.categoryFilter() !== '' ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
 
   readonly TransactionType = TransactionType;
   readonly TransactionCategory = TransactionCategory;
@@ -141,6 +152,36 @@ export class TransactionsList {
   onFilterChange(): void {
     this.page.set(1);
     this.loadTransactions();
+  }
+
+  // Every toolbar control applies its change at once: selects fire change on
+  // pick, date pickers fire change once a day is chosen.
+  onTypeChange(event: Event): void {
+    this.typeFilter.set((event.target as HTMLSelectElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onCategoryChange(event: Event): void {
+    this.categoryFilter.set((event.target as HTMLSelectElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onFromDateChange(event: Event): void {
+    this.fromDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  onToDateChange(event: Event): void {
+    this.toDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.onFilterChange();
+  }
+
+  resetFilters(): void {
+    this.typeFilter.set('');
+    this.categoryFilter.set('');
+    this.fromDate.set('');
+    this.toDate.set('');
+    this.onFilterChange();
   }
 
   onPage(page: number): void {

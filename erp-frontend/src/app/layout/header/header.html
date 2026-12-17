@@ -1,5 +1,12 @@
 <header class="erp-header" id="header">
-  <h1 id="page-title" class="erp-header-title">{{ pageTitle() }}</h1>
+  <nav id="page-title" class="erp-breadcrumbs" aria-label="Хлібні крихти">
+    @for (crumb of breadcrumbs(); track $index; let isLast = $last) {
+      <span class="erp-breadcrumb" [class.erp-breadcrumb--current]="isLast">{{ crumb }}</span>
+      @if (!isLast) {
+        <span class="erp-breadcrumb-sep" aria-hidden="true">/</span>
+      }
+    }
+  </nav>
 
   @let user = auth.currentUser();
   <button

@@ -9,6 +9,7 @@ public static class InventoryExtension
     public static void ConfigureInventory(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<IInventoryService, InventoryService>();
+        builder.Services.AddScoped<IStockMovementExportService, StockMovementExportService>();
         builder.Services.AddValidatorsFromAssemblyContaining<CreateWarehouseValidator>();
     }
 }
