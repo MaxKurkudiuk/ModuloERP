@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13)
+## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13; filter-panel unification in 27.14–27.19)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -192,6 +192,44 @@ was never pushed; its leftover polish edits live in `stash@{0}`.
 - Manual browser E2E passed 2026-12-17 (user-confirmed) against the redesigned toolbar and
   header; the Stage 27 plan checkbox is checked and the stage is closed. Next work follows
   `Docs/Stages` (Stages 28–29 remain plans).
+
+### Filter-panel unification (2026-12-17, commits 27.14–27.19)
+
+Post-Stage-27 UI polish on the same approval-gated workflow (UI → approval → docs → approval →
+commit). Every remaining `erp-toolbar` filter panel now matches the `/movements` benchmark:
+instant filtering on every control, a quiet «Скинути» `UiButton` replacing «Показати»/«Знайти»,
+identical reset SVG and `hasActiveFilters`-driven disabled state.
+
+- Pages (10): `supplier-list`, `purchase-order-list`, `reorder-rules` (purchasing);
+  `customer-list` (CRM); `user-list`, `outbox-list` (admin); `summary`, `rates`,
+  `transactions`, `invoice-list` (finance). GitNexus impacts for all 10 classes recorded
+  LOW pre-edit.
+- Markup: `<form …(ngSubmit)… class="erp-toolbar">` →
+  `<div id="filter-{feature}" class="erp-toolbar gap-3">`; selects/dates use `[value]` +
+  `(change)`, text search `[value]` + `(input)`; reset button
+  `<app-ui-button id="btn-reset-{feature}" variant="quiet" [disabled]="!hasActiveFilters()">`.
+  Each component gained a `hasActiveFilters` computed and `resetFilters()` (clear all fields +
+  reload); `applyFilters()` stayed public where specs call it.
+- Debounce: server-side text search (`supplier-list`, `customer-list`, `user-list` search;
+  `rates` currency) batches keystrokes into one request via the new shared
+  `shared/utils/debounce.ts` (`createDebouncer(callback, waitMs=300)` → `{schedule, cancel}`,
+  + spec with fake timers). `schedule()` per keystroke; `cancel()` from every instant control
+  (selects, date pickers, reset) and from `ngOnDestroy`, so no stale request lands after an
+  instant control takes over. Client-side searches (`reorder-rules`, `invoice-list`) stay
+  instant — no debounce.
+- `purchase-order-list` date handlers switched `(input)`→`(change)` (method names
+  `onFromDateInput`/`onToDateInput` kept — specs call them).
+- `FormsModule` dropped from `summary`/`transactions`/`invoice-list` (their remaining forms are
+  reactive); kept in `rates` for the refresh modal.
+- `erp-frontend/AGENTS.md`: the stale «Показати» filter-form example in section 1a replaced
+  with the new toolbar pattern plus the filter-toolbar rules (instant apply, quiet reset,
+  300 ms debounced server-side search).
+- Tests: 4 new finance specs (`summary`, `rates`, `transactions`, `invoice-list`), debounce +
+  cancel tests in `supplier-list`/`user-list` specs, `hasActiveFilters`/`resetFilters` tests on
+  every page, `customer-list` spec switched to fake timers for the debounce. Full frontend
+  suite **554/554** (69 files; baseline 523/64); `npx ng build` clean.
+- Next step: none for this polish — the unification is committed (27.14–27.19); further work
+  follows `Docs/Stages` (Stages 28–29 remain plans).
 
 ## Stage 26 — Sales UX (OrderCreate)
 
