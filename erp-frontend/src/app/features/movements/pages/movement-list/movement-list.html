@@ -1,6 +1,52 @@
 <div id="page-movements" class="erp-page">
   <div class="erp-page-header">
     <h2 id="heading-movements" class="erp-page-title">Історія операцій</h2>
+    <div class="flex items-center gap-3">
+      <app-ui-button
+        id="btn-export-movements-xlsx"
+        variant="primary"
+        [isLoading]="exporting() === 'xlsx'"
+        [disabled]="exporting() !== null"
+        (click)="onExport('xlsx')"
+      >
+        <svg
+          class="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="5" width="16" height="14" rx="1.5" />
+          <path d="M4 9.5h16M4 14.5h16M10 9.5V19" />
+        </svg>
+        Експорт у Excel
+      </app-ui-button>
+      <app-ui-button
+        id="btn-export-movements-csv"
+        variant="primary"
+        [isLoading]="exporting() === 'csv'"
+        [disabled]="exporting() !== null"
+        (click)="onExport('csv')"
+      >
+        <svg
+          class="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.5L13.5 3.5z" />
+          <path d="M13.5 3.5v5h5M8.5 12.5h7M8.5 16h4.5" />
+        </svg>
+        Експорт у CSV
+      </app-ui-button>
+    </div>
   </div>
 
   <div id="filter-movements" class="erp-toolbar gap-3">
@@ -63,24 +109,21 @@
         class="erp-field"
       />
     </div>
-    <app-ui-button id="btn-reset-filters" variant="secondary" (click)="resetFilters()">Скинути</app-ui-button>
-    <app-ui-button
-      id="btn-export-movements-xlsx"
-      variant="secondary"
-      [isLoading]="exporting() === 'xlsx'"
-      [disabled]="exporting() !== null"
-      (click)="onExport('xlsx')"
-    >
-      Експорт у Excel
-    </app-ui-button>
-    <app-ui-button
-      id="btn-export-movements-csv"
-      variant="secondary"
-      [isLoading]="exporting() === 'csv'"
-      [disabled]="exporting() !== null"
-      (click)="onExport('csv')"
-    >
-      Експорт у CSV
+    <app-ui-button id="btn-reset-filters" variant="quiet" [disabled]="!hasActiveFilters()" (click)="resetFilters()">
+      <svg
+        class="h-4 w-4 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      Скинути
     </app-ui-button>
   </div>
 

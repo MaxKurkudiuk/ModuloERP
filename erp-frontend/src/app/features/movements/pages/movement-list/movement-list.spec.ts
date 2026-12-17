@@ -154,6 +154,16 @@ describe('MovementList', () => {
     expect(component.page()).toBe(1);
   });
 
+  it('derives hasActiveFilters from the filter signals', () => {
+    expect(component.hasActiveFilters()).toBe(false);
+
+    component.onWarehouseChange({ target: { value: '1' } } as unknown as Event);
+    expect(component.hasActiveFilters()).toBe(true);
+
+    component.resetFilters();
+    expect(component.hasActiveFilters()).toBe(false);
+  });
+
   it('paginates within bounds', () => {
     component.nextPage();
     expect(component.page()).toBe(2);

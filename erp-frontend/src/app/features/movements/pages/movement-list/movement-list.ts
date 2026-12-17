@@ -45,6 +45,16 @@ export class MovementList implements OnInit {
   readonly fromDate = signal('');
   readonly toDate = signal('');
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.warehouseId() !== null ||
+      this.movementType() !== null ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
+
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
   readonly exporting = signal<ExportFormat | null>(null);

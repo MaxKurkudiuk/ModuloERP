@@ -34,7 +34,10 @@ describe('Header', () => {
     await TestBed.configureTestingModule({
       imports: [Header],
       providers: [
-        provideRouter([{ path: 'profile', component: ProfileStub }]),
+        provideRouter([
+          { path: 'profile', component: ProfileStub },
+          { path: 'movements', title: 'Історія операцій', component: ProfileStub },
+        ]),
         {
           provide: AuthService,
           useValue: {
@@ -88,10 +91,23 @@ describe('Header', () => {
     expect(compiled.textContent).toContain('legacy@erp.local');
   });
 
-  it('defaults the page title to Dashboard', () => {
-    expect(component.pageTitle()).toBe('Дашборд');
+  it('defaults the breadcrumbs to the dashboard page', () => {
+    expect(component.breadcrumbs()).toEqual(['Дашборд']);
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toBe('Дашборд');
+    expect(compiled.querySelector('#page-title')?.textContent).toContain('Дашборд');
+  });
+
+  it('prefixes the breadcrumbs with the section for mapped routes', async () => {
+    await router.navigate(['/movements']);
+    await fixture.whenStable();
+
+    expect(component.breadcrumbs()).toEqual(['Складський облік', 'Історія операцій']);
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const crumbs = compiled.querySelectorAll('.erp-breadcrumb');
+    expect(crumbs).toHaveLength(2);
+    expect(crumbs[0].classList.contains('erp-breadcrumb--current')).toBe(false);
+    expect(crumbs[1].classList.contains('erp-breadcrumb--current')).toBe(true);
   });
 
   it('toggles the account menu from the user block', () => {
