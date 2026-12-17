@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (Step 1 backend infrastructure, done; endpoints next)
+## Current work: Stage 27 — File generation (Steps 1–2 backend done; frontend next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -42,10 +42,11 @@ keyboard navigation; the product `<select>` on `/sales/create` is replaced by it
 out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
 and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
 508 frontend, build clean).
-Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Step 1 done: QuestPDF + EPPlus
+Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Steps 1–2 done: QuestPDF + EPPlus
 added to the module projects, `PdfInvoiceService` renders a Ukrainian A4 invoice from the
-finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journal filters, and
-both are registered in DI; endpoints, frontend and endpoint tests are Steps 2–3).
+finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journal filters, both
+registered in DI; `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export`
+shipped with Swagger descriptions and 9 HTTP tests; frontend buttons are Step 3).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
@@ -74,6 +75,34 @@ The frontend-wide `erp-*` styling refactor is documented further down.
 - Verified against the dev database with a throwaway harness: the PDF renders (Ukrainian and ₴
   glyphs included), the CSV opens with a BOM and the expected `;` columns, and the .xlsx has
   25 rows / 9 columns with Ukrainian headers.
+
+### Step 2 — export endpoints and HTTP tests (2026-12-17)
+
+- `InvoicesController`: `GET /api/finance/invoices/{id}/pdf` (class-level Admin/Manager) returns
+  the Step 1 PDF as `application/pdf` with the `invoice-{id}.pdf` download name. A missing
+  invoice throws `KeyNotFoundException`, caught in the controller → 404 (same pattern as
+  `UpdateInvoiceStatus`; the middleware mapping stays as a safety net).
+- `StocksController`: `GET /api/stocks/movements/export?format=xlsx|csv&warehouseId=&type=&
+  fromDate=&toDate=` (Admin/Manager/WarehouseWorker) binds the journal's `StockMovementQuery`
+  (paging ignored) and answers `stock-movements.xlsx`
+  (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) or `stock-movements.csv`
+  (`text/csv`). An unknown or missing format → 400 `ValidationProblem` with a Ukrainian message
+  via `StockMovementExportFormats.TryParse`.
+- Swagger descriptions: `ERP.API.csproj` now sets `GenerateDocumentationFile` (CS1591 suppressed —
+  most existing members are undocumented) and `SwaggerExtension` includes `ERP.API.xml` with
+  controller summaries, so the two new endpoints surface in the UI. This also exposed a
+  pre-existing CS1574 in `ReadModelProjectionWorker` (the `ProjectionCheckpoint.LastError` cref
+  could not resolve) — fixed by adding the missing `ERP.Modules.Analytics.Entities` using.
+- Tests: `InvoicePdfTests` (3) — 200 + `%PDF` magic + `invoice-{id}.pdf` filename for a real
+  invoice, 404 for id 999999, 403 for WarehouseWorker. `StockMovementsExportTests` (6) — xlsx
+  `PK` magic + content type + filename (and a case-insensitive `format=XLSX`); CSV row count
+  equals the journal `totalCount` for the same filter even with nonsense `page/pageSize`, with
+  BOM, Ukrainian headers, item code, author and newest-first order; warehouse+type filter
+  matches the journal (transfer row) and a far-future date filter yields a header-only file;
+  unknown and missing format → 400; anonymous → 401; WarehouseWorker allowed. Deviation from
+  the plan: the movements endpoint has no "403 disallowed role" case because all three existing
+  roles may read movements — anonymous 401 and worker 200 cover the access boundary instead.
+- Verification: `dotnet build` clean; focused run 9/9; full backend suite **304/304** (295 + 9).
 
 ## Stage 26 — Sales UX (OrderCreate)
 

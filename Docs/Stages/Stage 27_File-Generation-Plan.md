@@ -45,15 +45,24 @@
 
 ## 🎮 Крок 2. Бекенд: ендпоінти експорту
 
-* [ ] У `FinanceController` (або новому `InvoicesController`) додати:
+> Реалізація: PDF-ендпоінт живиться від `IPdfInvoiceService` в `InvoicesController`
+> (404 через локальний catch `KeyNotFoundException`, як в `UpdateInvoiceStatus`);
+> експорт — у `StocksController` з `StockMovementExportFormats.TryParse` → 400
+> `ValidationProblem` (українське повідомлення). Для SWAGGER-описів увімкнено
+> `GenerateDocumentationFile` в `ERP.API.csproj` (CS1591 приглушено) та
+> `IncludeXmlComments` у `SwaggerExtension`; додано XML-коментарі обох ендпоінтів.
+> Побічно виправлено CS1574 у `ReadModelProjectionWorker` (не вистачало using
+> `ERP.Modules.Analytics.Entities` для cref `ProjectionCheckpoint.LastError`).
+
+* [x] У `FinanceController` (або новому `InvoicesController`) додати:
   * `GET /api/finance/invoices/{id}/pdf` — `[Authorize(Roles = "Admin,Manager")]`; повертає `File(pdfBytes, "application/pdf", $"invoice-{id}.pdf")`; 404 якщо інвойс не знайдено.
-* [ ] У `StocksController` додати:
+* [x] У `StocksController` додати:
   * `GET /api/stocks/movements/export?format=xlsx|csv&warehouseId=&type=&fromDate=&toDate=` — `[Authorize(Roles = "Admin,Manager,WarehouseWorker")]`;
   * для `xlsx` — `File(xlsxBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "stock-movements.xlsx")`;
   * для `csv` — `File(csvBytes, "text/csv", "stock-movements.csv")`;
   * 400 якщо формат не підтримується.
-* [ ] Додати SWAGGER-опис для обох ендпоінтів.
-* [ ] Технічна примітка: великі файли_genеруються в пам’яті; для великих обсягів можна додати потік (stream), але для Stage 27 достатньо `byte[]`.
+* [x] Додати SWAGGER-опис для обох ендпоінтів.
+* [x] Технічна примітка: великі файли генеруються в пам'яті; для великих обсягів можна додати потік (stream), але для Stage 27 достатньо `byte[]`.
 
 ---
 
@@ -75,17 +84,17 @@
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `InvoicePdfTests`:
+* [x] `InvoicePdfTests`:
   * `GET /api/finance/invoices/{id}/pdf` повертає `application/pdf` із непустим тілом для існуючого інвойсу;
   * 404 для неіснуючого інвойсу;
   * 403 для не-Admin/Manager.
-* [ ] `StockMovementsExportTests`:
+* [x] `StockMovementsExportTests`:
   * `GET /api/stocks/movements/export?format=xlsx` повертає непустий xlsx з правильним content-type;
   * `GET /api/stocks/movements/export?format=csv` повертає непустий csv;
   * фільтри (склад, тип, дати) застосовуються до експорту як і до журнала;
   * 400 для невідомого формату;
-  * 403 для не дозволеної ролі.
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
+  * ~~403 для не дозволеної ролі~~ — відносно цього ендпоінту не застосовно: усі три існуючі ролі (Admin/Manager/WarehouseWorker) мають читати рухи; замість цього перевірено 401 для анонімного запиту та 200 для WarehouseWorker.
+* [x] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
 
 ### Frontend
 * [ ] Спеки на сервіси експорту: правильні URL, методи, параметри формату.
