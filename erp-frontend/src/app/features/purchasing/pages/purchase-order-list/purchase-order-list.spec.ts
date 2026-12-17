@@ -218,6 +218,31 @@ describe('PurchaseOrderList', () => {
     });
   });
 
+  it('applies a period change as soon as the date picker fires', () => {
+    component.page.set(2);
+
+    component.onFromDateInput({ target: { value: '2026-11-01' } } as unknown as Event);
+
+    expect(component.page()).toBe(1);
+    expect(lastQuery?.fromDate).toBe('2026-11-01');
+  });
+
+  it('derives hasActiveFilters and resets every filter', () => {
+    expect(component.hasActiveFilters()).toBe(false);
+
+    component.onSupplierChange({ target: { value: '5' } } as unknown as Event);
+    expect(component.hasActiveFilters()).toBe(true);
+
+    component.resetFilters();
+
+    expect(component.statusFilter()).toBeNull();
+    expect(component.supplierFilter()).toBeNull();
+    expect(component.warehouseFilter()).toBeNull();
+    expect(component.fromDate()).toBe('');
+    expect(component.toDate()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
+  });
+
   it('pages forward and back within bounds', () => {
     ordersStub.getOrders = (query: PurchaseOrderQuery = {}) => {
       lastQuery = query;

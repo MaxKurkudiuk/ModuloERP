@@ -97,6 +97,17 @@ export class PurchaseOrderList implements OnInit {
   readonly fromDate = signal('');
   readonly toDate = signal('');
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.statusFilter() !== null ||
+      this.supplierFilter() !== null ||
+      this.warehouseFilter() !== null ||
+      this.fromDate() !== '' ||
+      this.toDate() !== '',
+  );
+
   readonly suppliers = signal<Supplier[]>([]);
   readonly warehouses = signal<Warehouse[]>([]);
   private readonly warehouseNames = computed(
@@ -203,6 +214,15 @@ export class PurchaseOrderList implements OnInit {
     this.load();
   }
 
+  resetFilters(): void {
+    this.statusFilter.set(null);
+    this.supplierFilter.set(null);
+    this.warehouseFilter.set(null);
+    this.fromDate.set('');
+    this.toDate.set('');
+    this.applyFilters();
+  }
+
   onStatusChange(event: Event): void {
     const raw = (event.target as HTMLSelectElement | null)?.value ?? '';
     this.statusFilter.set(raw === '' ? null : (Number(raw) as PurchaseOrderStatus));
@@ -221,12 +241,16 @@ export class PurchaseOrderList implements OnInit {
     this.applyFilters();
   }
 
+  // Date pickers fire change once a day is chosen, so the filter applies
+  // instantly like every other control in the toolbar.
   onFromDateInput(event: Event): void {
     this.fromDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.applyFilters();
   }
 
   onToDateInput(event: Event): void {
     this.toDate.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.applyFilters();
   }
 
   previousPage(): void {

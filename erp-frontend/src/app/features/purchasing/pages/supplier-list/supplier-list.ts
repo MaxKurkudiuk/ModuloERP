@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -6,6 +6,7 @@ import { readErrorMessage } from '../../../../core/utils/http-error';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiInput } from '../../../../shared/components/ui-input/ui-input';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
+import { createDebouncer } from '../../../../shared/utils/debounce';
 import {
   SaveSupplierRequest,
   Supplier,
@@ -30,7 +31,7 @@ const CURRENCIES = ['UAH', 'USD', 'EUR', 'PLN'] as const;
   styleUrl: './supplier-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class SupplierList implements OnInit {
+export class SupplierList implements OnInit, OnDestroy {
   private readonly purchasing = inject(PurchasingService);
   private readonly toasts = inject(ToastService);
 
@@ -55,6 +56,12 @@ export class SupplierList implements OnInit {
 
   readonly search = signal('');
   readonly activeFilter = signal<ActiveFilter>('all');
+
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () => this.search().trim() !== '' || this.activeFilter() !== 'all',
+  );
 
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
@@ -115,8 +122,18 @@ export class SupplierList implements OnInit {
     }),
   });
 
+  // The toolbar applies every filter change at once; the text search is a
+  // server-side query, so keystrokes are batched into a single request. The
+  // window is cancelled when an instant control (select, reset) takes over,
+  // so no stale request lands after it.
+  private readonly searchDebouncer = createDebouncer(() => this.applyFilters(), 300);
+
   ngOnInit(): void {
     this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.searchDebouncer.cancel();
   }
 
   load(): void {
@@ -147,11 +164,20 @@ export class SupplierList implements OnInit {
     this.load();
   }
 
+  resetFilters(): void {
+    this.searchDebouncer.cancel();
+    this.search.set('');
+    this.activeFilter.set('all');
+    this.applyFilters();
+  }
+
   onSearchInput(event: Event): void {
     this.search.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.searchDebouncer.schedule();
   }
 
   onActiveChange(event: Event): void {
+    this.searchDebouncer.cancel();
     this.activeFilter.set(((event.target as HTMLSelectElement | null)?.value ?? 'all') as ActiveFilter);
     this.applyFilters();
   }

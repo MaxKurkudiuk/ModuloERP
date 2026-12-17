@@ -48,6 +48,7 @@ describe('SupplierList', () => {
   let lastCreate: SaveSupplierRequest | null = null;
   let lastUpdate: { id: number; body: SaveSupplierRequest } | null = null;
   let deletedId: number | null = null;
+  let loadCount = 0;
 
   let suppliersStub: {
     getSuppliers: (query?: SupplierQuery) => Observable<PagedResult<Supplier>>;
@@ -62,9 +63,11 @@ describe('SupplierList', () => {
     lastCreate = null;
     lastUpdate = null;
     deletedId = null;
+    loadCount = 0;
 
     suppliersStub = {
       getSuppliers: (query: SupplierQuery = {}) => {
+        loadCount += 1;
         lastQuery = query;
         return of(paged([SAMPLE_SUPPLIER]));
       },
@@ -141,6 +144,57 @@ describe('SupplierList', () => {
 
     component.onActiveChange({ target: { value: 'all' } } as unknown as Event);
     expect(lastQuery?.active).toBeNull();
+  });
+
+  it('debounces the search before hitting the API', () => {
+    vi.useFakeTimers();
+    try {
+      component.onSearchInput({ target: { value: '  metal  ' } } as unknown as Event);
+      expect(lastQuery?.query).toBeNull();
+
+      vi.advanceTimersByTime(300);
+      expect(lastQuery?.query).toBe('metal');
+      expect(component.page()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending search when an instant control takes over', () => {
+    vi.useFakeTimers();
+    try {
+      component.onSearchInput({ target: { value: 'metal' } } as unknown as Event);
+      const before = loadCount;
+
+      component.onActiveChange({ target: { value: 'inactive' } } as unknown as Event);
+      expect(loadCount).toBe(before + 1);
+      expect(lastQuery).toEqual({ query: 'metal', active: false, page: 1, pageSize: 20 });
+
+      vi.advanceTimersByTime(300);
+      expect(loadCount).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('derives hasActiveFilters and resets every filter', () => {
+    vi.useFakeTimers();
+    try {
+      expect(component.hasActiveFilters()).toBe(false);
+
+      component.onSearchInput({ target: { value: 'metal' } } as unknown as Event);
+      expect(component.hasActiveFilters()).toBe(true);
+
+      component.onActiveChange({ target: { value: 'inactive' } } as unknown as Event);
+      component.resetFilters();
+
+      expect(component.search()).toBe('');
+      expect(component.activeFilter()).toBe('all');
+      expect(component.hasActiveFilters()).toBe(false);
+      expect(lastQuery).toEqual({ query: null, active: null, page: 1, pageSize: 20 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pages forward and back within bounds', () => {

@@ -73,6 +73,18 @@ export class ReorderRules implements OnInit {
   readonly warehouseFilter = signal<number | null>(null);
   readonly supplierFilter = signal<number | null>(null);
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  // The text search narrows the already-loaded list client-side, so it counts
+  // here too even though it never hits the API.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.search().trim() !== '' ||
+      this.activeFilter() !== 'all' ||
+      this.warehouseFilter() !== null ||
+      this.supplierFilter() !== null,
+  );
+
   readonly warehouses = signal<Warehouse[]>([]);
   readonly suppliers = signal<Supplier[]>([]);
   readonly catalog = signal<CatalogItem[]>([]);
@@ -213,6 +225,14 @@ export class ReorderRules implements OnInit {
 
   applyFilters(): void {
     this.loadRules();
+  }
+
+  resetFilters(): void {
+    this.search.set('');
+    this.activeFilter.set('all');
+    this.warehouseFilter.set(null);
+    this.supplierFilter.set(null);
+    this.applyFilters();
   }
 
   onSearchInput(event: Event): void {
