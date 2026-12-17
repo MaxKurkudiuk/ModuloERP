@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 26 — Sales OrderCreate UX, complete (manual browser E2E passed 2026-12-15)
+## Current work: Stage 27 — File generation (Step 1 backend infrastructure, done; endpoints next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -42,7 +42,38 @@ keyboard navigation; the product `<select>` on `/sales/create` is replaced by it
 out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
 and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
 508 frontend, build clean).
+Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Step 1 done: QuestPDF + EPPlus
+added to the module projects, `PdfInvoiceService` renders a Ukrainian A4 invoice from the
+finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journal filters, and
+both are registered in DI; endpoints, frontend and endpoint tests are Steps 2–3).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 27 — File generation (PDF invoice, stock-movement export)
+
+### Step 1 — backend libraries and generators (2026-12-15)
+
+- `ERP.Modules.Finance/Services/IPdfInvoiceService.cs` + `PdfInvoiceService.cs`: QuestPDF renders
+  an A4 invoice (header, customer, meta block, item table, totals, footer) from the immutable
+  invoice snapshot, so a later catalog change cannot rewrite an issued document. Money/date
+  formatting uses `uk-UA` (matching the frontend `formatCurrency`) and all labels are Ukrainian.
+  The Community licence is set in the static constructor; a missing invoice throws
+  `KeyNotFoundException` (the controller will map it to 404).
+- `ERP.Modules.Inventory/Services/IStockMovementExportService.cs` +
+  `StockMovementExportService.cs` + `DTOs/StockMovementExportFormat.cs`: .xlsx via EPPlus and
+  .csv (UTF-8 BOM, `;` separator) with the same warehouse/type/date filters and newest-first
+  ordering as the journal (paging ignored). The worksheet gets a styled frozen header row,
+  auto-filter, date/number formats; `TryParse` accepts `xlsx`/`csv` case-insensitively for the
+  endpoint's 400 path. The EPPlus non-commercial organisation licence is declared in the static
+  constructor (a commercial key is required for commercial use).
+- Packages live in the module projects (`QuestPDF` in Finance, `EPPlus` in Inventory) rather than
+  `ERP.API.csproj`, because the services live in those modules. `Microsoft.Bcl.Cryptography` is
+  pinned to 10.0.16 in both projects to clear NU1903 / CVE-2026-128145 pulled in by the new
+  packages.
+- DI: `IPdfInvoiceService` in `FinanceExtension`, `IStockMovementExportService` in
+  `InventoryExtension`. `ERP.API.csproj` already referenced both modules, so no change there.
+- Verified against the dev database with a throwaway harness: the PDF renders (Ukrainian and ₴
+  glyphs included), the CSV opens with a BOM and the expected `;` columns, and the .xlsx has
+  25 rows / 9 columns with Ukrainian headers.
 
 ## Stage 26 — Sales UX (OrderCreate)
 

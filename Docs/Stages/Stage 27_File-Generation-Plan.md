@@ -23,17 +23,23 @@
 
 ## 🏗 Крок 1. Бекенд: бібліотеки та інфраструктура генерації файлів
 
-* [ ] Додати пакети у `ERP.API.csproj`:
-  * `QuestPDF` (або альтернативу PDF) для генерації накладних;
-  * `EPPlus` для генерації .xlsx.
-* [ ] Створити сервіс `IPdfInvoiceService` / `PdfInvoiceService` у `ERP.Modules.Finance/Services`:
-  * `GenerateInvoicePdfAsync(invoiceId)` — повертає `byte[]` PDF-надлитку рахунку (з даними інвойсу, позицій, клієнта, суми, дати, номера);
-  * використовує `FinanceDbContext` (read-only) для даних інвойсу, `SalesDbContext` (read-only) для замовлення, `CoreDbContext` (read-only) для товарів/складів за потреби.
-* [ ] Створити сервіс `IStockMovementExportService` / `StockMovementExportService` у `ERP.Modules.Inventory/Services`:
-  * `ExportMovementsAsync(query, format)` — повертає `byte[]` у форматі xlsx або csv із теми ж фільтрами, що й журнал двигуннів;
+> Відхилення: пакети додано в модульні проєкти (`QuestPDF` → `ERP.Modules.Finance.csproj`,
+> `EPPlus` → `ERP.Modules.Inventory.csproj`), бо сервіси живуть у цих модулях, а не в `ERP.API`.
+> `ERP.API.csproj` уже посилався на обидва модулі. Додатково `Microsoft.Bcl.Cryptography`
+> запінено на 10.0.16 в обох проєктах: транзитивна 10.0.2 з нових пакетів має
+> CVE-2026-128145 (NU1903).
+
+* [x] Додати пакети (у модульні проєкти, див. примітку):
+  * `QuestPDF` (обрано для PDF-накладних) — `ERP.Modules.Finance`;
+  * `EPPlus` (обрано для .xlsx) — `ERP.Modules.Inventory`.
+* [x] Створити сервіс `IPdfInvoiceService` / `PdfInvoiceService` у `ERP.Modules.Finance/Services`:
+  * `GenerateInvoicePdfAsync(invoiceId)` — повертає `byte[]` PDF-накладеної рахунку (номер, статус, дати, покупець, позиції, суми);
+  * використовує `FinanceDbContext` (read-only) — інвойс і позиції беруться з незмінного снапшоту, тож `SalesDbContext`/`CoreDbContext` не потрібні.
+* [x] Створити сервіс `IStockMovementExportService` / `StockMovementExportService` у `ERP.Modules.Inventory/Services`:
+  * `ExportMovementsAsync(query, format)` — повертає `byte[]` у форматі xlsx або csv із тими ж фільтрами, що й журнал рухів (пагінація ігнорується);
   * columns: дата, тип, товар (код/назва), кількість, склад джерела, склад призначення, хто створив, номер/посилання (Reference з Stage 20).
-* [ ] Зареєструвати обидва сервіси у DI (`FinanceExtension`, `InventoryExtension` або безпосередньо в `Program.cs`).
-* [ ] Оновити `ERP.API.csproj` — додати `ProjectReference` на `ERP.Modules.Finance` та `ERP.Modules.Inventory`, якщо ще не додано.
+* [x] Зареєструвати обидва сервіси у DI (`FinanceExtension`, `InventoryExtension`).
+* [x] `ERP.API.csproj` уже має `ProjectReference` на `ERP.Modules.Finance` і `ERP.Modules.Inventory` — змін не потрібно.
 
 ---
 
