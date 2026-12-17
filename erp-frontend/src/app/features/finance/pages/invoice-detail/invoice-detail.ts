@@ -8,6 +8,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
+import { saveBlob } from '../../../../shared/utils/download';
 import { formatMoney } from '../../../../shared/utils/format';
 import {
   InvoiceDto,
@@ -36,6 +37,8 @@ export class InvoiceDetail {
   readonly loadError = signal<string | null>(null);
   readonly saving = signal(false);
   readonly saveError = signal<string | null>(null);
+  readonly isDownloadingPdf = signal(false);
+  readonly pdfError = signal<string | null>(null);
 
   readonly InvoiceStatus = InvoiceStatus;
 
@@ -116,6 +119,23 @@ export class InvoiceDetail {
       error: () => {
         this.saving.set(false);
         this.saveError.set('Не вдалося оновити статус рахунку');
+      },
+    });
+  }
+
+  downloadPdf(): void {
+    const invoice = this.invoice();
+    if (!invoice || this.isDownloadingPdf()) return;
+    this.isDownloadingPdf.set(true);
+    this.pdfError.set(null);
+    this.finance.downloadInvoicePdf(invoice.id).subscribe({
+      next: (blob) => {
+        saveBlob(blob, `invoice-${invoice.id}.pdf`);
+        this.isDownloadingPdf.set(false);
+      },
+      error: () => {
+        this.isDownloadingPdf.set(false);
+        this.pdfError.set('Не вдалося завантажити PDF-накладну');
       },
     });
   }
