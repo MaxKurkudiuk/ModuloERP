@@ -55,6 +55,9 @@ describe('CustomerList', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
 
+    // Fake timers keep the search debounce from leaking a request between
+    // tests (same setup as CustomerPicker's spec).
+    vi.useFakeTimers();
     fixture = TestBed.createComponent(CustomerList);
     component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
@@ -62,7 +65,10 @@ describe('CustomerList', () => {
     setRole('Admin');
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
 
   function setRole(role: string): void {
     auth.currentUser.set({
@@ -150,6 +156,43 @@ describe('CustomerList', () => {
     expect(req.request.params.get('rfmSegment')).toBe('Loyal');
     expect(req.request.params.get('page')).toBe('1');
     req.flush({ items: [row], totalCount: 1, page: 1, pageSize: 20 });
+  });
+
+  it('debounces the search before hitting the API', () => {
+    initialLoad();
+
+    const search = fixture.nativeElement.querySelector('#input-customer-search') as HTMLInputElement;
+    search.value = 'Іван';
+    search.dispatchEvent(new Event('input'));
+
+    http.expectNone((r) => r.url.endsWith('crm/customers'));
+    vi.advanceTimersByTime(300);
+
+    const req = http.expectOne((r) => r.url.endsWith('crm/customers'));
+    expect(req.request.params.get('query')).toBe('Іван');
+    req.flush({ items: [row], totalCount: 1, page: 1, pageSize: 20 });
+  });
+
+  it('derives hasActiveFilters and resets every filter', () => {
+    initialLoad();
+
+    expect(component.hasActiveFilters()).toBe(false);
+
+    component.onSearchInput({ target: { value: 'Іван' } } as unknown as Event);
+    expect(component.hasActiveFilters()).toBe(true);
+
+    component.onStatusChange({ target: { value: '0' } } as unknown as Event);
+    const statusReq = http.expectOne((r) => r.url.endsWith('crm/customers'));
+    statusReq.flush({ items: [row], totalCount: 1, page: 1, pageSize: 20 });
+
+    component.resetFilters();
+    const resetReq = http.expectOne((r) => r.url.endsWith('crm/customers'));
+    expect(resetReq.request.params.get('query')).toBeNull();
+    expect(resetReq.request.params.get('status')).toBeNull();
+    resetReq.flush({ items: [row], totalCount: 1, page: 1, pageSize: 20 });
+
+    expect(component.search()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
   });
 
   it('sorts on the server and flips the direction on a second click', () => {

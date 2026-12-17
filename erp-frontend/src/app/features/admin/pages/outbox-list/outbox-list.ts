@@ -62,6 +62,10 @@ export class OutboxList implements OnInit {
     this.processedFilter() === null ? '' : String(this.processedFilter()),
   );
 
+  // True when the processed-state filter deviates from "every row"; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(() => this.processedFilter() !== null);
+
   readonly isLoading = signal(true);
   readonly loadError = signal<string | null>(null);
   readonly isProcessing = signal(false);
@@ -129,6 +133,11 @@ export class OutboxList implements OnInit {
   applyFilters(): void {
     this.page.set(1);
     this.load();
+  }
+
+  resetFilters(): void {
+    this.processedFilter.set(null);
+    this.applyFilters();
   }
 
   onProcessedChange(event: Event): void {

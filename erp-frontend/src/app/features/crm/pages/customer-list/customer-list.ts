@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnDestroy,
   OnInit,
   computed,
   inject,
@@ -12,6 +13,7 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { readErrorMessage } from '../../../../core/utils/http-error';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { formatDateTime, formatMoney, formatPhone } from '../../../../shared/utils/format';
+import { createDebouncer } from '../../../../shared/utils/debounce';
 import { CustomerFormModal } from '../../components/customer-form-modal/customer-form-modal';
 import {
   Customer,
@@ -44,7 +46,7 @@ type SortKey = 'name' | 'ltv' | 'lastOrder';
   styleUrl: './customer-list.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CustomerList implements OnInit {
+export class CustomerList implements OnInit, OnDestroy {
   private readonly crm = inject(CrmService);
   private readonly auth = inject(AuthService);
   private readonly toasts = inject(ToastService);
@@ -75,6 +77,16 @@ export class CustomerList implements OnInit {
   readonly tierFilter = signal<LoyaltyTier | null>(null);
   readonly rfmFilter = signal<RfmSegment | null>(null);
 
+  // True when at least one filter deviates from its empty preset; drives the
+  // reset button's muted (disabled) vs armed (enabled) styling in the template.
+  readonly hasActiveFilters = computed(
+    () =>
+      this.search().trim() !== '' ||
+      this.statusFilter() !== null ||
+      this.tierFilter() !== null ||
+      this.rfmFilter() !== null,
+  );
+
   readonly sortKey = signal<SortKey | null>(null);
   readonly sortDir = signal<'asc' | 'desc'>('asc');
 
@@ -91,8 +103,18 @@ export class CustomerList implements OnInit {
     return role === 'Admin' || role === 'Manager';
   });
 
+  // The toolbar applies every filter change at once; the text search is a
+  // server-side query, so keystrokes are batched into a single request. The
+  // window is cancelled when an instant control (select, reset) takes over,
+  // so no stale request lands after it.
+  private readonly searchDebouncer = createDebouncer(() => this.applyFilters(), 300);
+
   ngOnInit(): void {
     this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.searchDebouncer.cancel();
   }
 
   load(): void {
@@ -127,24 +149,37 @@ export class CustomerList implements OnInit {
     this.load();
   }
 
+  resetFilters(): void {
+    this.searchDebouncer.cancel();
+    this.search.set('');
+    this.statusFilter.set(null);
+    this.tierFilter.set(null);
+    this.rfmFilter.set(null);
+    this.applyFilters();
+  }
+
   onSearchInput(event: Event): void {
     this.search.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.searchDebouncer.schedule();
   }
 
   onStatusChange(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? '';
+    this.searchDebouncer.cancel();
     this.statusFilter.set(value === '' ? null : (Number(value) as CustomerStatus));
     this.applyFilters();
   }
 
   onTierChange(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? '';
+    this.searchDebouncer.cancel();
     this.tierFilter.set(value === '' ? null : (Number(value) as LoyaltyTier));
     this.applyFilters();
   }
 
   onRfmChange(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? '';
+    this.searchDebouncer.cancel();
     this.rfmFilter.set(value === '' ? null : (value as RfmSegment));
     this.applyFilters();
   }

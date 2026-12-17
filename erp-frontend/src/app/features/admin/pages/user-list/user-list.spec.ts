@@ -179,6 +179,57 @@ describe('UserList', () => {
     expect(fixture.nativeElement.querySelector('#status-user-2')).not.toBeNull();
   });
 
+  it('debounces the search before hitting the API', () => {
+    vi.useFakeTimers();
+    try {
+      const before = loadCount;
+      component.onSearchInput(change('admin'));
+      expect(loadCount).toBe(before);
+
+      vi.advanceTimersByTime(300);
+      expect(loadCount).toBe(before + 1);
+      expect(lastQuery?.search).toBe('admin');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending search when an instant control takes over', () => {
+    vi.useFakeTimers();
+    try {
+      component.onSearchInput(change('admin'));
+      const before = loadCount;
+
+      component.onStatusChange(change('0'));
+      expect(loadCount).toBe(before + 1);
+      expect(lastQuery).toEqual({ search: 'admin', status: 0, role: null, page: 1, pageSize: 20 });
+
+      vi.advanceTimersByTime(300);
+      expect(loadCount).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('derives hasActiveFilters and resets every filter', () => {
+    vi.useFakeTimers();
+    try {
+      expect(component.hasActiveFilters()).toBe(false);
+
+      component.onSearchInput(change('admin'));
+      expect(component.hasActiveFilters()).toBe(true);
+
+      component.resetFilters();
+      expect(component.search()).toBe('');
+      expect(component.statusFilter()).toBeNull();
+      expect(component.roleFilter()).toBeNull();
+      expect(component.hasActiveFilters()).toBe(false);
+      expect(lastQuery).toEqual({ search: null, status: null, role: null, page: 1, pageSize: 20 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the empty state when there are no accounts', () => {
     rows = [];
     totalCount = 0;
