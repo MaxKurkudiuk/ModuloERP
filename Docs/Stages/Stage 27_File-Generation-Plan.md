@@ -68,16 +68,24 @@
 
 ## 🎨 Крок 3. Frontend: кнопки завантаження та файли
 
-* [ ] Фронтенд-сервіси (`erp-frontend/src/app/features/finance/services/finance.ts` та `erp-frontend/src/app/features/inventory/services/inventory.ts`):
-  * `downloadInvoicePdf(id: number): Observable<Blob>` → `GET finance/invoices/{id}/pdf`;
-  * `exportMovements(format: 'xlsx' | 'csv', query): Observable<Blob>` → `GET stocks/movements/export?...`.
-* [ ] `Finance` сторінка інвойсу / деталі замовлення:
-  * кнопка «Завантажити PDF» (ukrainian label) біля інвойсу; при кліку — завантаження файлу через `URL.createObjectURL` і `<a download>`.
-* [ ] `Inventory` сторінка журналів двигуннів (`movements` / `stocks/movements`):
-  * кнопки «Експорт у Excel» і «Експорт у CSV» біля фільтрів журнал;
-  * кнопки відображаються лише якщо є дані (або завжди, якщо хочемо).
-* [ ] Українські лейбли: «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV».
-* [ ] Темна тема: кнопки використовують `UiButton` з поточною палітрою.
+* [x] Фронтенд-сервіси:
+  * `downloadInvoicePdf(id: number): Observable<Blob>` → `GET finance/invoices/{id}/pdf` (`FinanceService`);
+  * `exportMovements(filters, format: 'xlsx' | 'csv'): Observable<Blob>` → `GET stocks/movements/export?...` (`MovementsService`).
+* [x] `Finance` сторінка деталей інвойсу:
+  * кнопка «Завантажити PDF накладну» біля інвойсу; при кліку — завантаження файлу через `URL.createObjectURL` і `<a download>` (спільна утиліта `saveBlob`).
+* [x] `Movements` сторінка журналу рухів (`movements` / `stocks/movements`):
+  * кнопки «Експорт у Excel» і «Експорт у CSV» біля фільтрів журналу;
+  * кнопки відображаються завжди (порожній результат — файл лише із заголовками).
+* [x] Українські лейбли: «Завантажити PDF накладну», «Експорт у Excel», «Експорт у CSV»; помилки — «Не вдалося завантажити PDF-накладну», «Не вдалося виконати експорт.».
+* [x] Темна тема: кнопки використовують `UiButton` (`secondary`) з поточною палітрою.
+
+> Реалізація (2026-12-17): експорт рухів жив у `features/movements/services/movements.ts`
+> (журнал — у фічі `movements`, а не в `inventory`); новий метод `ApiService.download()`
+> (`responseType: 'blob'`, та сама фільтрація query, що в `get`); `saveBlob` — спільна
+> утиліта `shared/utils/download.ts` (якір додається в DOM і прибирається після кліку,
+> `revokeObjectURL` — на наступному таску). Кнопка PDF з'являється лише після завантаження
+> інвойсу; кнопки експорту відправляють поточні фільтри (бекенд ігнорує пагінацію).
+> Темна тема кнопок (`UiButton secondary`) — перевірка в ручному E2E фінального блоку.
 
 ---
 
@@ -97,10 +105,10 @@
 * [x] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
 
 ### Frontend
-* [ ] Спеки на сервіси експорту: правильні URL, методи, параметри формату.
-* [ ] Спеки на кнопки завантаження: клік ініціює завантаження файлу (мокнутим `URL.createObjectURL`).
-* [ ] Існуючі finance/inventory спеки проходять без змін.
-* [ ] `ng test`, `ng build` — чисто; перевірити темну тему кнопок.
+* [x] Спеки на сервіси експорту: правильні URL, методи, параметри формату (`movements.spec.ts` +2, новий `finance.spec.ts`).
+* [x] Спеки на кнопки завантаження: клік ініціює завантаження файлу (мокнуті `URL.createObjectURL`/`revokeObjectURL` та клік якірa — `download.spec.ts`, `invoice-detail.spec.ts`, `movement-list.spec.ts`).
+* [x] Існуючі finance/inventory спеки проходять без змін.
+* [x] `ng test` (520/520, 64 файли), `ng build` — чисто; темна тема кнопок (`UiButton secondary`) — перевірка в ручному E2E фінального блоку.
 
 ---
 

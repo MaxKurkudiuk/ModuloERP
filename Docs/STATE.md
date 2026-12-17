@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (Steps 1–2 backend done; frontend next)
+## Current work: Stage 27 — File generation (Steps 1–3 done; final docs next)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -42,11 +42,14 @@ keyboard navigation; the product `<select>` on `/sales/create` is replaced by it
 out-of-stock options disabled and a price/stock hint; the form is persisted to Local Storage
 and restored on open; `README.md`/`README.ua.md` document the stage; verification 295 backend /
 508 frontend, build clean).
-Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Steps 1–2 done: QuestPDF + EPPlus
+Stage 27 plan: `Docs/Stages/Stage 27_File-Generation-Plan.md` (Steps 1–3 done: QuestPDF + EPPlus
 added to the module projects, `PdfInvoiceService` renders a Ukrainian A4 invoice from the
 finance snapshot, `StockMovementExportService` builds .xlsx/.csv with the journal filters, both
 registered in DI; `GET /api/finance/invoices/{id}/pdf` and `GET /api/stocks/movements/export`
-shipped with Swagger descriptions and 9 HTTP tests; frontend buttons are Step 3).
+shipped with Swagger descriptions and 9 HTTP tests; Step 3 added the frontend — `ApiService.
+download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and
+«Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; final docs
+block next).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
@@ -103,6 +106,33 @@ The frontend-wide `erp-*` styling refactor is documented further down.
   the plan: the movements endpoint has no "403 disallowed role" case because all three existing
   roles may read movements — anonymous 401 and worker 200 cover the access boundary instead.
 - Verification: `dotnet build` clean; focused run 9/9; full backend suite **304/304** (295 + 9).
+
+### Step 3 — frontend download/export buttons (2026-12-17)
+
+- `ApiService.download()`: new binary-endpoint method (`responseType: 'blob'`) with the same
+  query filtering as `get()` — the param builder was extracted into a private `buildParams`.
+- `shared/utils/download.ts`: `saveBlob(blob, filename)` — object URL, a temporary `<a download>`
+  attached to `document.body` (Safari ignores detached clicks) and removed after the click, with
+  `URL.revokeObjectURL` deferred to the next task so the browser can start the download first.
+  `download.spec.ts` mocks `URL.createObjectURL`/`revokeObjectURL` and `HTMLAnchorElement.click`
+  (the repo avoids `vi.*`/`spyOn`, so the patches are manual with restore in `finally`).
+- `FinanceService.downloadInvoicePdf(id)` → `finance/invoices/{id}/pdf`; new `finance.spec.ts`
+  (creation + PDF URL/blob check).
+- `MovementsService.exportMovements(filters, format)` → `stocks/movements/export` with the
+  current filters (the backend ignores paging); `ExportFormat = 'xlsx' | 'csv'` added to the
+  movements models. The journal lives in `features/movements/`, not `features/inventory/` as
+  the plan wording suggested.
+- Invoice detail: «Завантажити PDF накладну» button (`btn-download-invoice-pdf`, rendered once
+  the invoice is loaded), saves `invoice-{id}.pdf`, Ukrainian error «Не вдалося завантажити
+  PDF-накладну» (`error-invoice-pdf`); new `invoice-detail.spec.ts` (4 tests).
+- Movements journal: «Експорт у Excel»/«Експорт у CSV» buttons next to the filters
+  (`btn-export-movements-xlsx`/`btn-export-movements-csv`, always visible — an empty result
+  still exports a header-only file), saves `stock-movements.{xlsx|csv}`, Ukrainian error
+  «Не вдалося виконати експорт.» (`error-movements-export`). Both buttons are `UiButton
+  secondary`, so the dark theme flips automatically via tokens (visual check in the manual
+  E2E).
+- Verification: `npx ng test` **520/520** (64 files; baseline was 508/61), `npx ng build`
+  clean. Manual E2E (including the dark-theme button check) belongs to the final block.
 
 ## Stage 26 — Sales UX (OrderCreate)
 
