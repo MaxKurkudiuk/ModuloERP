@@ -145,6 +145,8 @@ Backend integration tests need Docker running. Frontend tests use Vitest through
   If a task touches more files, split it by layer or concern (e.g. entity + configuration,
   service, controller, tests, docs) and land each slice as its own commit so every commit
   is reviewable and revertable on its own.
+- **Number commit messages `{stage}.{step}.{commit}`** when a step lands as several commits
+  (e.g. `28.1.1`, `28.1.2`…); a single-commit step may use `{stage}.{step}` (e.g. `28.2`).
 
 ## Session handoff
 - Check `Docs/STATE.md` at the start of a session if continuing an in-progress stage.

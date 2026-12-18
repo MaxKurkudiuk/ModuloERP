@@ -24,18 +24,22 @@
 
 ## 🏗 Крок 1. Бекенд: каркас модуля доставки (`ERP.Modules.Delivery`)
 
-* [ ] Створити class library `ERP.Modules.Delivery` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `MediatR` 14.2.0, `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` і read-only `ERP.Modules.Sales`, `AssemblyMarker`.
-* [ ] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
-* [ ] Створити `Data/DeliveryDbContext.cs`: `DbSet<DeliveryProvider>`, `DbSet<Shipment>`, `DbSet<ShipmentTracking>`; `HasDefaultSchema("delivery")`; `ApplyConfigurationsFromAssembly`.
-* [ ] Fluent-конфігурації: `numeric(14,2)` для вартості доставки, `HasConversion<string>()` для enum-статусів/поставщиків, унікальні індекси (`Shipments.TrackingNumber` де не null, `Shipments.OrderId`), індекси за датою/статусом.
-* [ ] Зареєструвати `DeliveryDbContext` у `DbContextExtension`, створити `DeliveryExtension.ConfigureDelivery()` (сервіси, валідатори, typed `HttpClient` для API доставки) і викликати з `Program.cs`.
-* [ ] Додати `ERP.Modules.Delivery.AssemblyMarker` у `ConfigureMediatR()`.
-* [ ] Згенерувати міграцію `InitialDelivery` і застосувати її; оновити `TestFixture` (міграція `DeliveryDbContext` після `SalesDbContext`).
-* [ ] Оновити `Sales` (або `Delivery`) — додати в замовлення поля `TrackingNumber` (≤100), `ShippingProviderId?`, `ShippedAt?`, `DeliveryCost` (`numeric(14,2)`), `DeliveryStatus` (enum); міграція `SalesDbContext`.
+* [x] Створити class library `ERP.Modules.Delivery` (net10.0, nullable, implicit usings) з пакетами EF Core 10.0.12, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, `MediatR` 14.2.0, `FluentValidation.DependencyInjectionExtensions`; посилання на `ERP.Core` і read-only `ERP.Modules.Sales`, `AssemblyMarker`.
+* [x] Додати проєкт у `ModuloERP.slnx` і `ProjectReference` у `ERP.API`.
+* [x] Створити `Data/DeliveryDbContext.cs`: `DbSet<DeliveryProvider>`, `DbSet<Shipment>`, `DbSet<ShipmentTracking>`; `HasDefaultSchema("delivery")`; `ApplyConfigurationsFromAssembly`.
+* [x] Fluent-конфігурації: `numeric(14,2)` для вартості доставки, `HasConversion<string>()` для enum-статусів/поставщиків, унікальні індекси (`Shipments.TrackingNumber` де не null, `Shipments.OrderId`), індекси за датою/статусом.
+* [x] Зареєструвати `DeliveryDbContext` у `DbContextExtension`, створити `DeliveryExtension.ConfigureDelivery()` (у Кроці 1 — лише валідатори; сервіси й typed `HttpClient` для API доставки — Крок 2) і викликати з `Program.cs`.
+* [x] Додати `ERP.Modules.Delivery.AssemblyMarker` у `ConfigureMediatR()`.
+* [x] Згенерувати міграцію `InitialDelivery` і застосувати її; оновити `TestFixture` (міграція `DeliveryDbContext` після `SalesDbContext`).
+* [x] Оновити `Sales` (або `Delivery`) — додати в замовлення поля `TrackingNumber` (≤100), `ShippingProviderId?`, `ShippedAt?`, `DeliveryCost` (`numeric(14,2)`), `DeliveryStatus` (enum); міграція `SalesDbContext`.
 
 ---
 
 ## 🚚 Крок 2. Інтеграція з Нова Пошта / Укрпошта
+
+> Сутності `DeliveryProvider`, `Shipment`, `ShipmentTracking` уже створені в Кроці 1
+> (мінімальний набір) — нижче вони **розширюються** полями зі специфікації (друга
+> міграція `DeliveryDbContext`), а не створюються заново.
 
 * [ ] Додати сутність `DeliveryProvider`: `Id`, `Code` (`NovaPoshta`/`UkrPoshta`), `Name`, `ApiUrl`, `ApiKey?`, `IsActive`, `CreatedAt`, `UpdatedAt`.
 * [ ] Додати сутність `Shipment`: `Id`, `OrderId` (унікальний), `ProviderId`, `ProviderShipmentId?` (ідентифікатор у сервісі доставки), `TrackingNumber` (≤100), `Status` (`Created`/`InTransit`/`Delivered`/`Exception`/`Cancelled`), `Cost` (`numeric(14,2)`), `Currency` (UAH), `CreatedAt`, `UpdatedAt`, `LastSyncedAt?`.

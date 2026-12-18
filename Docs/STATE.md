@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13; filter-panel unification in 27.14–27.19)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 backend scaffold implemented, verified and committed 28.1.1–28.1.5 on 2026-12-18; next: Крок 2 integration)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -51,7 +51,56 @@ download` + shared `saveBlob`, a «Завантажити PDF накладну»
 «Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; the final
 docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage; the manual
 browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header redesign).
+Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1 backend scaffold
+done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
+order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
+`features/stage-28_delivery-fiscalization`).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 28 — Delivery & fiscalization
+
+### Крок 1 — delivery module backend scaffold (2026-12-18, committed 28.1.1–28.1.5)
+
+User decisions for this step: minimal entities now (deferred fields → a second `DeliveryDbContext`
+migration in Крок 2) and `DeliveryStatus` as a full-lifecycle enum living in Sales.
+
+- **New module `ERP.Modules.Delivery`** (schema `delivery`): csproj mirrors the Purchasing pattern
+  (MediatR 14.2.0, FluentValidation 12.1.1, EF Design 10.0.12, Npgsql 10.0.3; refs → `ERP.Core` +
+  read-only `ERP.Modules.Sales`); `AssemblyMarker` registered in `ConfigureMediatR()`; project added
+  to `ModuloERP.slnx` + `ERP.API` ProjectReference. Pinned `Microsoft.Bcl.Cryptography` 10.0.16
+  (NU1903 via ERP.Core's JWT chain — the same CVE the Stage 27 Inventory/Finance pins address).
+- **Entities (minimal):** `DeliveryProvider` (Id, Code, Name, IsActive, CreatedAt/UpdatedAt),
+  `Shipment` (Id, OrderId, ProviderId, TrackingNumber?, Status, Cost, dates), `ShipmentTracking`
+  (Id, ShipmentId, Status, OccurredAt, CreatedAt). Enums `DeliveryProviderCode` (NovaPoshta/
+  UkrPoshta) and `ShipmentStatus` (Created/InTransit/Delivered/Exception/Cancelled). Deferred to
+  Крок 2: ApiUrl/ApiKey, ProviderShipmentId/LastSyncedAt/Currency, StatusDescription/City/Warehouse.
+- **`DeliveryDbContext` + configurations:** `numeric(14,2)` Cost; enums `HasConversion<string>()`;
+  unique `OrderId`; unique filtered `TrackingNumber` index (`"TrackingNumber" IS NOT NULL`);
+  Status/ProviderId/CreatedAt/(ShipmentId, OccurredAt) indexes; same-schema FKs follow the
+  SupplierItem/OrderItem pattern (Restrict provider, cascade tracking); all dates `timestamptz`.
+- **Registration:** `DbContextExtension` (AddDbContext), new `DeliveryExtension.ConfigureDelivery()`
+  (validators only — services/typed HttpClient land in Крок 2), called from `Program.cs`.
+- **Migration `InitialDelivery`** generated + applied to the dev DB; `TestFixture` migrates
+  `DeliveryDbContext` right after `SalesDbContext`.
+- **Sales order fields:** `TrackingNumber` (≤100), `ShippingProviderId?` (plain cross-schema int),
+  `ShippedAt?`, `DeliveryCost` (numeric(14,2)), `DeliveryStatus` — new enum in
+  `ERP.Modules.Sales/Entities` (None/Created/InTransit/Delivered/Exception/Cancelled, stored as
+  string, default None). Migration `AddDeliveryFieldsToOrders` generated + applied; EF inferred
+  `defaultValue: 0m`/"None", so existing rows are safe (RefundRequired pattern).
+- **GitNexus:** index refreshed (was 18 commits behind); pre-edit impacts recorded — `Order`
+  CRITICAL (additive-only change, mitigated by the full suite), the registration symbols UNKNOWN →
+  confirmed by text search (sole caller `Program.cs` / reflection / xUnit fixture).
+- **Verification:** `dotnet build` 0 errors (NU1903 gone after the pin); `dotnet test
+  ERP.IntegrationTests` **304/304** (Docker Desktop had to be started mid-session).
+- **Commits landed (2026-12-18, branch `features/stage-28_delivery-fiscalization`, no push yet):**
+  28.1.1 skeleton (9 files) → 28.1.2 persistence + registration (8) → 28.1.3 migration +
+  TestFixture (4) → 28.1.4 Sales fields (6) → 28.1.5 docs (3, incl. the `{stage}.{step}.{commit}`
+  numbering convention in `AGENTS.md` and the Крок 2 note that the entities already exist).
+  `detect-changes` reported **critical** on every commit — expected width of the additive `Order`
+  change, no existing caller touched; the full suite is green.
+- **Next step:** Крок 2 (Nova Poshta / Ukrposhta: second `DeliveryDbContext` migration with the
+  deferred fields, API services on typed HttpClients, `DeliveryService`, `DeliveryController`,
+  stub-HTTP tests).
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
