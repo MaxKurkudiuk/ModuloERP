@@ -56,6 +56,7 @@
               </button>
             </th>
             <th class="erp-th">Оплата</th>
+            <th class="erp-th">Доставка</th>
             <th class="erp-th">
               <span class="sr-only">Деталі</span>
             </th>
@@ -127,6 +128,34 @@
                 </span>
               </td>
               <td class="erp-td">
+                @if (order.trackingNumber) {
+                  <span class="block erp-faint">{{ order.trackingNumber }}</span>
+                  @if (order.deliveryStatus) {
+                    <span
+                      [id]="'badge-delivery-' + order.id"
+                      class="erp-badge"
+                      [class]="deliveryBadgeClass(order.deliveryStatus)"
+                    >
+                      {{ deliveryLabel(order.deliveryStatus) }}
+                    </span>
+                  }
+                } @else if (
+                  canCreateShipment() &&
+                  displayStatus(order) === OrderStatus.Paid
+                ) {
+                  <button
+                    type="button"
+                    [id]="'btn-create-shipment-' + order.id"
+                    class="erp-link"
+                    (click)="$event.stopPropagation(); createShipment(order.id)"
+                  >
+                    Створити ТТН
+                  </button>
+                } @else {
+                  <span class="erp-faint">—</span>
+                }
+              </td>
+              <td class="erp-td">
                 <button
                   type="button"
                   (click)="$event.stopPropagation(); toggleDetails(order.id)"
@@ -139,7 +168,7 @@
             </tr>
             @if (isExpanded(order.id)) {
               <tr class="erp-row-expanded">
-                <td colspan="7" class="px-6 py-4">
+                <td colspan="8" class="px-6 py-4">
                   <div class="space-y-3">
                     <p class="erp-pill">
                       <span class="font-medium text-slate-800">Клієнт:</span>
@@ -235,7 +264,7 @@
             }
           } @empty {
             <tr>
-              <td id="empty-orders" colspan="7" class="erp-empty">
+              <td id="empty-orders" colspan="8" class="erp-empty">
                 Немає даних для відображення
               </td>
             </tr>

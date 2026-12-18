@@ -18,6 +18,19 @@ export enum PaymentStatus {
   Cancelled = 2,
 }
 
+// Mirrors the Sales-side DeliveryStatus enum (Stage 28): the lifecycle mirror
+// of the delivery module's shipment status. None = no ТТН created yet.
+// Note: this numbering differs from the delivery module's ShipmentStatus,
+// which starts at Created = 0.
+export enum DeliveryStatus {
+  None = 0,
+  Created = 1,
+  InTransit = 2,
+  Delivered = 3,
+  Exception = 4,
+  Cancelled = 5,
+}
+
 // Mirrors OrderItemDetailsDto.
 export interface OrderItemRow {
   id: number;
@@ -47,6 +60,16 @@ export interface OrderDetails {
   totalAmount: number;
   createdAt: string;
   refundRequired: boolean;
+
+  // Stage 28: filled by ERP.Modules.Delivery when a ТТН is created/synced.
+  // Optional in the TS model so pre-Stage-28 fixtures may omit them; the
+  // backend always sends the full set.
+  trackingNumber?: string | null;
+  shippingProviderId?: number | null;
+  shippedAt?: string | null;
+  deliveryCost?: number;
+  deliveryStatus?: DeliveryStatus;
+
   items: OrderItemRow[];
 }
 
@@ -58,6 +81,10 @@ export interface CreateOrderRequest {
   redeemPoints: number;
   items: CreateOrderItemRequest[];
   warehouseId: number;
+  // Stage 28 Крок 5: optional delivery prefill. The ТТН created later through
+  // ERP.Modules.Delivery may overwrite both values; omit them when unset.
+  shippingProviderId?: number | null;
+  deliveryCost?: number | null;
 }
 
 // Mirrors CreateOrderItemDto.
