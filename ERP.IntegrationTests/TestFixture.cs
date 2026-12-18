@@ -47,11 +47,18 @@ public class TestFixture : IAsyncLifetime
     /// </summary>
     public DeliveryApiStubServer DeliveryStub { get; } = new();
 
+    /// <summary>
+    /// Stage 28 step 3: local ПРРО API stub. Tests must never reach the real
+    /// Checkbox / Вчасно.Каса endpoints, so the Fiscal BaseUrls point here.
+    /// </summary>
+    public FiscalApiStubServer FiscalStub { get; } = new();
+
     public async Task InitializeAsync()
     {
         await _db.StartAsync();
-        // Must be up before the factory reads the Delivery:* BaseUrls.
+        // Must be up before the factory reads the Delivery:* / Fiscal:* BaseUrls.
         await DeliveryStub.StartAsync();
+        await FiscalStub.StartAsync();
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -81,6 +88,11 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("Delivery:NovaPoshta:ApiKey", "test-np-key");
             builder.UseSetting("Delivery:Ukrposhta:BaseUrl", DeliveryStub.UkrposhtaUrl);
             builder.UseSetting("Delivery:Ukrposhta:ApiKey", "test-uk-key");
+            // Stage 28 step 3: the ПРРО API points at the local stub with a
+            // fixed test key; Checkbox is the active provider for the run.
+            builder.UseSetting("Fiscal:ActiveProvider", "Checkbox");
+            builder.UseSetting("Fiscal:Checkbox:BaseUrl", FiscalStub.Url);
+            builder.UseSetting("Fiscal:Checkbox:ApiKey", "test-fiscal-key");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -142,6 +154,7 @@ public class TestFixture : IAsyncLifetime
         Client.Dispose();
         await Factory.DisposeAsync();
         await DeliveryStub.DisposeAsync();
+        await FiscalStub.DisposeAsync();
         await _db.DisposeAsync();
     }
 
