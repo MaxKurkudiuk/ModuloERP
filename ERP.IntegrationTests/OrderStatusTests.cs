@@ -50,6 +50,71 @@ public class OrderStatusTests(TestFixture fixture)
     }
 
     [Fact]
+    public async Task PatchStatus_Shipped_StampsShippedAt()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Arrange: own order row moved Pending (0) -> Paid (1).
+        int orderId;
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+            var order = new Order { UserId = 1, Subtotal = 100m, TotalAmount = 100m };
+            sales.Orders.Add(order);
+            await sales.SaveChangesAsync();
+            orderId = order.Id;
+        }
+
+        var paid = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 1 });
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+
+        // Act: Paid -> Shipped (2) stamps the dispatch time (Stage 28 Крок 4).
+        var ship = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 2 });
+
+        Assert.Equal(HttpStatusCode.OK, ship.StatusCode);
+        var body = await ship.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, body.GetProperty("status").GetInt32());
+        Assert.NotEqual(JsonValueKind.Null, body.GetProperty("shippedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task PatchStatus_ShippedRepeat_IsNoOpAndKeepsShippedAt()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        int orderId;
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+            var order = new Order { UserId = 1, Subtotal = 100m, TotalAmount = 100m };
+            sales.Orders.Add(order);
+            await sales.SaveChangesAsync();
+            orderId = order.Id;
+        }
+
+        await client.PatchAsJsonAsync($"/api/orders/{orderId}/status", new { status = 1 });
+        var ship = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 2 });
+        var first = await ship.Content.ReadFromJsonAsync<JsonElement>();
+        var firstShippedAt = first.GetProperty("shippedAt").GetString();
+
+        // Act: repeating the same status must not move the stamp.
+        var repeat = await client.PatchAsJsonAsync(
+            $"/api/orders/{orderId}/status", new { status = 2 });
+
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        var repeatBody = await repeat.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, repeatBody.GetProperty("status").GetInt32());
+        Assert.Equal(firstShippedAt, repeatBody.GetProperty("shippedAt").GetString());
+    }
+
+    [Fact]
     public async Task PatchStatus_UnknownStatus_Returns400()
     {
         var client = _fixture.Client;

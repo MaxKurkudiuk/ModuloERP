@@ -251,6 +251,15 @@ public class SalesService(
             var previousStatus = order.Status;
             order.Status = status;
 
+            // Stage 28 Крок 4: the Shipped transition stamps the dispatch time.
+            // A same-status PATCH is a no-op above, so the stamp can only land
+            // once; the delivery sync never touches it (polls mirror delivery
+            // fields only).
+            if (status == OrderStatus.Shipped)
+            {
+                order.ShippedAt ??= DateTime.UtcNow;
+            }
+
             if (status == OrderStatus.Cancelled)
             {
                 if (order.WarehouseId is null)
