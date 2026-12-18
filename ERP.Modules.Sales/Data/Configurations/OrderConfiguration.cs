@@ -43,6 +43,20 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         entity.Property(e => e.TotalAmount)
             .HasPrecision(10, 2);
 
+        // Stage 28: delivery tracking fields, written by ERP.Modules.Delivery
+        // when a ТТН is created or synced. ShippingProviderId is a plain
+        // cross-schema int (delivery."DeliveryProviders") - no FK.
+        entity.Property(e => e.TrackingNumber)
+            .HasMaxLength(100);
+
+        entity.Property(e => e.DeliveryCost)
+            .HasPrecision(14, 2);
+
+        entity.Property(e => e.DeliveryStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(DeliveryStatus.None);
+
         // Order history per customer (customer card) and the global list sort.
         entity.HasIndex(e => e.CustomerId);
         entity.HasIndex(e => e.CreatedAt);
