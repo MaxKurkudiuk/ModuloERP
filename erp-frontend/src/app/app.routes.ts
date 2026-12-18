@@ -69,6 +69,14 @@ export const routes: Routes = [
           import('./features/purchasing/purchasing.routes').then((m) => m.PURCHASING_ROUTES),
       },
       {
+        path: 'fiscal',
+        // Stage 28 Крок 5: fiscal receipts are Admin-only; the API enforces
+        // the same rule, the guard keeps the lazy chunk away from other roles.
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('./features/fiscal/fiscal.routes').then((m) => m.FISCAL_ROUTES),
+      },
+      {
         path: 'admin',
         // Stage 25: lazy admin area, Admin-only on top of the layout authGuard.
         canActivate: [adminGuard],
