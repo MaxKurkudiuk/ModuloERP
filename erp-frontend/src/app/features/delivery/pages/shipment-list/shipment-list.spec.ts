@@ -472,6 +472,48 @@ describe('ShipmentList', () => {
     expect(toastTexts().join(' ')).toContain('#8');
   });
 
+  it('toasts the real reason when the deep-linked order already has a ТТН', async () => {
+    queryOrderId = '10';
+    ordersResult = of([
+      makeOrder(7, OrderStatus.Paid),
+      { ...makeOrder(10, OrderStatus.Paid), trackingNumber: 'NP-000000002' },
+    ]);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShipmentList],
+      providers: buildProviders(),
+    }).compileComponents();
+
+    const fresh = TestBed.createComponent(ShipmentList);
+    fresh.detectChanges();
+    await fresh.whenStable();
+
+    expect(fresh.componentInstance.createModalOpen()).toBe(false);
+    const toast = toastTexts().join(' ');
+    expect(toast).toContain('#10');
+    expect(toast).toContain('уже створено');
+  });
+
+  it('excludes paid orders that already carry a tracking number', async () => {
+    ordersResult = of([
+      makeOrder(7, OrderStatus.Paid),
+      { ...makeOrder(10, OrderStatus.Paid), trackingNumber: 'NP-000000002' },
+      makeOrder(8, OrderStatus.Pending),
+    ]);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShipmentList],
+      providers: buildProviders(),
+    }).compileComponents();
+
+    const fresh = TestBed.createComponent(ShipmentList);
+    fresh.detectChanges();
+    await fresh.whenStable();
+
+    // Only the Paid order without a ТТН stays in the picker.
+    expect(fresh.componentInstance.paidOrders().map((o) => o.id)).toEqual([7]);
+  });
+
   it('prefills the recipient when the order selection changes', () => {
     component.openCreateModal();
     component.createForm.controls.orderId.setValue(7);

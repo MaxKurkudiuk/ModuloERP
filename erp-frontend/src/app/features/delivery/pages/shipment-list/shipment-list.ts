@@ -91,9 +91,9 @@ export class ShipmentList implements OnInit {
     { value: ShipmentStatus.Cancelled, label: SHIPMENT_STATUS_LABELS[ShipmentStatus.Cancelled] },
   ];
 
-  // Orders eligible for a ТТН: Paid ones. Orders that already carry a
-  // shipment are refused by the backend with 409 («ТТН уже створено»), which
-  // the create modal surfaces as an inline error.
+  // Orders eligible for a ТТН: Paid ones without a tracking number yet.
+  // Orders that already carry a shipment are filtered out here; the backend
+  // still refuses a duplicate with 409 («ТТН уже створено») as a safety net.
   readonly paidOrders = signal<
     { id: number; customerName: string; customerPhone: string | null }[]
   >([]);
@@ -146,17 +146,17 @@ export class ShipmentList implements OnInit {
   });
 
   ngOnInit(): void {
-    this.loadShipments();
-    this.loadProviders();
-    this.loadPaidOrders();
-
     // «Створити ТТН» from the order list arrives as /delivery?orderId=X.
-    // The modal opens only once the order list confirms the id is a Paid
-    // order (see loadPaidOrders), never before.
+    // Read the deep link BEFORE the orders load: loadPaidOrders consumes the
+    // pending id, so a synchronous order response must still find it.
     const orderId = Number(this.route.snapshot.queryParamMap.get('orderId'));
     if (Number.isInteger(orderId) && orderId > 0) {
       this.pendingOrderId = orderId;
     }
+
+    this.loadShipments();
+    this.loadProviders();
+    this.loadPaidOrders();
   }
 
   loadShipments(): void {
@@ -203,7 +203,7 @@ export class ShipmentList implements OnInit {
     this.sales.getOrders().subscribe({
       next: (orders) => {
         const eligible = orders
-          .filter((o) => o.status === OrderStatus.Paid)
+          .filter((o) => o.status === OrderStatus.Paid && !o.trackingNumber)
           .map((o) => ({
             id: o.id,
             customerName: o.customerName,
@@ -220,6 +220,9 @@ export class ShipmentList implements OnInit {
         this.pendingOrderId = null;
         if (eligible.some((o) => o.id === pending)) {
           this.openCreateModal(pending);
+        } else if (orders.some((o) => o.id === pending && o.trackingNumber)) {
+          // The order is Paid but already carries a ТТН: say the real reason.
+          this.toasts.show(`ТТН для замовлення #${pending} уже створено.`);
         } else {
           // Deep-link to a non-Paid/unknown order: the form must not open
           // for it (the API would accept it, the UI rule says Paid only).
