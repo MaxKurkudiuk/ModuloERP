@@ -84,12 +84,12 @@
 
 ## 🔌 Крок 4. Інтеграція з трекінгом та оплатою (Sales)
 
-* [ ] `SalesService.UpdateOrderStatusAsync`:
+* [x] `SalesService.UpdateOrderStatusAsync`:
   * [x] при переході `Pending → Paid` — після коміту публікувати/поставити в Outbox подію для фіскалізації (`FiscalReceiptRequestedEvent`); (Виконано в межах Кроку 3: замість окремої події хендлер у `ERP.Modules.Finance` слухає наявну `OrderStatusChangedCommittedEvent` з фільтром `NewStatus == Paid` — Sales змін не потребує.)
-  * при переході `Paid → Shipped` — якщо є `TrackingNumber` і статус доставки «Доставлено», замовлення може перейти у `Shipped` (автоматично або вручну).
-* [ ] `OrderCreatedEvent`/`OrderCommittedEvent` (Stage 19/21) можуть носити `DeliveryProviderId`/`DeliveryCost` для синхронізації з Delivery.
-* [ ] `OrderStatusChangedCommittedEvent` (Stage 21) — Delivery слухає перехід у `Shipped` для оновлення статусу відвантаження.
-* [ ] Усі публікації обгорнути в `try/catch` + `ILogger` — інтеграційні збої не ламають HTTP-відповідь Sales.
+  * [x] при переході `Paid → Shipped` — якщо є `TrackingNumber` і статус доставки «Доставлено», замовлення може перейти у `Shipped` (автоматично або вручну). (Виконано в Кроці 4: перехід у `Shipped` штампується `ShippedAt`. Автоматично: `DeliveryService.SyncTrackingStatusAsync` після коміту бачить «Delivered» і best-effort викликає `UpdateOrderStatusAsync(orderId, Shipped)` — не-Paid замовлення лишається недоторканим (лише лог), sync відповідь 200; ручний PATCH безумовний, як і раніше.)
+* [x] `OrderCreatedEvent`/`OrderCommittedEvent` (Stage 19/21) можуть носити `DeliveryProviderId`/`DeliveryCost` для синхронізації з Delivery. (Рішення Кроку 4: не додаємо — під час створення замовлення ці поля завжди null/0, адже ТТН оформлюється пізніше (після `Paid`); якщо Крок 5 дозволить вказувати провайдера доставки і вартість при створенні, це буде зміна `CreateOrderDto`, а не подій.)
+* [x] `OrderStatusChangedCommittedEvent` (Stage 21) — Delivery слухає перехід у `Shipped` для оновлення статусу відвантаження. (Виконано в Кроці 4: новий `ERP.Modules.Delivery/EventHandlers/OrderStatusChangedCommittedEventHandler` переводить відвантаження зі статусу `Created` в `InTransit` локально — без запитів до перевізника та без рядків `ShipmentTracking` (ця таблиця містить лише дані перевізника); жоден інший статус, крім `Created`, не чіпається (`InTransit`/`Delivered`/`Exception`/`Cancelled` — уже точні або термінальні), тож автоматичний шлях «Delivered → Shipped» не петляє.)
+* [x] Усі публікації обгорнути в `try/catch` + `ILogger` — інтеграційні збої не ламають HTTP-відповідь Sales. (Аудит у Кроці 4: усі post-commit постановки в outbox (enqueue) уже обгорнуті try/catch + логування; in-transaction публікації (`OrderCreatedEvent`, `OrderCancelledEvent`) свідомо лишаються без обгортки — невдача там відкочує транзакцію замовлення (дизайн складу, AGENTS.md); Крок 4 нових публікацій не додає.)
 
 ---
 

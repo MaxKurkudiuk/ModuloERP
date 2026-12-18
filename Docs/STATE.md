@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; next: Крок 4 Sales wiring)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; next: Крок 5 frontend)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -263,6 +263,62 @@ DbContext; fiscalization is the finance domain and Finance already references Sa
   delivery fields on order events). The 28.3.x slices are committed (28.3.1 entity+enums+config
   → 28.3.2 migration → 28.3.3 options+clients → 28.3.4 DTOs → 28.3.5 service+trigger →
   28.3.6 controller → 28.3.7 tests → 28.3.8 docs); nothing pushed.
+
+### Крок 4 — Sales wiring: tracking & payment (2026-12-18, committed 28.4.1–28.4.3)
+
+User decisions (all recommended options): `Paid → Shipped` is **automatic + soft manual** —
+the delivery sync ships the order when the carrier reports Delivered, while a manual PATCH
+stays unconditional (existing tests and self-delivery orders ship without a ТТН, so a hard
+gate would break them); the Delivery `Shipped` listener advances a `Created` shipment
+locally to `InTransit` (no carrier call, no tracking rows — the tracking table stays pure
+carrier data); `DeliveryProviderId`/`DeliveryCost` on `OrderCreatedEvent`/`OrderCommittedEvent`
+are **skipped** (dead fields at creation time; if Крок 5 lets users pick provider/cost at
+creation, that is a `CreateOrderDto` change, not an event change).
+
+- **28.4.1 Sales stamp:** `SalesService.UpdateOrderStatusAsync` stamps
+  `order.ShippedAt ??= DateTime.UtcNow` on the `Shipped` transition inside the existing
+  transaction; a same-status PATCH is already a no-op, so the stamp lands once. Delivery
+  polls never touch it (they mirror delivery fields only). Tests:
+  `PatchStatus_Shipped_StampsShippedAt` + `PatchStatus_ShippedRepeat_IsNoOpAndKeepsShippedAt`
+  (OrderStatusTests).
+- **28.4.2 Delivery wiring (merged slice — the tracking test file is shared by both
+  behaviours, so auto-transition + listener land together to keep every commit green):**
+  `SyncTrackingStatusAsync`, after its transaction commits, calls
+  `ISalesService.UpdateOrderStatusAsync(orderId, Shipped)` when the effective status is
+  `Delivered`, in try/catch + log — a non-Paid order (Pending) is left alone, the sync
+  still answers 200; the same-status no-op makes stale/repeated Delivered polls harmless;
+  `SyncAllPendingAsync` never sweeps Delivered. New
+  `ERP.Modules.Delivery/EventHandlers/OrderStatusChangedCommittedEventHandler` filters
+  `NewStatus == Shipped`, finds the order's shipment and advances `Created` → `InTransit`
+  (+`UpdatedAt`); no shipment (self-delivery) or any further-down status → no-op (the
+  automatic path cannot loop: its shipment is already Delivered); unexpected DB failures
+  rethrow → outbox retry (the handler runs in the outbox scope, never in an HTTP request).
+  Auto-discovered: `MediatRExtension` already scans the Delivery assembly. Tests: inverted
+  `SyncTrackingStatus_Delivered_DoesNotShipTheOrder` → `..._ShipsTheOrder`, new
+  `SyncTrackingStatus_Delivered_NonPaidOrder_StaysUnshipped` and
+  `OrderShipped_AdvancesCreatedShipmentToInTransit` (DeliveryTrackingTests).
+- **Bullet audits (plan Крок 4):** event delivery fields skipped (decision above);
+  «all publishes wrapped» verified already satisfied — every post-commit outbox enqueue
+  is wrapped, in-transaction publishes (`OrderCreatedEvent`, `OrderCancelledEvent`) are
+  deliberately unwrapped (rollback is the stock design, AGENTS.md), and Крок 4 adds no
+  new publishes.
+- **GitNexus:** `UpdateOrderStatusAsync` CRITICAL breadth (77 direct) is the same
+  cross-language inference artifact as `ConfigureFinance`/`ConfigureDelivery` (real
+  callers: OrdersController PATCH route + tests); `SyncTrackingStatusAsync` is not in
+  the index (Delivery module unindexed) — callers confirmed by text search (definition,
+  sweep call, controller route). Both edits additive.
+- **Post-review fixes (P1–P3):** the auto-transition catch now filters
+  `OperationCanceledException` (consistent with the sweep) and logs the expected
+  non-Paid refusal at information level (`InvalidOrderStatusTransitionException`);
+  two coverage tests added (`SyncTrackingStatus_Ukrposhta_Delivered_ShipsTheOrder`,
+  `SyncAllPending_Delivered_ShipsTheOrder`); plan-doc typos/wording fixed.
+- **Verification:** build 0 errors (3 pre-existing warnings); OrderStatusTests 11/11,
+  DeliveryTrackingTests 12/12; full suite **343/343** (baseline 337 + 6 new, zero
+  regressions — other suites' Shipped transitions exercise the new handler harmlessly).
+- **Next step:** Крок 5 (frontend: delivery + fiscal features, models/services/routes/
+  tables, OrderCreate/OrderList integration, dark theme, specs). The 28.4.x slices are
+  committed (28.4.1 Sales stamp + tests → 28.4.2 Delivery sync+listener + tests →
+  28.4.3 docs); not pushed yet.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
