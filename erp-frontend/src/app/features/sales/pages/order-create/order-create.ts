@@ -36,6 +36,8 @@ import {
 import { CrmService } from '../../../crm/services/crm';
 import { StockRow, Warehouse } from '../../../inventory/models/inventory.models';
 import { InventoryService } from '../../../inventory/services/inventory';
+import { DeliveryProvider } from '../../../delivery/models/delivery.models';
+import { DeliveryService } from '../../../delivery/services/delivery';
 import { isHttpError, readErrorMessage } from '../../../../core/utils/http-error';
 import {
   AutocompleteOption,
@@ -76,10 +78,16 @@ export class OrderCreate implements OnInit {
   private readonly sales = inject(SalesService);
   private readonly crm = inject(CrmService);
   private readonly inventory = inject(InventoryService);
+  private readonly delivery = inject(DeliveryService);
   private readonly router = inject(Router);
 
   readonly warehouses = signal<Warehouse[]>([]);
   readonly catalog = signal<CatalogItem[]>([]);
+  // Stage 28: active carriers for the optional delivery prefill select.
+  readonly deliveryProviders = signal<DeliveryProvider[]>([]);
+  // A failing carrier registry must be visible: without this flag an empty
+  // select is indistinguishable from «no active carriers configured».
+  readonly deliveryProvidersError = signal(false);
   // Stock rows of the selected warehouse — availability hints for the dropdown.
   // (There is no other per-warehouse availability source.)
   readonly stocks = signal<StockRow[]>([]);
@@ -122,6 +130,12 @@ export class OrderCreate implements OnInit {
       nonNullable: true,
       validators: [Validators.min(0)],
     }),
+    // Stage 28 Крок 5: optional delivery prefill. The ТТН created later
+    // through ERP.Modules.Delivery may overwrite both values.
+    shippingProviderId: this.fb.control<number | null>(null),
+    deliveryCost: this.fb.control<number | null>(null, {
+      validators: [Validators.min(0)],
+    }),
     items: this.fb.array<FormGroup<OrderItemForm>>([]),
   });
 
@@ -129,6 +143,10 @@ export class OrderCreate implements OnInit {
   // Tracks the last customer id so switching customers resets the points input
   // without depending on the picker's asynchronous detail load.
   private lastCustomerId: number | null = null;
+  // Last-seen delivery prefill values: the quote never depends on them, so a
+  // change in these two fields alone must not schedule a CRM round-trip.
+  private lastShippingProviderId: number | null = null;
+  private lastDeliveryCost: number | null = null;
 
   get itemsFormArray(): FormArray<FormGroup<OrderItemForm>> {
     return this.form.controls.items;
@@ -155,7 +173,7 @@ export class OrderCreate implements OnInit {
     // Recompute the subtotal immediately and schedule a debounced quote; a
     // keystroke in the points field or a quantity change cancels the previous
     // request through switchMap.
-    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
       const customerId = this.form.controls.customerId.value;
       if (customerId !== this.lastCustomerId) {
         this.lastCustomerId = customerId;
@@ -165,7 +183,16 @@ export class OrderCreate implements OnInit {
         this.quoteError.set(null);
       }
       this.updateTotal();
-      this.quoteTrigger$.next();
+      const providerId = value.shippingProviderId ?? null;
+      const cost = value.deliveryCost ?? null;
+      const deliveryChanged =
+        providerId !== this.lastShippingProviderId ||
+        cost !== this.lastDeliveryCost;
+      this.lastShippingProviderId = providerId;
+      this.lastDeliveryCost = cost;
+      if (!deliveryChanged) {
+        this.quoteTrigger$.next();
+      }
     });
 
     this.quoteTrigger$
@@ -200,9 +227,25 @@ export class OrderCreate implements OnInit {
     this.restoreDraft();
     this.loadWarehouses();
     this.loadCatalog();
+    this.loadDeliveryProviders();
     if (this.itemsFormArray.length === 0) {
       this.addItemRow();
     }
+  }
+
+  loadDeliveryProviders(): void {
+    this.delivery.getProviders().subscribe({
+      next: (providers) => {
+        this.deliveryProviders.set(providers.filter((p) => p.isActive));
+        this.deliveryProvidersError.set(false);
+      },
+      // A failing carrier registry must not block the order form; the
+      // prefill select simply stays empty with an inline explanation.
+      error: () => {
+        this.deliveryProviders.set([]);
+        this.deliveryProvidersError.set(true);
+      },
+    });
   }
 
   loadWarehouses(): void {
@@ -438,6 +481,14 @@ export class OrderCreate implements OnInit {
           quantity: row.quantity,
         }),
       ),
+      // Stage 28 Крок 5: optional delivery prefill - only sent when provided
+      // (the backend validates the fields only when they are present).
+      ...(value.shippingProviderId !== null
+        ? { shippingProviderId: value.shippingProviderId }
+        : {}),
+      ...(value.deliveryCost !== null
+        ? { deliveryCost: value.deliveryCost }
+        : {}),
     };
     this.isSaving.set(true);
     this.saveError.set(null);
@@ -471,8 +522,16 @@ export class OrderCreate implements OnInit {
     this.restoredDraftAt.set(null);
     this.hasDraft.set(false);
     this.lastCustomerId = null;
+    this.lastShippingProviderId = null;
+    this.lastDeliveryCost = null;
     this.itemsFormArray.clear();
-    this.form.reset({ warehouseId: null, customerId: null, redeemPoints: 0 });
+    this.form.reset({
+      warehouseId: null,
+      customerId: null,
+      redeemPoints: 0,
+      shippingProviderId: null,
+      deliveryCost: null,
+    });
     this.selectedCustomer.set(null);
     this.quote.set(null);
     this.quoteError.set(null);
@@ -503,7 +562,9 @@ export class OrderCreate implements OnInit {
       draft.warehouseId === null &&
       draft.customerId === null &&
       draft.redeemPoints === 0 &&
-      draft.items.length === 0
+      draft.items.length === 0 &&
+      (draft.shippingProviderId ?? null) === null &&
+      (draft.deliveryCost ?? null) === null
     ) {
       // A meaningless draft (e.g. written by an older build) is discarded.
       clearDraft();
@@ -514,10 +575,15 @@ export class OrderCreate implements OnInit {
         warehouseId: draft.warehouseId,
         customerId: draft.customerId,
         redeemPoints: Math.max(0, Math.trunc(draft.redeemPoints)),
+        // Older drafts predate the delivery fields: absent means unset.
+        shippingProviderId: draft.shippingProviderId ?? null,
+        deliveryCost: draft.deliveryCost ?? null,
       },
       { emitEvent: false },
     );
     this.lastCustomerId = draft.customerId;
+    this.lastShippingProviderId = draft.shippingProviderId ?? null;
+    this.lastDeliveryCost = draft.deliveryCost ?? null;
 
     this.itemsFormArray.clear();
     for (const line of draft.items) {
@@ -556,7 +622,9 @@ export class OrderCreate implements OnInit {
       value.warehouseId === null &&
       value.customerId === null &&
       redeemPoints === 0 &&
-      items.length === 0
+      items.length === 0 &&
+      value.shippingProviderId === null &&
+      value.deliveryCost === null
     ) {
       clearDraft();
       this.hasDraft.set(false);
@@ -567,6 +635,8 @@ export class OrderCreate implements OnInit {
       customerId: value.customerId,
       redeemPoints,
       items,
+      shippingProviderId: value.shippingProviderId,
+      deliveryCost: value.deliveryCost,
       savedAt: new Date().toISOString(),
     });
     this.hasDraft.set(true);

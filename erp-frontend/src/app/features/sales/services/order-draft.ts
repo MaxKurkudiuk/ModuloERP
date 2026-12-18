@@ -15,6 +15,10 @@ export interface OrderCreateDraft {
   customerId: number | null;
   redeemPoints: number;
   items: OrderDraftItem[];
+  // Stage 28 Крок 5: optional delivery prefill. Drafts written by older
+  // builds predate these keys, so they are optional (missing = unset).
+  shippingProviderId?: number | null;
+  deliveryCost?: number | null;
   savedAt: string;
 }
 
@@ -79,6 +83,9 @@ function isOrderCreateDraft(value: unknown): value is OrderCreateDraft {
     isNullableNumber(draft.customerId) &&
     isFiniteNumber(draft.redeemPoints) &&
     typeof draft.savedAt === 'string' &&
+    // The delivery prefill is optional: absent (older build) or null.
+    isOptionalNullableNumber(draft.shippingProviderId) &&
+    isOptionalNullableNumber(draft.deliveryCost) &&
     Array.isArray(draft.items) &&
     draft.items.every(isOrderDraftItem)
   );
@@ -94,6 +101,10 @@ function isOrderDraftItem(value: unknown): value is OrderDraftItem {
 
 function isNullableNumber(value: unknown): value is number | null {
   return value === null || isFiniteNumber(value);
+}
+
+function isOptionalNullableNumber(value: unknown): value is number | null | undefined {
+  return value === undefined || isNullableNumber(value);
 }
 
 function isFiniteNumber(value: unknown): value is number {

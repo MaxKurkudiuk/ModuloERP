@@ -6,6 +6,11 @@ import { Observable, of, throwError } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import {
+  DeliveryProvider,
+  DeliveryProviderCode,
+} from '../../../delivery/models/delivery.models';
+import { DeliveryService } from '../../../delivery/services/delivery';
+import {
   CustomerDetails,
   CustomerQuote,
   CustomerStatus,
@@ -56,6 +61,25 @@ const CUSTOMER: CustomerDetails = {
   },
 };
 
+const PROVIDERS: DeliveryProvider[] = [
+  {
+    id: 1,
+    code: DeliveryProviderCode.NovaPoshta,
+    name: 'Нова Пошта',
+    apiUrl: 'https://api.novaposhta.ua',
+    isActive: true,
+    hasApiKey: false,
+  },
+  {
+    id: 2,
+    code: DeliveryProviderCode.UkrPoshta,
+    name: 'Укрпошта',
+    apiUrl: 'https://api.ukrposhta.ua',
+    isActive: false,
+    hasApiKey: false,
+  },
+];
+
 function quoteFor(overrides: Partial<CustomerQuote> = {}): CustomerQuote {
   return {
     customerId: 7,
@@ -99,6 +123,8 @@ describe('OrderCreate', () => {
   let quoteCalls: { id: number; request: { subtotal: number; redeemPoints: number } }[];
   let createdOrders: CreateOrderRequest[];
   let quoteResponse: () => Observable<CustomerQuote>;
+  let deliveryProviders: DeliveryProvider[];
+  let providersResult: Observable<DeliveryProvider[]> | null;
   let crmStub: {
     getLoyaltyTiers: () => Observable<LoyaltyTierInfo[]>;
     getCustomers: () => Observable<unknown>;
@@ -122,6 +148,8 @@ describe('OrderCreate', () => {
     createdOrders = [];
     navigations = [];
     quoteResponse = () => of(quoteFor());
+    deliveryProviders = [PROVIDERS[0], PROVIDERS[1]];
+    providersResult = null;
 
     crmStub = {
       getLoyaltyTiers: () => of([]),
@@ -146,6 +174,9 @@ describe('OrderCreate', () => {
       getWarehouses: () => of([]),
       getStocks: () => of([]),
     };
+    const deliveryStub = {
+      getProviders: () => providersResult ?? of(deliveryProviders),
+    };
     const authStub = {
       currentUser: signal({
         token: 'test-token',
@@ -167,6 +198,7 @@ describe('OrderCreate', () => {
       imports: [OrderCreate],
       providers: [
         { provide: InventoryService, useValue: inventoryStub },
+        { provide: DeliveryService, useValue: deliveryStub },
         { provide: SalesService, useValue: salesStub },
         { provide: CrmService, useValue: crmStub },
         { provide: AuthService, useValue: authStub },
@@ -378,6 +410,75 @@ describe('OrderCreate', () => {
     expect(navigations).toEqual([[['/sales']]]);
   });
 
+  it('loads only active delivery providers for the prefill select', () => {
+    expect(component.deliveryProviders().map((p) => p.id)).toEqual([1]);
+  });
+
+  it('flags a failing carrier registry without blocking the form', async () => {
+    providersResult = throwError(() => ({ status: 403 }));
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.deliveryProviders()).toEqual([]);
+    expect(component.deliveryProvidersError()).toBe(true);
+
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('#error-order-delivery-providers'),
+    ).not.toBeNull();
+  });
+
+  it('does not re-quote when only the delivery prefill changes', async () => {
+    component.catalog.set([
+      { id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 },
+    ]);
+    component.stocks.set([STOCK_45]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    const row = component.itemsFormArray.at(0);
+    row.controls.itemId.setValue(4);
+    row.controls.quantity.setValue(2);
+    await waitForQuote();
+
+    const callsBefore = quoteCalls.length;
+    expect(callsBefore).toBeGreaterThan(0);
+
+    component.form.controls.shippingProviderId.setValue(1);
+    component.form.controls.deliveryCost.setValue(150);
+    await waitForQuote();
+
+    // The quote never depends on the delivery prefill.
+    expect(quoteCalls.length).toBe(callsBefore);
+  });
+
+  it('sends the delivery prefill when the manager provides it', () => {
+    component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 }]);
+    component.stocks.set([STOCK_45]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    const row = component.itemsFormArray.at(0);
+    row.controls.itemId.setValue(4);
+    row.controls.quantity.setValue(2);
+    component.form.controls.shippingProviderId.setValue(1);
+    component.form.controls.deliveryCost.setValue(150);
+
+    component.save();
+
+    expect(createdOrders).toEqual([
+      {
+        warehouseId: 1,
+        customerId: 7,
+        redeemPoints: 0,
+        items: [{ itemId: 4, quantity: 2 }],
+        shippingProviderId: 1,
+        deliveryCost: 150,
+      },
+    ]);
+  });
+
   it('drops unpicked rows on save and keeps the valid ones', () => {
     component.catalog.set([{ id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 }]);
     component.stocks.set([STOCK_45]);
@@ -544,6 +645,64 @@ describe('OrderCreate', () => {
       items: [{ itemId: 4, quantity: 2 }],
     });
     expect(component.hasDraft()).toBe(true);
+  });
+
+  it('persists the delivery prefill to Local Storage', async () => {
+    component.catalog.set([
+      { id: 4, code: 'SKU-001', name: 'Test', basePrice: 100 },
+    ]);
+    component.form.controls.warehouseId.setValue(1);
+    component.form.controls.customerId.setValue(7);
+    component.itemsFormArray.at(0).controls.itemId.setValue(4);
+    component.form.controls.shippingProviderId.setValue(1);
+    component.form.controls.deliveryCost.setValue(150);
+
+    await waitForDraft();
+
+    expect(loadDraft()).toMatchObject({
+      warehouseId: 1,
+      customerId: 7,
+      shippingProviderId: 1,
+      deliveryCost: 150,
+    });
+  });
+
+  it('restores the delivery prefill from a saved draft', async () => {
+    saveDraft({
+      warehouseId: 1,
+      customerId: 7,
+      redeemPoints: 0,
+      items: [],
+      shippingProviderId: 1,
+      deliveryCost: 150,
+      savedAt: '2026-12-18T12:00:00.000Z',
+    });
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.form.controls.shippingProviderId.value).toBe(1);
+    expect(component.form.controls.deliveryCost.value).toBe(150);
+  });
+
+  it('restores an older draft without delivery fields as unset', async () => {
+    saveDraft({
+      warehouseId: 1,
+      customerId: 7,
+      redeemPoints: 0,
+      items: [],
+      savedAt: '2026-12-18T12:00:00.000Z',
+    });
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderCreate);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.form.controls.shippingProviderId.value).toBeNull();
+    expect(component.form.controls.deliveryCost.value).toBeNull();
   });
 
   it('clears the saved draft after the order is created', async () => {
