@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; next: Крок 5 frontend)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; next: stage docs block + manual E2E)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -54,8 +54,8 @@ browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header
 Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1 backend scaffold
 done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
 order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
-`features/stage-28_delivery-fiscalization`. Крок 2 carrier integration implemented 2026-12-18,
-uncommitted — see below).
+`features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18 —
+see below).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 28 — Delivery & fiscalization
@@ -319,6 +319,65 @@ creation, that is a `CreateOrderDto` change, not an event change).
   tables, OrderCreate/OrderList integration, dark theme, specs). The 28.4.x slices are
   committed (28.4.1 Sales stamp + tests → 28.4.2 Delivery sync+listener + tests →
   28.4.3 docs); not pushed yet.
+
+### Крок 5 — Frontend: delivery & fiscalization (2026-12-18, committed 28.5.1–28.5.8)
+
+User decisions: delivery prefill is optional on `CreateOrderDto` (validated `.When(HasValue)`,
+events untouched — Крок 4's prediction confirmed); the ТТН picker lists Paid orders only (a UI
+rule, the API has no status gate); the provider id is a plain memo without an existence check in
+Sales (no cross-schema FK; `CreateShipmentAsync` re-validates); trackingNumber exclusion in the
+picker landed with the sales integration. Two review rounds (after 28.5.3 and after 28.5.5) ran
+the `review` subagent per the new `AGENTS.md` rule; all findings were addressed before commits.
+
+- **28.5.1 backend prefill (4 files):** optional `ShippingProviderId`/`DeliveryCost` on
+  `CreateOrderDto` + `CreateOrderValidator` (`.When(HasValue)`); `SalesService.CreateOrderAsync`
+  persists them; integration test resolves the provider via `GetDeliveryProviderIdAsync`
+  (no hard-coded id) and covers the 400 cases (`shippingProviderId = 0`, `deliveryCost = -1`).
+- **28.5.2 delivery list (10 files):** `features/delivery/` models (numeric enums mirroring the
+  backend; `ShipmentStatus` numbering starts at `Created = 0`), `DeliveryService` (six methods
+  via `ApiService`), lazy routes, `ShipmentList` (carrier/status filters, create-TTN modal with
+  the Paid picker + recipient snapshot prefill, sync-all), sidebar «📬 Доставка» for
+  Admin/Manager (🚚 is taken by «Закупівлі»). Committed WITHOUT row navigation (intermediate
+  state verified green, then restored for 28.5.3).
+- **28.5.3 shipment details (8 files):** `ShipmentDetailsPage` (append-only tracking history,
+  per-shipment sync), `/delivery/:id` route, list row navigation. Post-review fixes: async
+  deep-link `?orderId=` gating (the modal opens only after the order list confirms eligibility),
+  provider/order load error states, modal-close guard while creating, in-flight double-submit
+  guards, `ShipmentQuery.status` typed, +9 regression tests.
+- **28.5.4 fiscal feature (10 files):** `features/fiscal/` models (`FiscalProvider`,
+  `FiscalReceiptStatus`), `FiscalService` (list/details/reissue), lazy `/fiscal` behind
+  `adminGuard`, `FiscalReceiptList` (provider/status filters, paging, «Перевідправити» for
+  Failed rows with in-flight guard; 200-with-refreshed-Failed answers toast, not error),
+  sidebar «💳 Фіскалізація» (Admin-only).
+- **28.5.5 sales integration (4 files):** `sales.models.ts` gains `DeliveryStatus`
+  (`None = 0 .. Cancelled = 5` — deliberately different from the delivery `ShipmentStatus`),
+  optional delivery fields on `OrderDetails`, optional prefill on `CreateOrderRequest`;
+  `OrderList` gains the «Доставка» column (tracking number + status badge, or «Створити ТТН» →
+  `/delivery?orderId=X` for Paid orders without a ТТН, else «—») with `colspan` 7→8.
+- **28.5.6 order-create prefill (5 files):** carrier select (active providers only) + cost input;
+  both sent only when non-null; persisted in the Local Storage draft (optional keys — older
+  drafts stay valid); a failing carrier registry shows an inline hint without blocking the form;
+  delivery-only edits skip the CRM quote round-trip.
+- **28.5.7 picker + deep-link fixes (2 files):** the picker excludes orders that already carry a
+  `trackingNumber` (backend 409 remains the safety net); the deep-link toast distinguishes
+  «ТТН уже створено» from «не оплачене або недоступне»; `ngOnInit` reads the query param BEFORE
+  `loadPaidOrders()` so a synchronous order response cannot consume the pending id early (found
+  by the new test).
+- **Review round 2 (28.5.4–28.5.5) fixes:** draft persistence of the prefill (Major), the
+  create-button condition uses `displayStatus` (optimistic overrides) and is role-gated
+  (`canCreateShipment`: Admin/Manager, matching `DeliveryController`), reissue reloads the list
+  when the refreshed row no longer matches the active status filter, page-number buttons got
+  ids, the delivery badge hides on `None`, the two consecutive sidebar `isAdmin` blocks merged,
+  load-error wording «фіскальні чеки».
+- **Verification:** frontend **627/627** (74 files), `ng build` clean; backend full suite
+  **344/344** (343 + the new `CreateOrder_WithDeliveryPrefill` test), solution build 0 errors.
+  Dark theme: all new surfaces use `erp-*` tokens only.
+- **Commits landed (2026-12-18, no push yet):** 28.5.1 (4) → 28.5.2 (10) → 28.5.3 (8) →
+  AGENTS.md review rule (1) → 28.5.4 (10) → 28.5.5 (4) → 28.5.6 (5) → 28.5.7 (2) → 28.5.8 docs
+  (2). `detect-changes` reported critical on the additive slices (known artifact of new-feature
+  files) and low on the picker/docs slices.
+- **Next step:** the stage docs block (README/README.ua, `ERP.API.http` delivery + fiscal
+  sections, readiness criteria) and the manual browser E2E from the plan.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 

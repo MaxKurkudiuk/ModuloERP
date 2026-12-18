@@ -95,22 +95,22 @@
 
 ## 🎨 Крок 5. Frontend: доставка та фіскалізація
 
-* [ ] `features/delivery/models/delivery.models.ts`: `Shipment`, `ShipmentTracking`, `DeliveryProvider`, `DeliveryStatus`, `ShipmentStatus` — camelCase, числові enum.
-* [ ] `features/delivery/services/delivery.ts`: `getShipments`, `getShipment`, `createShipment`, `syncTracking`, `syncAll`, `getProviders`.
-* [ ] `features/delivery/delivery.routes.ts`:
-  * `/delivery` → `ShipmentList`;
-  * `/delivery/:id` → `ShipmentDetails` (після статичних).
-* [ ] `app.routes.ts`: lazy `loadChildren` для `delivery`; sidebar `🚚 Доставка` після «Продажі».
-* [ ] `ShipmentList`: таблиця з замовленням, провайдером, ТТН, статусом, вартістю, датою; кнопка «Створити ТТН» для замовлення у статусі `Paid`; кнопка «Оновити трекінг».
-* [ ] `ShipmentDetails`: деталі ТТН, історія статустів трекінгу (таблиця), кнопка повторної синхронізації.
-* [ ] `features/fiscal/models/fiscal.models.ts`: `FiscalReceipt`, `FiscalProvider`, `FiscalStatus`.
-* [ ] `features/fiscal/services/fiscal.ts`: `getReceipts`, `getReceipt`, `reissueReceipt`.
-* [ ] `features/fiscal/fiscal.routes.ts`:
-  * `/fiscal` → `FiscalReceiptList` (лише `Admin`).
-* [ ] `FiscalReceiptList`: таблиця чеків (замовлення, сума, номер чек, фіскальний признак, статус, дата); кнопка «Повторна відправка» для `Failed`.
-* [ ] Інтеграція з `OrderCreate`/`OrderList`: при створенні замовлення можна вказати провайдера доставки і вартість; у списку замовлень показувати `TrackingNumber` і статус доставки; кнопка «Створити ТТН» у картці замовлення (`Paid`).
-* [ ] Темна тема: таблиці, модалки, бейджі статусів консистентні зі styling проєкту.
-* [ ] Спеки на доставку та фіскалізацію (сервіси, списки, створення ТТН, синхронізація, повторна відправка чека).
+* [x] `features/delivery/models/delivery.models.ts`: `Shipment`, `ShipmentTracking`, `DeliveryProvider`, `DeliveryStatus`, `ShipmentStatus` — camelCase, числові enum. (Реалізовано: `delivery.models.ts` містить `Shipment`/`ShipmentTracking`/`ShipmentStatus`/`DeliveryProvider`; `DeliveryStatus` — це Sales- side дзеркало, тому живе у `sales.models.ts` з нумерацією `None=0..Cancelled=5`, відмінною від delivery `ShipmentStatus` (`Created=0..Cancelled=4`).)
+* [x] `features/delivery/services/delivery.ts`: `getShipments`, `getShipment`, `createShipment`, `syncTracking`, `syncAll`, `getProviders`.
+* [x] `features/delivery/delivery.routes.ts`:
+  * [x] `/delivery` → `ShipmentList`;
+  * [x] `/delivery/:id` → `ShipmentDetails` (після статичних).
+* [x] `app.routes.ts`: lazy `loadChildren` для `delivery`; sidebar `🚚 Доставка` після «Продажі». (Реалізовано з іконкою 📬: 🚚 вже зайнята «Закупівлями»; посилання видно `Admin`/`Manager` — як і ролі API.)
+* [x] `ShipmentList`: таблиця з замовленням, провайдером, ТТН, статусом, вартістю, датою; кнопка «Створити ТТН» для замовлення у статусі `Paid`; кнопка «Оновити трекінг». (Реалізовано: «Створити ТТН» — модалка зі списком лише `Paid`-замовлень без існуючого `TrackingNumber` (бекендівський 409 — запасний павук); замість per-row «Оновити трекінг» — «Синхронізувати всі» (`sync-all`) у списку та синхронізація конкретної ТТН на сторінці деталей.)
+* [x] `ShipmentDetails`: деталі ТТН, історія статустів трекінгу (таблиця), кнопка повторної синхронізації.
+* [x] `features/fiscal/models/fiscal.models.ts`: `FiscalReceipt`, `FiscalProvider`, `FiscalStatus`. (Реалізовано як `FiscalReceiptStatus` — ім'я дзеркалить бекенд-enum.)
+* [x] `features/fiscal/services/fiscal.ts`: `getReceipts`, `getReceipt`, `reissueReceipt`.
+* [x] `features/fiscal/fiscal.routes.ts`:
+  * [x] `/fiscal` → `FiscalReceiptList` (лише `Admin`). (Реалізовано: `canActivate: [adminGuard]` на lazy-маршруті + посилання в sidebar лише для `Admin`; API enforce те саме.)
+* [x] `FiscalReceiptList`: таблиця чеків (замовлення, сума, номер чек, фіскальний признак, статус, дата); кнопка «Повторна відправка» для `Failed`. (Реалізовано: кнопка «Перевідправити»; рядок `Failed` додатково показує `ErrorMessage`; повторна невдача провайдера = 200 з оновленим `Failed`-рядком → тост, не помилка форми.)
+* [x] Інтеграція з `OrderCreate`/`OrderList`: при створенні замовлення можна вказати провайдера доставки і вартість; у списку замовлень показувати `TrackingNumber` і статус доставки; кнопка «Створити ТТН» у картці замовлення (`Paid`). (Реалізовано: `OrderCreate` — селект активних перевізників + поле вартості, обидва опціональні і надсилаються лише коли задані; `OrderList` — колонка «Доставка» (трек-номер + бейдж статусу або «—»), «Створити ТТН» лише для `Paid` без ТТН → `/delivery?orderId=X`. Ідентифікатор провайдера — plain memo без перевірки існування на боці Sales (архітектурний компроміс: cross-schema FK заборонено; `CreateShipmentAsync` перевалідовує провайдера).)
+* [x] Темна тема: таблиці, модалки, бейджі статусів консистентні зі styling проєкту. (Усі нові сторінки — на `erp-*` токенах, без сирих палітр.)
+* [x] Спеки на доставку та фіскалізацію (сервіси, списки, створення ТТН, синхронізація, повторна відправка чека).
 
 ---
 
@@ -124,10 +124,10 @@
 * [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`NP-`, `UK-`, `RCPT-`), без абсолютних COUNT; stub HTTP без реальних запитів.
 
 ### Frontend
-* [ ] Спеки на доставку: список відвантажень, створення ТТН, синхронізація трекінгу, деталі, бейджі статусів.
-* [ ] Спеки на фіскалізацію: список чеків, повторна відправка, порожній стан, помилки API.
-* [ ] Існуючі sales/finance спеки проходять без змін.
-* [ ] `ng test`, `ng build` — чисто; перевірити темну тему.
+* [x] Спеки на доставку: список відвантажень, створення ТТН, синхронізація трекінгу, деталі, бейджі статусів. (`delivery.spec`, `shipment-list.spec`, `shipment-details.spec`: фільтри, гварди повторних кліків, валідація, асинхронний deep-link `?orderId=`, 404/помилки завантаження.)
+* [x] Спеки на фіскалізацію: список чеків, повторна відправка, порожній стан, помилки API. (`fiscal.spec`, `fiscal-receipt-list.spec`: фільтри, пагінація, реішю (успіх/повторна відмова 200/400), гвард in-flight, банер помилки.)
+* [x] Існуючі sales/finance спеки проходять без змін. (Існуючі тести sales не змінені; `order-list.spec`/`order-create.spec` доповнені новими тестими колонки доставки та префілду.)
+* [x] `ng test`, `ng build` — чисто; перевірити темну тему. (Усі нові компоненти на `erp-*` токенах — темна тема успадковується автоматично.)
 
 ---
 
