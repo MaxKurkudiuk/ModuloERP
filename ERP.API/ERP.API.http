@@ -253,6 +253,24 @@ Authorization: Bearer {{token}}
   ]
 }
 
+### Order with an optional delivery prefill (Stage 28; both fields are validated
+# only when sent: shippingProviderId > 0, deliveryCost >= 0. The carrier registry
+# is GET /api/delivery/providers; the ТТН may overwrite these values later)
+POST {{ERP.API_HostAddress}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "warehouseId": 1,
+  "customerId": 1,
+  "redeemPoints": 0,
+  "items": [
+    { "itemId": 1, "quantity": 2 }
+  ],
+  "shippingProviderId": 1,
+  "deliveryCost": 120
+}
+
 ### Orders filtered by customer (used by the CRM customer card)
 GET {{ERP.API_HostAddress}}/api/orders?customerId=1
 Accept: application/json

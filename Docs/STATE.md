@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; next: stage docs block + manual E2E)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; next: manual browser E2E, then the stage closes)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -54,8 +54,8 @@ browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header
 Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1 backend scaffold
 done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
 order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
-`features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18 —
-see below).
+`features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18,
+final docs block committed 28.6 — see below; only the manual browser E2E remains).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 28 — Delivery & fiscalization
@@ -378,6 +378,43 @@ the `review` subagent per the new `AGENTS.md` rule; all findings were addressed 
   files) and low on the picker/docs slices.
 - **Next step:** the stage docs block (README/README.ua, `ERP.API.http` delivery + fiscal
   sections, readiness criteria) and the manual browser E2E from the plan.
+
+### Final docs block (2026-12-18, committed 28.6)
+
+Docs-only slice (6 files), no code touched — the 344/627 baseline holds (both full suites were
+re-run earlier the same session).
+
+- **`README.md` + `README.ua.md` (parallel):** status bumped to Stages 1–28 with the carrier/ПРРО
+  mention; new tech-stack row «External integrations»; test counts 344 backend / 627 frontend;
+  repository tree annotated (Fiscal/Delivery controllers, `DeliveryExtension`, `DeliveryApiException`
+  → 502, Sales delivery mirror + `AddDeliveryFieldsToOrders`, new `ERP.Modules.Delivery` entry,
+  Finance `FiscalReceipts` + `AddFiscalReceipts`, frontend delivery/fiscal features); DB schema
+  table gained the `delivery` row, `finance."FiscalReceipts"` and the Orders delivery mirror;
+  new «Delivery & fiscalization (Stage 28)» section (carriers, ПРРО, configuration, frontend,
+  known wire-contract limitations, **dependencies bullet** — Stage 19/21/23, no own payment rules);
+  stage table row 28; API table: the seven new endpoints + the orders prefill fields; migrations
+  block + verification text (`DeliveryDbContext`, seeded provider ids 1/2); smoke-flow
+  continuation; configuration notes (carrier/ПРРО keys via User Secrets, `hasApiKey` readiness,
+  stub tests); Docs list bumped to «Stages 1–28 implemented».
+- **`ARCHITECTURE.md`:** system-at-a-glance gained `ERP.Modules.Delivery` + Finance ПРРО (seven
+  source schemas + analytics); functional areas gained the Delivery row and Sales/Finance/
+  Frontend updates; project dependencies + data ownership (eight schemas, the Delivery mirror via
+  `ISalesService.UpdateOrderDeliveryAsync`, unique `OrderId` + append-only tracking); new flow
+  № 10 «Deliver a paid order and fiscalize the payment (Stage 28)» (Paid → outbox → fiscal
+  handler; ТТН creation → mirror; sync → Delivered ships; Shipped listener advances
+  `Created → InTransit`); mermaid diagram gained the Delivery module, fiscal clients, carrier/
+  ПРРО externals and the outbox edge to Delivery; auth matrix (delivery `Admin,Manager`, fiscal
+  `Admin`, `/fiscal` behind `adminGuard`, role-gated sidebar links); error handling
+  (`DeliveryApiException` → 502, `FiscalApiException` deliberately internal); post-commit events
+  bullet (fiscal handler + Shipped listener rethrow for outbox retry); eight DbContexts.
+- **`ERP.API.http`:** the delivery/fiscal sections already existed (28.2.x/28.3.x); added the
+  order-create example with the optional `shippingProviderId`/`deliveryCost` prefill.
+- **Plan:** documentation checkboxes checked (the manual E2E item stays open) + all nine readiness
+  criteria checked; baseline recorded (backend 344/344, frontend 627/627 in 74 files, `ng build`
+  clean — 2026-12-18).
+- **Next step:** manual browser E2E (the plan's 7 points: Paid → ТТН → tracking → Shipped,
+  receipt on Paid, idempotent reissue, ПРРО failure not blocking the order, dark-theme check) —
+  backend `--launch-profile https` + `npm start`; after that Stage 28 is closed.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 

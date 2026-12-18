@@ -22,11 +22,12 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         ├── ERP.Modules.Sales       orders, prices, order lifecycle, CRM pricing hooks
         ├── ERP.Modules.CRM         customers, interactions, loyalty, discounts, RFM
         ├── ERP.Modules.Purchasing  suppliers, purchase orders, receipts, reorder
-        ├── ERP.Modules.Finance     invoices, transactions, NBU currency rates
+        ├── ERP.Modules.Delivery    carriers (Nova Poshta / Ukrposhta): ТТН, tracking, sync
+        ├── ERP.Modules.Finance     invoices, transactions, NBU rates, fiscal receipts (ПРРО)
         └── ERP.Modules.Analytics   analytics schema: read models + projections
         │
         ▼
-PostgreSQL 17 — one database, six source schemas + analytics
+PostgreSQL 17 — one database, seven source schemas + analytics
 ```
 
 ## Functional areas
@@ -41,42 +42,47 @@ module/project boundaries below are the reliable architectural unit.
 | API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
 | Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions |
 | Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events |
-| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM), status/payment transitions, cancellation compensation; publishes order events |
+| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus`); publishes order events |
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
 | Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
-| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`; invoice sync, payment-status propagation, NBU rates, profit summary |
+| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`; invoice sync, payment-status propagation, NBU rates, profit summary; ПРРО fiscalization (Checkbox / Вчасно.Каса typed clients) issuing a receipt on the committed `Paid` transition with a Failed-row repair path |
+| Delivery | `ERP.Modules.Delivery/` | `delivery` schema: `DeliveryProviders`, `Shipments` (unique `OrderId`), `ShipmentTracking` (append-only carrier history); Nova Poshta / Ukrposhta typed HTTP clients, ТТН creation, tracking sync/sweep, post-commit mirror onto the Sales order fields; listens to `OrderStatusChangedCommittedEvent` (`Shipped` advances a `Created` shipment to `InTransit`) |
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
-| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
+| Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
 
 ### Project dependencies
 
 ```text
-ERP.API       → ERP.Core, Inventory, Sales, CRM, Purchasing, Finance, Analytics
+ERP.API       → ERP.Core, Inventory, Sales, CRM, Purchasing, Delivery, Finance, Analytics
 Purchasing    → ERP.Core, Inventory (read-only stock/warehouse checks)
 CRM           → ERP.Core, Sales (read-only reconciliation)
+Delivery      → ERP.Core, Sales (read-only order lookup + delivery mirror via ISalesService)
 Finance       → ERP.Core, Sales
 Analytics     → ERP.Core, Inventory, Sales
 Inventory     → ERP.Core
 Sales         → ERP.Core
 ```
 
-`CRM`, `Finance`, and `Analytics` are the intentional exceptions to event-only coupling:
-`CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService` reads
-Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`, and
-Analytics' rebuild/reconcile/status services read Core/Inventory/Sales only to backfill
-or verify its own read models. Normal request-path reads never touch source schemas.
+`CRM`, `Finance`, `Delivery`, and `Analytics` are the intentional exceptions to event-only
+coupling: `CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService`
+reads Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`,
+`DeliveryService` reads an order once (recipient snapshot) and mirrors the tracking fields
+back through the narrow `ISalesService.UpdateOrderDeliveryAsync` (Sales owns its schema —
+no `SalesDbContext` injection in Delivery), and Analytics' rebuild/reconcile/status services
+read Core/Inventory/Sales only to backfill or verify its own read models. Normal request-path
+reads never touch source schemas.
 `Purchasing` reads Core/Inventory to validate items, warehouses and stock for reorder
 suggestions. All are deliberately narrow cross-context integrations, not a license for
 arbitrary joins.
 
 ## Data ownership
 
-- One PostgreSQL database, seven schemas: `core`, `inventory`, `sales`, `crm`,
-  `purchasing`, `finance`, and `analytics`.
-- Core, Inventory, Sales, CRM, Purchasing, Finance, and Analytics each own a `DbContext`,
-  entity configurations, and migrations. `analytics` holds only derived read models and
-  projection checkpoints; no other module writes to it.
+- One PostgreSQL database, eight schemas: `core`, `inventory`, `sales`, `crm`,
+  `purchasing`, `delivery`, `finance`, and `analytics`.
+- Core, Inventory, Sales, CRM, Purchasing, Delivery, Finance, and Analytics each own a
+  `DbContext`, entity configurations, and migrations. `analytics` holds only derived read
+  models and projection checkpoints; no other module writes to it.
 - Migration order matters: CRM must run before Sales, because
   `ReplaceCustomerInfoWithCrm` backfills `crm."Customers"`/`"CustomerOrders"` from the
   legacy `sales."Orders"."CustomerInfo"` column. `AnalyticsDbContext` runs last, after
@@ -84,7 +90,13 @@ arbitrary joins.
 - `sales."Orders"` stores a CRM reference plus a snapshot: `CustomerId?` (null only for
   legacy rows), `CustomerName`/`CustomerPhone`, and the price breakdown
   (`Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`,
-  `PointsDiscountAmount`, `TotalAmount`).
+  `PointsDiscountAmount`, `TotalAmount`). Stage 28 added the delivery mirror:
+  `TrackingNumber?`, `ShippingProviderId?` (plain cross-schema int, no FK), `ShippedAt?`,
+  `DeliveryCost`, `DeliveryStatus` (string enum) — written only by the Delivery module
+  through `ISalesService.UpdateOrderDeliveryAsync`.
+- `delivery."Shipments"."OrderId"` is unique (one ТТН per order; a repeat is a 409) and
+  `ShipmentTracking` is append-only carrier data — local status advances (the `Shipped`
+  order event listener) never write tracking rows.
 - Cross-schema references (`ItemId`, `OrderId`, `InvoiceId`, `CustomerId`, …) are plain
   integers, not foreign keys. Referential integrity across modules is application-level.
 - User accounts are never deleted: `core."Users"."Status"`
@@ -98,7 +110,7 @@ arbitrary joins.
 ## Key execution flows
 
 The knowledge graph’s process list is dominated by Angular state transitions
-(`OnTypeChange`, `NextPage`, filter handlers). The eight flows below were selected for
+(`OnTypeChange`, `NextPage`, filter handlers). The flows below were selected for
 business importance, with their graph traces and the event fan-out that static analysis
 does not follow.
 
@@ -262,6 +274,40 @@ does not follow.
    already-issued token stays valid until it expires; the 60-minute lifetime bounds that
    window.
 
+### 10. Deliver a paid order and fiscalize the payment (Stage 28)
+
+**Graph trace:** `CreateShipment` (`DeliveryController`) → `DeliveryService.CreateShipment`
+→ carrier API + `ISalesService.UpdateOrderDeliveryAsync`; `SyncTrackingStatus` → carrier +
+mirror + `UpdateOrderStatusAsync(Shipped)`. Fiscal side: the outbox delivers the committed
+`OrderStatusChangedCommittedEvent` (`NewStatus == Paid`) → Finance `FiscalService`.
+
+1. A `Pending → Paid` transition commits in Sales; the post-commit
+   `OrderStatusChangedCommittedEvent` goes through the Stage 23 outbox. Finance's
+   handler filters `NewStatus == "Paid"` and issues a fiscal receipt (Checkbox /
+   Вчасно.Каса typed client): success stores `Sent` with the receipt number/fiscal sign;
+   a provider failure stores a `Failed` row with the error message and never fails the
+   order. `POST /api/fiscal/receipts/{id}/reissue` (Admin) retries a `Failed` receipt
+   through its own provider; a repeated provider refusal answers 200 with the refreshed
+   `Failed` row.
+2. A manager creates the ТТН for the Paid order (`POST /api/delivery/shipments`,
+   Admin/Manager): `DeliveryService` pre-checks the unique `OrderId` (repeat → 409),
+   calls the carrier (failure → `DeliveryApiException` → 502, nothing stored), then in
+   one explicit transaction saves the `Shipment` + first tracking row and mirrors
+   `TrackingNumber`/`ShippingProviderId`/`DeliveryCost`/`DeliveryStatus = Created` onto
+   the order via `ISalesService.UpdateOrderDeliveryAsync`.
+3. `POST /api/delivery/shipments/{id}/sync` (or `sync-all`) polls the carrier, appends an
+   append-only `ShipmentTracking` row and refreshes the order mirror. Terminal statuses
+   never regress on a stale poll.
+4. When the carrier reports `Delivered`, the sync calls
+   `ISalesService.UpdateOrderStatusAsync(orderId, Shipped)` best-effort (try/catch + log):
+   a non-Paid order is left alone and the sync still answers 200; the same-status no-op
+   makes repeated Delivered polls harmless. `ShippedAt` is stamped by the Sales
+   transition.
+5. The committed `Shipped` transition is delivered back to Delivery by the outbox: its
+   listener advances the order's shipment `Created → InTransit` locally — no carrier call,
+   no tracking rows (the tracking table stays pure carrier data), so the automatic path
+   cannot loop.
+
 Related graph-visible flows: `UpdateStatus` (`OrdersController`) →
 `UpdateOrderStatusAsync` → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto` covers
 the order lifecycle and publishes `OrderStatusChangedCommittedEvent`, which CRM uses to
@@ -278,14 +324,14 @@ invoice.
 ```mermaid
 flowchart TB
   subgraph Browser["Angular 21 SPA — erp-frontend"]
-    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · crm · catalog · movements · finance · purchasing · profile · admin"]
+    UI["Lazy feature pages<br/>auth · dashboard · inventory · sales · crm · catalog · movements · finance · purchasing · delivery · fiscal · profile · admin"]
     API_SVC["ApiService + authInterceptor<br/>Bearer JWT"]
     UI --> API_SVC
   end
 
   subgraph Host["ERP.API — .NET 10 host"]
     MW["ExceptionHandlingMiddleware<br/>domain exception to HTTP status"]
-    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Users · Outboxes · Finance · CRM · Purchasing · Profile"]
+    CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Users · Outboxes · Finance · Fiscal · Delivery · CRM · Purchasing · Profile"]
     MED["MediatR<br/>integration events + audit behavior"]
     MW --> CTRL
     CTRL --> MED
@@ -327,12 +373,25 @@ flowchart TB
     PUR_SVC --> PUR_DB
   end
 
+  subgraph Delivery["ERP.Modules.Delivery"]
+    DEL_SVC["DeliveryService<br/>ТТН creation · tracking sync · sweep"]
+    DEL_CAR["NovaPoshtaApiService · UkrposhtaApiService<br/>typed HttpClients (carrier APIs)"]
+    DEL_H["OrderStatusChangedCommitted handler<br/>Shipped advances Created → InTransit"]
+    DEL_DB[("DeliveryDbContext<br/>delivery schema<br/>DeliveryProviders · Shipments · ShipmentTracking")]
+    DEL_SVC --> DEL_CAR
+    DEL_SVC --> DEL_DB
+    DEL_H --> DEL_DB
+  end
+
   subgraph Finance["ERP.Modules.Finance"]
-    FIN_SVC["InvoiceService<br/>invoices · transactions · summaries"]
-    FIN_H["Order committed handlers<br/>create invoice / observe cancellation"]
+    FIN_SVC["InvoiceService · FiscalService<br/>invoices · transactions · summaries · ПРРО receipts"]
+    FIN_H["Order committed / status handlers<br/>create invoice · observe cancellation<br/>issue fiscal receipt on Paid"]
+    FIN_PRR["CheckboxFiscalService · VchasnoCasaFiscalService<br/>typed HttpClients (ПРРО APIs)"]
     RATE["CurrencyRateService<br/>+ NbuRateService"]
-    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates")]
+    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates · FiscalReceipts")]
     FIN_SVC --> FIN_DB
+    FIN_SVC --> FIN_PRR
+    FIN_H --> FIN_SVC
     FIN_H --> FIN_DB
     RATE --> FIN_DB
   end
@@ -350,16 +409,19 @@ flowchart TB
   end
 
   subgraph Data["PostgreSQL 17"]
-    PG[("modulo_erp_db<br/>one database · six source schemas + analytics")]
+    PG[("modulo_erp_db<br/>one database · seven source schemas + analytics")]
   end
 
   NBU["NBU public API<br/>currency rates"]
+  CARRIERS["Nova Poshta / Ukrposhta APIs<br/>ТТН + tracking"]
+  PRR["Checkbox / Вчасно.Каса APIs<br/>fiscal receipts"]
 
   API_SVC -->|"HTTPS JSON"| MW
   CTRL -->|"DI interfaces"| INV_SVC
   CTRL --> SALES_SVC
   CTRL --> CRM_SVC
   CTRL --> PUR_SVC
+  CTRL --> DEL_SVC
   CTRL --> FIN_SVC
   CTRL --> AN_Q
   CTRL --> AN_OP
@@ -377,10 +439,15 @@ flowchart TB
   MED --> FIN_H
   MED --> CRM_H
   MED --> AN_H
+  MED --> DEL_H
 
   CRM_SVC -.->|"read-only reconcile"| SALES_DB
   PUR_SVC -.->|"catalog checks"| CORE_DB
   PUR_SVC -.->|"stock checks"| INV_DB
+
+  DEL_SVC -->|"ISalesService<br/>order read + delivery mirror"| SALES_SVC
+  DEL_CAR -->|"HTTP"| CARRIERS
+  FIN_PRR -->|"HTTP"| PRR
 
   INV_SVC -.->|"catalog joins<br/>logical ItemId"| CORE_DB
   FIN_SVC -->|"ISalesService<br/>payment status"| SALES_SVC
@@ -395,6 +462,7 @@ flowchart TB
   SALES_DB --> PG
   CRM_DB --> PG
   PUR_DB --> PG
+  DEL_DB --> PG
   FIN_DB --> PG
   AN_DB --> PG
 ```
@@ -413,6 +481,9 @@ flowchart TB
   writes and points/metrics/reconcile are `Admin`. The Analytics dashboard/stock/movement
   GETs are authenticated for every role, while `/api/analytics/read-models`
   (`status`, `rebuild`, `reconcile`), `/api/users` and `/api/core/outbox` are `Admin` only.
+  Delivery (`/api/delivery/*`) is `Admin,Manager` like the rest of the supply chain, while
+  fiscal receipts (`/api/fiscal/*`) are `Admin` only; the SPA mirrors both with the
+  `/fiscal` route behind `adminGuard` and the role-gated sidebar links.
 - Registration creates a `PendingApproval` user and does not return a token. Login is
   rejected with 403 while the account is `PendingApproval` or `Blocked`, each with its own
   Ukrainian message; the Admin UI (`/admin/users`) activates and blocks accounts.
@@ -428,8 +499,10 @@ flowchart TB
   (`ERP.API/Middleware/ExceptionHandlingMiddleware.cs`):
   `InsufficientStockException`, `InvalidOrderStatusTransitionException`,
   `DuplicateResourceException` and `OperationInProgressException` (a read-model rebuild
-  is already running) → 409, `KeyNotFoundException` → 404,
-  `InvalidOperationException` → 400, otherwise 500.
+  is already running) → 409, `DeliveryApiException` (carrier rejection or transport
+  failure) → 502 with a Ukrainian detail, `KeyNotFoundException` → 404,
+  `InvalidOperationException` → 400, otherwise 500. `FiscalApiException` is deliberately
+  internal only — `FiscalService` converts it into a `Failed` receipt row instead.
 - New exception types need a switch arm in that middleware; otherwise they degrade to
   the generic 500 response.
 
@@ -444,6 +517,12 @@ flowchart TB
   recomputes LTV/RFM/tier from the first and third. A handler failure is logged and does
   not fail the order; invoice generation can be retried with the sync endpoint and CRM
   can repair its projection with `reconcile`.
+- Stage 28 reuses the same post-commit events: Finance's fiscal handler filters
+  `OrderStatusChangedCommittedEvent` to `NewStatus == Paid` and issues the ПРРО receipt
+  (a provider failure stores a `Failed` row — the order is never blocked, and Admin
+  reissue is the repair path), while Delivery's handler advances the order's shipment
+  `Created → InTransit` on `Shipped`. Both rethrow unexpected failures so the outbox
+  retries; the Admin outbox endpoints are the manual repair path for either.
 - `PurchaseOrderReceivedEvent` is published **after** a receipt commits; Inventory posts
   the stock and journal idempotently on `Reference = "PO-{id}"`, and Admin `repost` is
   the repair path.
@@ -462,8 +541,9 @@ flowchart TB
 - Standalone Angular components, `OnPush`, signals, `inject()`, Ukrainian UI text.
 - All HTTP goes through `ApiService`; `authInterceptor` attaches the bearer token.
 - Feature routes are lazy-loaded under the `authGuard`ed `AppLayout`; `/admin` also runs
-  `adminGuard` and its sidebar links («Користувачі», «Черга повідомлень») render only for
-  the Admin role.
+  `adminGuard` (as does `/fiscal`) and its sidebar links («Користувачі», «Черга
+  повідомлень», «Фіскалізація») render only for the Admin role; «Доставка» renders for
+  Admin/Manager.
 - Expected errors are rendered inline; unhandled errors flow through
   `GlobalErrorHandler` and the toast service.
 - UI/design-system and HTML-`id` rules are documented in `erp-frontend/AGENTS.md`.
@@ -471,7 +551,7 @@ flowchart TB
 ## Development constraints
 
 - The solution file is `ModuloERP.slnx`, not a `.sln`.
-- Migrations are per DbContext (seven contexts) and must be applied manually to the dev
+- Migrations are per DbContext (eight contexts) and must be applied manually to the dev
   database; CRM must run before Sales (`ReplaceCustomerInfoWithCrm` backfills CRM from
   the legacy `CustomerInfo` column), and Analytics runs last. After the first Analytics
   migration, run `POST /api/analytics/read-models/rebuild` (Admin) or set
@@ -488,7 +568,7 @@ flowchart TB
 - The current index reports 395 flows. An absent flow does **not** mean the code path does
   not exist: the analyzer skips callees at its branching budget and does not rank every
   candidate entry point. Many of the reported flows are Angular filter/pagination traces;
-  the eight flows above are the business-critical subset. Step counts come from the graph,
+  the flows above are the business-critical subset. Step counts come from the graph,
   while MediatR handler behavior was confirmed in source because static process tracing
   stops at `IPublisher.Publish`.
 - `ERP.Modules.Analytics` now has its own context and process entry points: query
