@@ -7,6 +7,7 @@ using ERP.Modules.Analytics.Data;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
+using ERP.Modules.Delivery.Data;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
@@ -76,6 +77,9 @@ public class TestFixture : IAsyncLifetime
         // CRM goes before Sales: the Sales migration backfills crm tables.
         await services.GetRequiredService<CrmDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
+        // Stage 28: delivery schema; ordered after Sales per the stage plan
+        // (no FK dependency - Shipment.OrderId is a plain int).
+        await services.GetRequiredService<DeliveryDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
         // Analytics goes last: its read models project the source schemas.
