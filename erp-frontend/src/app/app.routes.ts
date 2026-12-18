@@ -33,6 +33,12 @@ export const routes: Routes = [
           import('./features/sales/sales.routes').then((m) => m.SALES_ROUTES),
       },
       {
+        path: 'delivery',
+        // Stage 28 Крок 5: shipments and carriers (Admin/Manager on the API).
+        loadChildren: () =>
+          import('./features/delivery/delivery.routes').then((m) => m.DELIVERY_ROUTES),
+      },
+      {
         path: 'crm',
         loadChildren: () =>
           import('./features/crm/crm.routes').then((m) => m.CRM_ROUTES),
