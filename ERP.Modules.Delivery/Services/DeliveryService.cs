@@ -272,9 +272,9 @@ public class DeliveryService(
 
             await _deliveryDb.SaveChangesAsync();
 
-            // Mirror onto the order. Moving the order into Shipped is a step-4
-            // concern (OrderStatusChangedCommittedEvent), so only the delivery
-            // fields change here.
+            // Mirror the delivery fields onto the order. The order's own status
+            // moves to Shipped after the commit below (Крок 4) and only when
+            // the carrier reports Delivered.
             await _sales.UpdateOrderDeliveryAsync(
                 shipment.OrderId, shipment.TrackingNumber, shipment.ProviderId,
                 shipment.Cost, MapToOrderDeliveryStatus(status), null);
@@ -289,6 +289,38 @@ public class DeliveryService(
                 "Синхронізацію відвантаження {ShipmentId} відкачено; статус у замовленні міг лишитися попереднім.",
                 shipmentId);
             throw;
+        }
+
+        // Stage 28 Крок 4: a Delivered report ships the order. The transition
+        // goes through Sales' own AllowedTransitions guard, so a non-Paid order
+        // (e.g. Pending) is simply left alone and a manager can still ship it
+        // manually. A failure here must never fail the sync response, and the
+        // same-status no-op in UpdateOrderStatusAsync makes stale/repeated
+        // Delivered polls harmless.
+        if (status == ShipmentStatus.Delivered)
+        {
+            try
+            {
+                await _sales.UpdateOrderStatusAsync(shipment.OrderId, OrderStatus.Shipped);
+                _logger.LogInformation(
+                    "Замовлення {OrderId} переведено у Shipped після доставки відвантаження {ShipmentId}.",
+                    shipment.OrderId, shipmentId);
+            }
+            catch (InvalidOrderStatusTransitionException)
+            {
+                // Expected, not an alarm: a non-Paid order (e.g. Pending)
+                // cannot ship yet. The manager can still ship it manually
+                // once the payment lands, so this stays at information level.
+                _logger.LogInformation(
+                    "Замовлення {OrderId} не переведено у Shipped: поточний статус не дозволяє цей перехід.",
+                    shipment.OrderId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex,
+                    "Не вдалося перевести замовлення {OrderId} у Shipped після доставки відвантаження {ShipmentId}.",
+                    shipment.OrderId, shipmentId);
+            }
         }
 
         _logger.LogInformation("Статус відвантаження {ShipmentId} оновлено: {Status}.",
