@@ -1,0 +1,132 @@
+<div id="page-shipment-details" class="erp-page">
+  <div class="erp-page-header">
+    <div>
+      <h2 id="heading-shipment-details" class="erp-page-title">ТТН</h2>
+      <p class="erp-muted">
+        {{ shipment()?.trackingNumber || '—' }} · замовлення
+        #{{ shipment()?.orderId ?? '—' }}
+      </p>
+    </div>
+    <div class="flex gap-2">
+      @if (shipment()) {
+        <app-ui-button
+          id="btn-sync-shipment"
+          variant="secondary"
+          [isLoading]="isSyncing()"
+          (click)="sync()"
+        >
+          Синхронізувати статус
+        </app-ui-button>
+      }
+      <app-ui-button id="btn-back-shipments" variant="secondary" (click)="goBack()">
+        Назад
+      </app-ui-button>
+    </div>
+  </div>
+
+  <app-ui-toasts></app-ui-toasts>
+
+  @if (loadError()) {
+    <p id="error-shipment-details" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-shipment-details" class="erp-muted">Завантаження…</p>
+  } @else if (shipment(); as row) {
+    <div class="erp-card">
+      <h3 class="erp-section-title">Дані ТТН</h3>
+      <dl class="erp-divide">
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Замовлення</dt>
+          <dd class="erp-value">#{{ row.orderId }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Перевізник</dt>
+          <dd class="erp-value">{{ row.providerName }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Номер ТТН</dt>
+          <dd class="erp-value font-medium">{{ row.trackingNumber || '—' }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Ідентифікатор перевізника</dt>
+          <dd class="erp-value">{{ row.providerShipmentId || '—' }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Статус</dt>
+          <dd>
+            <span class="erp-badge" [class]="statusBadgeClass(row.status)">
+              {{ statusLabel(row.status) }}
+            </span>
+          </dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Вартість доставки</dt>
+          <dd class="erp-value">{{ money(row.cost) }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Створено</dt>
+          <dd class="erp-value">{{ row.createdAt | date:'short' }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Оновлено</dt>
+          <dd class="erp-value">{{ row.updatedAt | date:'short' }}</dd>
+        </div>
+        <div class="flex justify-between gap-4 py-2">
+          <dt class="erp-muted">Остання синхронізація</dt>
+          <dd class="erp-value">
+            {{ row.lastSyncedAt ? (row.lastSyncedAt | date:'short') : '—' }}
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="erp-card">
+      <h3 class="erp-section-title">Історія статусів</h3>
+      @if (row.tracking.length === 0) {
+        <p id="empty-shipment-tracking" class="erp-muted">
+          Історія статусів ще порожня.
+        </p>
+      } @else {
+        <div class="erp-table-wrap">
+          <table id="table-shipment-tracking" class="erp-table">
+            <thead class="erp-thead">
+              <tr>
+                <th class="erp-th">Дата</th>
+                <th class="erp-th">Статус</th>
+                <th class="erp-th">Опис</th>
+                <th class="erp-th">Місто</th>
+                <th class="erp-th">Відділення</th>
+              </tr>
+            </thead>
+            <tbody class="erp-tbody">
+              @for (entry of row.tracking; track entry.id) {
+                <tr class="erp-tr">
+                  <td class="erp-td erp-td--muted">
+                    {{ entry.occurredAt | date:'short' }}
+                  </td>
+                  <td class="erp-td">
+                    <span class="erp-badge" [class]="statusBadgeClass(entry.status)">
+                      {{ statusLabel(entry.status) }}
+                    </span>
+                  </td>
+                  <td class="erp-td erp-td--wrap">
+                    {{ entry.statusDescription || '—' }}
+                  </td>
+                  <td class="erp-td erp-td--muted">
+                    {{ entry.city || '—' }}
+                  </td>
+                  <td class="erp-td erp-td--muted">
+                    {{ entry.warehouse || '—' }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+</div>

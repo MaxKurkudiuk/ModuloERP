@@ -85,7 +85,7 @@
         </thead>
         <tbody class="erp-tbody">
           @for (shipment of shipments(); track shipment.id) {
-            <tr class="erp-tr">
+            <tr class="erp-tr cursor-pointer" (click)="goToDetails(shipment.id)">
               <td class="erp-td erp-td--right erp-td--muted">
                 #{{ shipment.orderId }}
               </td>

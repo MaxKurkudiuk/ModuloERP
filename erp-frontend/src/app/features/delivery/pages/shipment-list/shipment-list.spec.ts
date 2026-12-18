@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, of, ReplaySubject, throwError } from 'rxjs';
 
 import { ToastService } from '../../../../core/services/toast.service';
@@ -98,12 +98,15 @@ describe('ShipmentList', () => {
   let routeStub: {
     snapshot: { queryParamMap: { get: (key: string) => string | null } };
   };
+  let routerStub: { navigate: (commands: unknown[]) => Promise<boolean> };
+  let navigatedRoutes: unknown[][] = [];
 
   function buildProviders(): unknown[] {
     return [
       { provide: DeliveryService, useValue: deliveryStub },
       { provide: SalesService, useValue: salesStub },
       { provide: ActivatedRoute, useValue: routeStub },
+      { provide: Router, useValue: routerStub },
     ];
   }
 
@@ -163,6 +166,13 @@ describe('ShipmentList', () => {
         queryParamMap: {
           get: (key) => (key === 'orderId' ? queryOrderId : null),
         },
+      },
+    };
+    navigatedRoutes = [];
+    routerStub = {
+      navigate: (commands) => {
+        navigatedRoutes.push(commands);
+        return Promise.resolve(true);
       },
     };
 
@@ -470,5 +480,11 @@ describe('ShipmentList', () => {
 
     expect(component.createForm.controls.recipientName.value).toBe('Покупець 7');
     expect(component.createForm.controls.recipientPhone.value).toBe('0843422312');
+  });
+
+  it('navigates to the shipment details on row click', () => {
+    component.goToDetails(3);
+
+    expect(navigatedRoutes).toEqual([['/delivery', 3]]);
   });
 });

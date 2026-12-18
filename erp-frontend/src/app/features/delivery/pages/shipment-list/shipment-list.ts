@@ -14,7 +14,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { UiModal } from '../../../../shared/components/ui-modal/ui-modal';
@@ -59,6 +59,7 @@ export class ShipmentList implements OnInit {
   private readonly delivery = inject(DeliveryService);
   private readonly sales = inject(SalesService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly toasts = inject(ToastService);
   private readonly fb = inject(FormBuilder);
 
@@ -288,6 +289,10 @@ export class ShipmentList implements OnInit {
 
   statusBadgeClass(status: ShipmentStatus): string {
     return SHIPMENT_STATUS_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
+  }
+
+  goToDetails(id: number): void {
+    this.router.navigate(['/delivery', id]);
   }
 
   money(value: number | string): string {
