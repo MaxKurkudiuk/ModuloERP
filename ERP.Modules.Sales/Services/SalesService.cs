@@ -376,6 +376,43 @@ public class SalesService(
         return await GetOrderAsync(id);
     }
 
+    /// <summary>
+    /// Stage 28: the delivery module calls this after a ТТН is created or its
+    /// status is synced. Sales keeps ownership of its schema, so the module
+    /// never writes <c>sales."Orders"</c> directly. A null
+    /// <paramref name="shippedAt"/> leaves the existing value untouched.
+    /// </summary>
+    public async Task UpdateOrderDeliveryAsync(
+        int orderId,
+        string? trackingNumber,
+        int? shippingProviderId,
+        decimal deliveryCost,
+        DeliveryStatus deliveryStatus,
+        DateTime? shippedAt)
+    {
+        var order = await _salesDb.Orders
+            .FirstOrDefaultAsync(o => o.Id == orderId)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={orderId} не знайдено.");
+
+        order.TrackingNumber = trackingNumber;
+        order.ShippingProviderId = shippingProviderId;
+        order.DeliveryCost = deliveryCost;
+        order.DeliveryStatus = deliveryStatus;
+
+        if (shippedAt.HasValue)
+        {
+            var value = shippedAt.Value;
+            order.ShippedAt = value.Kind switch
+            {
+                DateTimeKind.Utc => value,
+                DateTimeKind.Local => value.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+            };
+        }
+
+        await _salesDb.SaveChangesAsync();
+    }
+
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
     {
         var itemIds = orders.SelectMany(o => o.Items).Select(i => i.ItemId).Distinct().ToList();
@@ -401,6 +438,11 @@ public class SalesService(
             PointsRedeemed = o.PointsRedeemed,
             PointsDiscountAmount = o.PointsDiscountAmount,
             RefundRequired = o.RefundRequired,
+            TrackingNumber = o.TrackingNumber,
+            ShippingProviderId = o.ShippingProviderId,
+            ShippedAt = o.ShippedAt,
+            DeliveryCost = o.DeliveryCost,
+            DeliveryStatus = o.DeliveryStatus,
             Items = o.Items.Select(line =>
             {
                 items.TryGetValue(line.ItemId, out var item);

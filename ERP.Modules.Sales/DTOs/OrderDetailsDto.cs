@@ -26,5 +26,12 @@ public class OrderDetailsDto
     // True when a Paid order was cancelled: the customer is owed a money refund.
     public bool RefundRequired { get; set; }
 
+    // Stage 28: filled by ERP.Modules.Delivery when a ТТН is created/synced.
+    public string? TrackingNumber { get; set; }
+    public int? ShippingProviderId { get; set; }
+    public DateTime? ShippedAt { get; set; }
+    public decimal DeliveryCost { get; set; }
+    public DeliveryStatus DeliveryStatus { get; set; }
+
     public List<OrderItemDetailsDto> Items { get; set; } = [];
 }
