@@ -8,4 +8,5 @@
   <Project Path="ERP.Modules.Finance/ERP.Modules.Finance.csproj" />
   <Project Path="ERP.Modules.Purchasing/ERP.Modules.Purchasing.csproj" />
   <Project Path="ERP.Modules.CRM/ERP.Modules.CRM.csproj" />
+  <Project Path="ERP.Modules.Delivery/ERP.Modules.Delivery.csproj" />
 </Solution>
