@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 backend scaffold committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta integration committed 28.2.1–28.2.7; next: Крок 3 ПРРО)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; next: Крок 4 Sales wiring)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -187,6 +187,82 @@ failures map to a new `DeliveryApiException` → **502** (first non-409 custom e
 - **Next step:** Крок 3 (ПРРО: Checkbox / Вчасно.Каса). The 28.2.x slices are committed
   (28.2.1 entities+migration → 28.2.2 API clients → 28.2.3 DTOs+validator → 28.2.4 service+Sales →
   28.2.5 controller → 28.2.6 tests → 28.2.7 docs); nothing pushed.
+
+### Крок 3 — ПРРО integration (Checkbox / Вчасно.Каса) (2026-12-18, committed 28.3.1–28.3.8)
+
+User decisions for this step (all recommended options): fiscal receipts live in the existing
+Finance module (`finance."FiscalReceipts"` + a `FinanceDbContext` migration — no new module/
+DbContext; fiscalization is the finance domain and Finance already references Sales via
+`ISalesService`); the issuance trigger is the existing `OrderStatusChangedCommittedEvent`
+(already enqueued through the Stage 23 outbox on every committed transition) filtered to
+`NewStatus == "Paid"`, so Sales needs zero changes and Крок 4's dedicated
+`FiscalReceiptRequestedEvent` becomes optional; a failed reissue answers 200 with the refreshed
+`Failed` row (the outcome is data, not an HTTP error) and only `Failed` receipts can be re-sent
+(400 otherwise), so a `Sent`/`Acknowledged` document is never duplicated.
+
+- **28.3.1 entity + enums + config:** `FiscalReceipt` (unique `OrderId` cross-schema int,
+  `Provider`/`Status` string-converted enums ≤32, `ReceiptNumber?` ≤100 — nullable because
+  Failed receipts have no number yet, `FiscalSign?` ≤200, `Amount` numeric(14,2),
+  `ErrorMessage?` ≤2000, `SentAt`/`UpdatedAt` timestamptz); `FiscalProvider`
+  (`Checkbox`/`VchasnoCasa`) and `FiscalReceiptStatus` (`Sent`/`Failed`/`Acknowledged`) enums;
+  `FiscalReceiptConfiguration` (unique OrderId, Status/SentAt indexes);
+  `FinanceDbContext.FiscalReceipts`.
+- **28.3.2 migration:** `AddFiscalReceipts` generated + applied to the dev DB (verified via
+  psql: table, unique index, string-enum columns). TestFixture already migrates
+  `FinanceDbContext` — no change.
+- **28.3.3 options + clients:** `FiscalOptions` (`SectionName = "Fiscal"`, `ActiveProvider`,
+  per-provider `BaseUrl`/`ApiKey`/`TimeoutSeconds = 10`, bound in `FinanceExtension` —
+  properly, unlike the never-bound `NbuRateOptions`); carrier-agnostic `FiscalReceiptRequest`/
+  `FiscalReceiptResult`/`FiscalApiTarget` + `IFiscalProviderService.IssueAsync` in
+  `Services/FiscalApiContracts.cs`; `CheckboxFiscalService` (single-endpoint POST) and
+  `VchasnoCasaFiscalService` (path `api/v1/receipts`) as concrete typed HttpClients forwarded
+  to `IFiscalProviderService` under keyed-DI registrations (`AddKeyedTransient` —
+  `AddKeyedHttpClient` does not exist in this Http-factory version).
+  `ERP.Core/Exceptions/FiscalApiException` — internal only, deliberately NO middleware arm:
+  `FiscalService` converts it to a Failed row. `appsettings.json` `Fiscal` section (empty
+  keys; Checkbox BaseUrl placeholder, VchasnoCasa empty — contracts unconfirmed).
+  **Known limitation:** both provider wire contracts are best-effort placeholders isolated in
+  their files (no keys, docs offline) — replace once agreed with the providers.
+- **28.3.4 DTOs:** `FiscalReceiptDto` (list + details share one shape — the receipt is a
+  summary document, no line items), `FiscalReceiptQuery`; enums numeric (no string converter)
+  per the Крок 5 frontend models; Finance's existing `PagedResult<T>` reused.
+- **28.3.5 service + trigger:** `IFiscalService`/`FiscalService` (IssueReceipt, ReissueReceipt,
+  paged/filtered GetReceipts, GetReceipt). Issue: idempotent via unique OrderId pre-check (a
+  racing duplicate is self-healing — the outbox retry's pre-check finds the inserted row);
+  order loaded via `ISalesService.GetOrderAsync` (amount = TotalAmount, customer name
+  prefilled); provider = `ActiveProvider`; `FiscalApiException` → Failed row + truncated
+  ErrorMessage, never thrown. Reissue: Failed-only guard (400 otherwise), uses the receipt's
+  own provider, best-effort customer name (order-gone tolerated), repeated failure refreshes
+  ErrorMessage and returns 200. New `EventHandlers/OrderStatusChangedCommittedEventHandler`
+  (Finance) filters `NewStatus == "Paid"` → issue; it rethrows unexpected failures on purpose
+  (DB hiccup/missing order) so the outbox retries — unlike the CRM handler, which swallows and
+  relies on reconcile; the Admin outbox endpoints are the fiscal repair path. Registered in
+  `FinanceExtension`. Note: `UpdateOrderPaymentStatusAsync` (invoice-payment path) does NOT
+  fiscalize — the plan's trigger is the logistics Paid transition.
+- **28.3.6 controller:** `FiscalController` at `api/fiscal` with `[Authorize(Roles = "Admin")]`
+  (narrower than delivery): `GET receipts` (filter param named `filter`),
+  `GET receipts/{id:int}`, `POST receipts/{id:int}/reissue`. No request bodies → no validators.
+- **28.3.7 tests:** `FiscalApiStubServer` — one loopback `HttpListener` (stateless, `RCPT-`/
+  `SIGN-` numbered receipts, `RejectIssues` flag); `TestFixture` starts it before the factory
+  and sets the three `Fiscal:*` keys via `UseSetting` (`ActiveProvider=Checkbox`). New
+  `FiscalReceiptTests` (10) + `FiscalAuthTests` (3): issuance on Paid via the outbox (the
+  `DrainOutboxHandler` publishes right after the status PATCH), later transitions don't
+  duplicate, service-level idempotency, provider failure → order stays Paid + Failed row,
+  reissue Failed→Sent, reissue still-down stays Failed, reissue Sent → 400, unknown id → 404,
+  filters/paging, 401/403 matrix (Admin-only). **13 new tests; full suite 337/337** (baseline
+  324 + 13, zero regressions).
+- **28.3.8 docs:** Крок 3 + `FiscalReceiptTests` checkboxes checked in the stage plan (Крок 4's
+  `FiscalReceiptRequestedEvent` sub-item ticked + annotated as satisfied by the existing-event
+  listener); this file; `ERP.API.http` «Fiscal receipts» section. README/AGENTS.md stay for the
+  final stage docs block (no new context — Finance already documented).
+- **GitNexus:** pre-edit impacts — `FinanceDbContext` MEDIUM (9 direct, all additive),
+  `ConfigureFinance` CRITICAL breadth is the same cross-language inference artifact as
+  `ConfigureDelivery` (sole real caller `Program.cs:17`, confirmed by text search); all edits
+  additive.
+- **Next step:** Крок 4 (Sales: Paid→Shipped transition with the delivery-status check,
+  delivery fields on order events). The 28.3.x slices are committed (28.3.1 entity+enums+config
+  → 28.3.2 migration → 28.3.3 options+clients → 28.3.4 DTOs → 28.3.5 service+trigger →
+  28.3.6 controller → 28.3.7 tests → 28.3.8 docs); nothing pushed.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 

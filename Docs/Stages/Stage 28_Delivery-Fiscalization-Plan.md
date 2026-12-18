@@ -65,27 +65,27 @@
 
 ## 🧾 Крок 3. Інтеграція з ПРРО (Checkbox / Вчасно.Каса)
 
-* [ ] Додати сутність `FiscalReceipt`: `Id`, `OrderId` (унікальний), `Provider` (`Checkbox`/`VchasnoCasa`), `ReceiptNumber` (≤100), `FiscalSign?` (≤200), `Amount` (`numeric(14,2)`), `Status` (`Sent`/`Failed`/`Acknowledged`), `ErrorMessage?` (≤2000), `SentAt`, `UpdatedAt`; унікальний індекс `OrderId`.
-* [ ] Створити `IFiscalProviderService` (реалізації `CheckboxFiscalService`, `VchasnoCasaFiscalService`) на `HttpClient`:
+* [x] Додати сутність `FiscalReceipt`: `Id`, `OrderId` (унікальний), `Provider` (`Checkbox`/`VchasnoCasa`), `ReceiptNumber` (≤100), `FiscalSign?` (≤200), `Amount` (`numeric(14,2)`), `Status` (`Sent`/`Failed`/`Acknowledged`), `ErrorMessage?` (≤2000), `SentAt`, `UpdatedAt`; унікальний індекс `OrderId`. (Реалізовано в `ERP.Modules.Finance`: `ReceiptNumber?` — для `Failed`-чека номера ще немає.)
+* [x] Створити `IFiscalProviderService` (реалізації `CheckboxFiscalService`, `VchasnoCasaFiscalService`) на `HttpClient`:
   * Checkbox: `POST` на `https://api.checkbox.ua/` (створення чека, отримання статусу);
   * Вчасно.Каса: відповідні методи API.
   * Таймаут 10 с, логування, українські повідомлення.
-* [ ] `FiscalService`:
+* [x] `FiscalService`:
   * `IssueReceiptAsync(orderId)` — надсилає чек у ПРРО при переході замовлення у `Paid`; зберігає `FiscalReceipt`; при помилці — статус `Failed` + `ErrorMessage`, не блокує замовлення;
-  * `ReissueReceiptAsync(receiptId)` — повторна спроба для неуспівших чеків;
-  * викликається з `SalesService.UpdateOrderStatusAsync` (або через Outbox/подію Stage 23) після коміту переходу в `Paid`.
-* [ ] `FiscalController` (`/api/fiscal/receipts`, `[Authorize(Roles = "Admin")]`):
+  * `ReissueReceiptAsync(receiptId)` — повторна спроба для неуспішних чеків;
+  * викликається з `SalesService.UpdateOrderStatusAsync` (або через Outbox/подію Stage 23) після коміту переходу в `Paid`. (Реалізовано через наявну `OrderStatusChangedCommittedEvent` у outbox — змін у Sales немає.)
+* [x] `FiscalController` (`/api/fiscal/receipts`, `[Authorize(Roles = "Admin")]`):
   * `GET /api/fiscal/receipts?orderId=&status=&provider=&page=&pageSize=` — список чеків;
   * `POST /api/fiscal/receipts/{id}/reissue` — повторна відправка чека;
   * `GET /api/fiscal/receipts/{id}` — деталі чека.
-* [ ] Тести: stub-обробники HTTP, перевірка створення чека при оплаті, повторна відправка, обробка помилки ПРРО без блокування замовлення, 401/403.
+* [x] Тести: stub-обробники HTTP, перевірка створення чека при оплаті, повторна відправка, обробка помилки ПРРО без блокування замовлення, 401/403.
 
 ---
 
 ## 🔌 Крок 4. Інтеграція з трекінгом та оплатою (Sales)
 
 * [ ] `SalesService.UpdateOrderStatusAsync`:
-  * при переході `Pending → Paid` — після коміту публікувати/поставити в Outbox подію для фіскалізації (`FiscalReceiptRequestedEvent`);
+  * [x] при переході `Pending → Paid` — після коміту публікувати/поставити в Outbox подію для фіскалізації (`FiscalReceiptRequestedEvent`); (Виконано в межах Кроку 3: замість окремої події хендлер у `ERP.Modules.Finance` слухає наявну `OrderStatusChangedCommittedEvent` з фільтром `NewStatus == Paid` — Sales змін не потребує.)
   * при переході `Paid → Shipped` — якщо є `TrackingNumber` і статус доставки «Доставлено», замовлення може перейти у `Shipped` (автоматично або вручну).
 * [ ] `OrderCreatedEvent`/`OrderCommittedEvent` (Stage 19/21) можуть носити `DeliveryProviderId`/`DeliveryCost` для синхронізації з Delivery.
 * [ ] `OrderStatusChangedCommittedEvent` (Stage 21) — Delivery слухає перехід у `Shipped` для оновлення статусу відвантаження.
@@ -119,7 +119,7 @@
 ### Backend
 * [x] `DeliveryShipmentTests`: створення ТТН (stub API), повторне створення для одного замовлення (ідемпотентність), список/фільтри, 401/403, неіснуюче замовлення → 404.
 * [x] `DeliveryTrackingTests`: синхронізація статусу (stub API), додавання рядка `ShipmentTracking`, переході «Доставлено» → опціональний `Shipped` для замовлення.
-* [ ] `FiscalReceiptTests`: створення чека при оплаті (stub ПРРО), повторна відправка для `Failed`, обробка помилки ПРРО без блокування замовлення, список/фільтри, 401/403.
+* [x] `FiscalReceiptTests`: створення чека при оплаті (stub ПРРО), повторна відправка для `Failed`, обробка помилки ПРРО без блокування замовлення, список/фільтри, 401/403.
 * [x] `DeliveryAuthTests`: анонім → 401; `WarehouseWorker` не має доступу до запису доставки/фіскалізації; `Admin`/`Manager` мають.
 * [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`NP-`, `UK-`, `RCPT-`), без абсолютних COUNT; stub HTTP без реальних запитів.
 
