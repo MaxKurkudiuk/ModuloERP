@@ -29,6 +29,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
                 InvalidOrderStatusTransitionException => (HttpStatusCode.Conflict, "Invalid status transition."),
                 DuplicateResourceException => (HttpStatusCode.Conflict, "Duplicate resource."),
                 OperationInProgressException => (HttpStatusCode.Conflict, "Operation in progress."),
+                DeliveryApiException => (HttpStatusCode.BadGateway, "Delivery service unavailable."),
                 KeyNotFoundException => (HttpStatusCode.NotFound, "Resource not found."),
                 InvalidOperationException => (HttpStatusCode.BadRequest, "Invalid operation."),
                 _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred."),
