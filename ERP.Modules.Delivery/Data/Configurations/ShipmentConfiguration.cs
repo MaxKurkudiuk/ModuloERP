@@ -12,6 +12,9 @@ public class ShipmentConfiguration : IEntityTypeConfiguration<Shipment>
         entity.Property(e => e.TrackingNumber)
             .HasMaxLength(100);
 
+        entity.Property(e => e.ProviderShipmentId)
+            .HasMaxLength(100);
+
         entity.Property(e => e.Status)
             .HasConversion<string>()
             .HasMaxLength(32)
@@ -19,6 +22,11 @@ public class ShipmentConfiguration : IEntityTypeConfiguration<Shipment>
 
         entity.Property(e => e.Cost)
             .HasPrecision(14, 2);
+
+        entity.Property(e => e.Currency)
+            .IsRequired()
+            .HasMaxLength(3)
+            .HasDefaultValue("UAH");
 
         entity.Property(e => e.CreatedAt)
             .HasColumnType("timestamp with time zone");
@@ -41,6 +49,10 @@ public class ShipmentConfiguration : IEntityTypeConfiguration<Shipment>
         entity.HasIndex(e => e.Status);
         entity.HasIndex(e => e.ProviderId);
         entity.HasIndex(e => e.CreatedAt);
+
+        // SyncAllPendingAsync scans the shipments still waiting for a carrier
+        // answer, newest poll first.
+        entity.HasIndex(e => new { e.Status, e.LastSyncedAt });
 
         // Same-schema parent; providers are only deactivated, so the FK never
         // needs to cascade (SupplierItem pattern).

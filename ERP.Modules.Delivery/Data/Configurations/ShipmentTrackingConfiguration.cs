@@ -12,6 +12,15 @@ public class ShipmentTrackingConfiguration : IEntityTypeConfiguration<ShipmentTr
             .HasConversion<string>()
             .HasMaxLength(32);
 
+        entity.Property(e => e.StatusDescription)
+            .HasMaxLength(500);
+
+        entity.Property(e => e.City)
+            .HasMaxLength(100);
+
+        entity.Property(e => e.Warehouse)
+            .HasMaxLength(200);
+
         entity.Property(e => e.OccurredAt)
             .HasColumnType("timestamp with time zone");
 
