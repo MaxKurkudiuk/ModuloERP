@@ -41,25 +41,25 @@
 > (мінімальний набір) — нижче вони **розширюються** полями зі специфікації (друга
 > міграція `DeliveryDbContext`), а не створюються заново.
 
-* [ ] Додати сутність `DeliveryProvider`: `Id`, `Code` (`NovaPoshta`/`UkrPoshta`), `Name`, `ApiUrl`, `ApiKey?`, `IsActive`, `CreatedAt`, `UpdatedAt`.
-* [ ] Додати сутність `Shipment`: `Id`, `OrderId` (унікальний), `ProviderId`, `ProviderShipmentId?` (ідентифікатор у сервісі доставки), `TrackingNumber` (≤100), `Status` (`Created`/`InTransit`/`Delivered`/`Exception`/`Cancelled`), `Cost` (`numeric(14,2)`), `Currency` (UAH), `CreatedAt`, `UpdatedAt`, `LastSyncedAt?`.
-* [ ] Додати сутність `ShipmentTracking`: `Id`, `ShipmentId`, `Status`, `StatusDescription` (≤500), `City?`, `Warehouse?`, `OccurredAt`, `CreatedAt` (append-only історія статусів).
-* [ ] Створити `INovaPoshtaApiService` / `IUkrposhtaApiService` (або загальну `IDeliveryApiService`) на `HttpClient`:
+* [x] Додати сутність `DeliveryProvider`: `Id`, `Code` (`NovaPoshta`/`UkrPoshta`), `Name`, `ApiUrl`, `ApiKey?`, `IsActive`, `CreatedAt`, `UpdatedAt`.
+* [x] Додати сутність `Shipment`: `Id`, `OrderId` (унікальний), `ProviderId`, `ProviderShipmentId?` (ідентифікатор у сервісі доставки), `TrackingNumber` (≤100), `Status` (`Created`/`InTransit`/`Delivered`/`Exception`/`Cancelled`), `Cost` (`numeric(14,2)`), `Currency` (UAH), `CreatedAt`, `UpdatedAt`, `LastSyncedAt?`.
+* [x] Додати сутність `ShipmentTracking`: `Id`, `ShipmentId`, `Status`, `StatusDescription` (≤500), `City?`, `Warehouse?`, `OccurredAt`, `CreatedAt` (append-only історія статусів).
+* [x] Створити `INovaPoshtaApiService` / `IUkrposhtaApiService` (або загальну `IDeliveryApiService`) на `HttpClient`:
   * Нова Пошта: `GET`/`POST` на `https://api.novaposhta.ua/v2.0/json/` (CreateDocument, GetStatusDocuments, GetSearchSettlements тощо);
   * Укрпошта: відповідні методи API.
   * Таймаут 10 с, логування помилок, українські повідомлення при відмови.
-* [ ] `DeliveryService`:
+* [x] `DeliveryService`:
   * `CreateShipmentAsync(orderId, providerId, senderCity, recipientCity, recipientAddress, recipientPhone, weight, cost)` — створює ТТН у зовнішньому API, зберігає `Shipment` і `ShipmentTracking`, оновлює замовлення (`TrackingNumber`, `ShippingProviderId`, `DeliveryStatus = Created`);
   * `SyncTrackingStatusAsync(shipmentId)` — запитує статус у API, додає рядок у `ShipmentTracking`, оновлює `Shipment.Status`; якщо статус «Доставлено» — опціонально тригерить `OrderStatusChangedCommittedEvent` (Shipped) через Sales/Outbox (Stage 23);
   * `SyncAllPendingAsync()` — фонова або ручна синхронізація всіх активних відвантажень.
-* [ ] `DeliveryController` (`/api/delivery/shipments`, `[Authorize(Roles = "Admin,Manager")]`):
+* [x] `DeliveryController` (`/api/delivery/shipments`, `[Authorize(Roles = "Admin,Manager")]`):
   * `POST /api/delivery/shipments` — створити ТТН для замовлення;
   * `GET /api/delivery/shipments?orderId=&status=&providerId=&page=&pageSize=` — список；
   * `GET /api/delivery/shipments/{id}` — деталі з історією трекінгу;
   * `POST /api/delivery/shipments/{id}/sync` — оновити статус трекінгу;
   * `POST /api/delivery/sync-all` — синхронізація всіх активних відвантажень.
-* [ ] Валідатори: замовлення існує і не має вільного ТТН, провайдер активний, вага > 0, адреси/телефон одержувача обов'язкові, вартість ≥ 0; українські повідомлення.
-* [ ] Тести: stub-обробники HTTP (без реальних запитів до НоваПошта/Укрпошта), перевірка створення ТТН, синхронізація статусу, ідемпотентність, 401/403.
+* [x] Валідатори: замовлення існує і не має вільного ТТН, провайдер активний, вага > 0, адреси/телефон одержувача обов'язкові, вартість ≥ 0; українські повідомлення.
+* [x] Тести: stub-обробники HTTP (без реальних запитів до НоваПошта/Укрпошта), перевірка створення ТТН, синхронізація статусу, ідемпотентність, 401/403.
 
 ---
 
@@ -117,11 +117,11 @@
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `DeliveryShipmentTests`: створення ТТН (stub API), повторне створення для одного замовлення (ідемпотентність), список/фільтри, 401/403, неіснуюче замовлення → 404.
-* [ ] `DeliveryTrackingTests`: синхронізація статусу (stub API), додавання рядка `ShipmentTracking`, переході «Доставлено» → опціональний `Shipped` для замовлення.
+* [x] `DeliveryShipmentTests`: створення ТТН (stub API), повторне створення для одного замовлення (ідемпотентність), список/фільтри, 401/403, неіснуюче замовлення → 404.
+* [x] `DeliveryTrackingTests`: синхронізація статусу (stub API), додавання рядка `ShipmentTracking`, переході «Доставлено» → опціональний `Shipped` для замовлення.
 * [ ] `FiscalReceiptTests`: створення чека при оплаті (stub ПРРО), повторна відправка для `Failed`, обробка помилки ПРРО без блокування замовлення, список/фільтри, 401/403.
-* [ ] `DeliveryAuthTests`: анонім → 401; `WarehouseWorker` не має доступу до запису доставки/фіскалізації; `Admin`/`Manager` мають.
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`NP-`, `UK-`, `RCPT-`), без абсолютних COUNT; stub HTTP без реальних запитів.
+* [x] `DeliveryAuthTests`: анонім → 401; `WarehouseWorker` не має доступу до запису доставки/фіскалізації; `Admin`/`Manager` мають.
+* [x] Усі тести — в колекції `integration`, дельта-підхід, унікальні префікси (`NP-`, `UK-`, `RCPT-`), без абсолютних COUNT; stub HTTP без реальних запитів.
 
 ### Frontend
 * [ ] Спеки на доставку: список відвантажень, створення ТТН, синхронізація трекінгу, деталі, бейджі статусів.

@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 backend scaffold implemented, verified and committed 28.1.1–28.1.5 on 2026-12-18; next: Крок 2 integration)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 backend scaffold committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta integration committed 28.2.1–28.2.7; next: Крок 3 ПРРО)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -54,7 +54,8 @@ browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header
 Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1 backend scaffold
 done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
 order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
-`features/stage-28_delivery-fiscalization`).
+`features/stage-28_delivery-fiscalization`. Крок 2 carrier integration implemented 2026-12-18,
+uncommitted — see below).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 28 — Delivery & fiscalization
@@ -98,9 +99,94 @@ migration in Крок 2) and `DeliveryStatus` as a full-lifecycle enum living in
   numbering convention in `AGENTS.md` and the Крок 2 note that the entities already exist).
   `detect-changes` reported **critical** on every commit — expected width of the additive `Order`
   change, no existing caller touched; the full suite is green.
-- **Next step:** Крок 2 (Nova Poshta / Ukrposhta: second `DeliveryDbContext` migration with the
-  deferred fields, API services on typed HttpClients, `DeliveryService`, `DeliveryController`,
-  stub-HTTP tests).
+- **Next step:** done — Крок 2 (Nova Poshta / Ukrposhta: second `DeliveryDbContext` migration with
+  the deferred fields, API services on typed HttpClients, `DeliveryService`, `DeliveryController`,
+  stub-HTTP tests) shipped 2026-12-18 as commits 28.2.1–28.2.7; see below.
+
+### Крок 2 — Nova Poshta / Ukrposhta integration (2026-12-18, implemented and committed 28.2.1–28.2.7)
+
+User decisions for this step (all recommended options): the order write-back goes through a new
+narrow `ISalesService.UpdateOrderDeliveryAsync` (Sales owns its schema — no `SalesDbContext`
+injection in Delivery); config (`Delivery:<Carrier>:*` via appsettings/User Secrets) is the source
+of truth for keys/endpoints with the entity `ApiKey`/`ApiUrl` columns as per-provider overrides;
+tests run against a local `HttpListener` stub, never the real carriers; providers are seeded in
+the migration and exposed via a read-only `GET /api/delivery/providers`; the «Delivered» → order
+`Shipped` transition is deferred to Крок 4 (step 2 only mirrors delivery fields). Two extra
+decisions: no order-status gate on ТТН creation in the API (UI-level concern, Крок 5), and carrier
+failures map to a new `DeliveryApiException` → **502** (first non-409 custom exception in Core).
+
+- **28.2.1 entities + migration:** `DeliveryProvider` + `ApiUrl` (≤300, required) / `ApiKey?`
+  (≤200) and a unique index on `Code`; `Shipment` + `ProviderShipmentId?` (≤100), `Currency`
+  (≤3, default UAH), `LastSyncedAt?` and a `(Status, LastSyncedAt)` index for the sweep;
+  `ShipmentTracking` + `StatusDescription?` (≤500), `City?` (≤100), `Warehouse?` (≤200).
+  Migration `AddDeliveryIntegrationFields` generated + applied to the dev DB; it also seeds the
+  NovaPoshta/UkrPoshta rows (ApiKey NULL — keys live in configuration; the Ukrposhta `ApiUrl` is
+  an overridable placeholder).
+- **28.2.2 API layer:** `DeliveryOptions` (`SectionName = "Delivery"`, per-carrier
+  `BaseUrl`/`ApiKey`/`TimeoutSeconds = 10`, bound in `DeliveryExtension` — the `CrmOptions`
+  pattern, deliberately not the never-bound `NbuRateOptions`); `INovaPoshtaApiService` /
+  `IUkrposhtaApiService` as typed HttpClients (BaseAddress + timeout from options); carrier-
+  agnostic `DeliveryShipmentRequest`/`DeliveryShipmentResult`/`DeliveryStatusResult` +
+  `DeliveryStatusMapping` (UA/EN keywords) in `Services/DeliveryApiContracts.cs`;
+  `ERP.Core/Exceptions/DeliveryApiException` + middleware arm → 502 "Delivery service unavailable."
+  (title EN, detail UA, like every other arm). **Known limitation:** the NP v2.0 JSON envelope
+  (`apiKey`/`modelName: TrackingDocument`/`calledMethod`/`methodProperties`, `{success, data[],
+  errors[]}`) is best-effort — no key was available to verify against the live API; the
+  Ukrposhta contract is entirely unconfirmed and its payload mapping is isolated in
+  `UkrposhtaApiService.cs` for later replacement.
+- **28.2.3 DTOs + validator:** `CreateShipmentDto`, `ShipmentDto`, `ShipmentDetailsDto`,
+  `ShipmentTrackingDto`, `ShipmentQuery`, `DeliveryProviderDto`, module-local `PagedResult<T>`
+  (per-module convention); `CreateShipmentValidator` with Ukrainian messages (weight > 0, cost ≥ 0,
+  recipient city/address/phone required, length caps).
+- **28.2.4 service + Sales write path:** `IDeliveryService`/`DeliveryService` (CreateShipment,
+  paged/filtered GetShipments, GetShipment with history, SyncTrackingStatus, SyncAllPending,
+  GetProviders). `ISalesService.UpdateOrderDeliveryAsync(orderId, trackingNumber, providerId,
+  cost, deliveryStatus, shippedAt?)` added (additive; null `shippedAt` leaves the value untouched;
+  `OrderDetailsDto` now carries the five delivery fields). Creation flow: read order via
+  `GetOrderAsync` (404 when missing; customer snapshot prefills the recipient name) → unique
+  `OrderId` pre-check (repeat → `DuplicateResourceException` → 409; a concurrent race is caught
+  on Postgres `23505` for `IX_Shipments_OrderId` and also becomes 409) → carrier call (a tracking
+  number/id longer than 100 chars → `DeliveryApiException`/502) → explicit `DeliveryDbContext`
+  transaction (Shipment + first tracking row + Sales mirror + commit; on failure the local rows
+  roll back and the change tracker is cleared — the carrier document may still exist, logged as a
+  warning). Sales saves through its own connection, so the one remaining residual window is a
+  failure after the Sales save (final `SaveChanges`/`Commit`) — documented in code. `ShippedAt`
+  stays NULL on creation: Крок 4 stamps it on the Shipped transition. Sync polls the carrier
+  first, then wraps its tracking row + Sales mirror in a transaction (clearing the change tracker
+  on failure so the sweep cannot persist a rolled-back row) and maps the mirror onto the order
+  without touching `OrderStatus` (Крок 4). Terminal statuses (Delivered/Cancelled) never regress
+  on a stale poll; negative status wording is checked before positive keywords. Sweep skips
+  per-shipment failures. `DeliveryExtension` registers both typed clients and `IDeliveryService`.
+- **28.2.5 controller:** `DeliveryController` at `api/delivery` with class-level
+  `[Authorize(Roles = "Admin,Manager")]`: `POST shipments`, `GET shipments` (filter param named
+  `filter` per the SuppliersController note), `GET shipments/{id:int}`, `POST shipments/{id:int}/
+  sync`, `POST sync-all` (`{ syncedCount }`), `GET providers` (never exposes keys — `hasApiKey`
+  only).
+- **28.2.6 tests:** `DeliveryApiStubServer` — two loopback `HttpListener`s (free ports probed via
+  `TcpListener`), stateless responses (create always answers fresh `NP-`/`UK-` document numbers;
+  status text configurable; `RejectCreates`/`RejectStatusPolls` flip to `success:false`) —
+  statelessness keeps it deterministic under the shared container's unpredictable call order.
+  `TestFixture` starts the stub before the factory, sets the four `Delivery:*` keys via
+  `UseSetting`, stops it on dispose, and gained `GetDeliveryProviderIdAsync(code)`. New
+  `DeliveryShipmentTests` (9), `DeliveryTrackingTests` (8), `DeliveryAuthTests` (3): creation +
+  order mirror (ShippedAt stays null), 409 duplicate, 400 validation, 404 unknown order/shipment,
+  400 unknown provider, 502 carrier rejection leaving no shipment, filters/paging, provider list
+  without key leakage, sync → history + status + mirror («Delivered» does NOT ship the order),
+  negative Ukrainian wording → Exception, stale poll cannot regress Delivered, Ukrposhta path,
+  sync-all delta, 401/403 matrix. **20 new tests; full suite 324/324** (baseline 304 + 20, zero
+  regressions).
+- **28.2.7 docs:** Крок 2 + delivery test-plan checkboxes checked in the stage plan; this file;
+  `ERP.API.http` «Delivery (Stage 28, Крок 2)» section. `README.md` stays for the final stage
+  docs block (per plan).
+- **GitNexus:** pre-edit impacts — `ISalesService` LOW (4 direct), `ExceptionHandlingMiddleware`
+  LOW, `SalesService`/`TestFixture`/`Shipment` UNKNOWN → confirmed by text search (module/tests
+  only); `ConfigureDelivery` CRITICAL is a cross-language inference artifact — the sole real
+  caller is `Program.cs:20`; all edits additive. `DeliveryService`/`DeliveryStatusMapping` are
+  new symbols (not in the index yet) — callers confirmed by text search (DI/controller/
+  tests, and the two carrier clients).
+- **Next step:** Крок 3 (ПРРО: Checkbox / Вчасно.Каса). The 28.2.x slices are committed
+  (28.2.1 entities+migration → 28.2.2 API clients → 28.2.3 DTOs+validator → 28.2.4 service+Sales →
+  28.2.5 controller → 28.2.6 tests → 28.2.7 docs); nothing pushed.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
