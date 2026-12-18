@@ -26,4 +26,17 @@ public class CreateOrderDto
     /// </summary>
     [Range(1, int.MaxValue, ErrorMessage = "Оберіть склад для відвантаження.")]
     public int WarehouseId { get; set; }
+
+    /// <summary>
+    /// Stage 28 (Крок 5): optional delivery prefill. ShippingProviderId points
+    /// at delivery."DeliveryProviders" (plain int, no cross-schema FK) and
+    /// DeliveryCost is the shipping amount the manager expects to pay. The ТТН
+    /// itself is created later (after Paid) through ERP.Modules.Delivery, where
+    /// both values may be overwritten. The provider id is a plain memo: its
+    /// existence/active state is deliberately NOT checked here (Sales must not
+    /// depend on Delivery); CreateShipmentAsync re-validates the carrier.
+    /// </summary>
+    public int? ShippingProviderId { get; set; }
+
+    public decimal? DeliveryCost { get; set; }
 }

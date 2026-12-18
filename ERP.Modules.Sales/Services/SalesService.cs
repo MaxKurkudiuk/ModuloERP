@@ -73,6 +73,10 @@ public class SalesService(
                 TotalAmount = quote.TotalAmount,
                 Status = OrderStatus.Pending,
                 WarehouseId = dto.WarehouseId,
+                // Stage 28 (Крок 5): optional delivery prefill; the ТТН created
+                // later through ERP.Modules.Delivery may overwrite both.
+                ShippingProviderId = dto.ShippingProviderId,
+                DeliveryCost = dto.DeliveryCost ?? 0m,
             };
 
             foreach (var line in lines)

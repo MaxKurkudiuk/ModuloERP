@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Entities;
+using ERP.Modules.Delivery.Enums;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Inventory.Entities;
 using ERP.Modules.Sales.Data;
@@ -90,5 +91,95 @@ public class SuccessfulSaleTests
                 && m.Type == StockMovementType.Outbound);
         Assert.Equal(3, logged.Quantity);
         Assert.Equal($"Замовлення #{created.Id}", logged.CreatedBy);
+    }
+
+    [Fact]
+    public async Task CreateOrder_WithDeliveryPrefill_PersistsProviderAndCost()
+    {
+        var client = _fixture.Client;
+        var token = await _fixture.LoginAsManagerAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Arrange: own catalog item, warehouse and stock (unique codes).
+        int itemId;
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var item = new CoreItem
+            {
+                Code = $"TEST-DLV-{Guid.NewGuid():N}",
+                Name = "Test item",
+                Type = "Product",
+                BasePrice = 100m,
+            };
+            core.Items.Add(item);
+            await core.SaveChangesAsync();
+            itemId = item.Id;
+        }
+
+        var warehouseResponse = await client.PostAsJsonAsync(
+            "/api/warehouses", new { name = $"Test WH {Guid.NewGuid():N}", location = "Test" });
+        warehouseResponse.EnsureSuccessStatusCode();
+        var warehouseId = (await warehouseResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetInt32();
+
+        var stockResponse = await client.PostAsJsonAsync(
+            "/api/stocks/adjust", new { warehouseId, itemId, quantity = 5 });
+        stockResponse.EnsureSuccessStatusCode();
+
+        // Act: an order with the optional delivery prefill (Stage 28 Крок 5).
+        // The provider id comes from the seeded registry row - auto-increment
+        // ids are environment-dependent, so no hard-coded literal here.
+        var providerId = await _fixture.GetDeliveryProviderIdAsync(DeliveryProviderCode.NovaPoshta);
+        var customerId = await _fixture.CreateCustomerAsync($"Покупець {Guid.NewGuid():N}");
+        var orderResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerId,
+            redeemPoints = 0,
+            items = new[] { new { itemId, quantity = 2 } },
+            shippingProviderId = providerId,
+            deliveryCost = 150.50m,
+        });
+
+        Assert.Equal(HttpStatusCode.Created, orderResponse.StatusCode);
+        var created = await orderResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(providerId, created.GetProperty("shippingProviderId").GetInt32());
+        Assert.Equal(150.50m, created.GetProperty("deliveryCost").GetDecimal());
+
+        // An order without the prefill keeps the defaults: no provider, zero cost.
+        var plainResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerId,
+            redeemPoints = 0,
+            items = new[] { new { itemId, quantity = 1 } },
+        });
+        Assert.Equal(HttpStatusCode.Created, plainResponse.StatusCode);
+        var plain = await plainResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, plain.GetProperty("shippingProviderId").ValueKind);
+        Assert.Equal(0m, plain.GetProperty("deliveryCost").GetDecimal());
+
+        // The optional prefill is validated only when sent: 0 / negative
+        // values are rejected with 400 instead of being stored.
+        var badProviderResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerId,
+            redeemPoints = 0,
+            items = new[] { new { itemId, quantity = 1 } },
+            shippingProviderId = 0,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badProviderResponse.StatusCode);
+
+        var badCostResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            warehouseId,
+            customerId,
+            redeemPoints = 0,
+            items = new[] { new { itemId, quantity = 1 } },
+            deliveryCost = -1m,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badCostResponse.StatusCode);
     }
 }
