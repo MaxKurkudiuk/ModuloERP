@@ -141,6 +141,9 @@ Backend integration tests need Docker running. Frontend tests use Vitest through
 - **Do not commit without explicit approval.** Prepare the change, summarize exactly what
   will go into the commit, and wait for the user's go-ahead before running `git commit`.
   This applies to every commit, including docs-only and "obvious" ones.
+- **Run the review subagent before committing a completed plan step.** When a step from
+  `Docs/Stages/` is fully implemented, launch the `review` subagent on the changes and
+  address its findings before preparing the commits.
 - **Break large changes into small, logical commits — at most 5–10 files per commit.**
   If a task touches more files, split it by layer or concern (e.g. entity + configuration,
   service, controller, tests, docs) and land each slice as its own commit so every commit
