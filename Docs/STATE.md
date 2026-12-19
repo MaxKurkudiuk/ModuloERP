@@ -416,6 +416,27 @@ re-run earlier the same session).
   receipt on Paid, idempotent reissue, ПРРО failure not blocking the order, dark-theme check) —
   backend `--launch-profile https` + `npm start`; after that Stage 28 is closed.
 
+### Frontend toolchain repair + npm audit (2026-12-19, commits `e93b28c` + docs)
+
+- **Startup breakage:** `ng serve` died with «@angular/build supports Angular versions
+  ^22.0.0, but detected 21.2.25» — `node_modules` had drifted from `package-lock.json`
+  (`@angular/cli`/`@angular/build` 22.3.2 installed without the lockfile, exactly the
+  versions `npm audit fix --force` would install). Repaired with `npm ci` (restore from the
+  lockfile); `ng build` + `ng serve` green again. **Never run `npm audit fix --force` in this
+  repo** — it drags in the Angular 22 migration (AGENTS.md pins Angular 21).
+- **Safe audit fix applied** (`e93b28c`, lockfile-only): 29 → 18 advisories; fixed the
+  critical `cross-spawn` (Windows command injection), `body-parser` DoS, the vitest/vite-
+  test chain and `@hono/node-server`, and moved `@angular/cli` 21.2.25 → 21.2.34. Verified:
+  frontend **627/627** (74 files) + `ng build` clean after the change.
+- **Remaining 18 are all dev-only** (`npm audit --omit=dev` → 0; production bundle clean)
+  and pinned to the Angular 21 toolchain: `vite` (critical — network-exposed dev-server RCE;
+  mitigated, `ng serve` binds localhost), `undici`, `semver`, `css-what`, `minimatch` need
+  `@angular/build|cli@22.3.2`; `glob`/`tar` are reported safely fixable but blocked by
+  pacote range conflicts. All resolve with the eventual Angular 22 migration — a separate
+  decision, not Stage 28 scope.
+- **Next step:** unchanged — manual browser E2E (prerequisites done by the user 2026-12-19:
+  Docker, migrations, secrets, seed users; frontend now starts).
+
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
 ### Step 1 — backend libraries and generators (2026-12-15)
