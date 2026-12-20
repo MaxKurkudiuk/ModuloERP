@@ -31,6 +31,7 @@
     <ProjectReference Include="..\ERP.Modules.Finance\ERP.Modules.Finance.csproj" />
     <ProjectReference Include="..\ERP.Modules.Purchasing\ERP.Modules.Purchasing.csproj" />
     <ProjectReference Include="..\ERP.Modules.CRM\ERP.Modules.CRM.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Delivery\ERP.Modules.Delivery.csproj" />
   </ItemGroup>
 
 </Project>

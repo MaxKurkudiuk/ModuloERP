@@ -33,6 +33,15 @@ public class Order
     // (обробить майбутній модуль Finance; Sales грошима не займається).
     public bool RefundRequired { get; set; }
 
+    // Stage 28: заповнює ERP.Modules.Delivery при створенні/синхронізації ТТН.
+    // ShippingProviderId - посилання на delivery."DeliveryProviders" (plain int,
+    // без FK між схемами); DeliveryCost = 0, доки доставка не оформлена.
+    public string? TrackingNumber { get; set; } // ≤100
+    public int? ShippingProviderId { get; set; }
+    public DateTime? ShippedAt { get; set; }
+    public decimal DeliveryCost { get; set; } // numeric(14,2)
+    public DeliveryStatus DeliveryStatus { get; set; } = DeliveryStatus.None;
+
     // Навігаційна властивість до позицій цього замовлення всередині модуля
     public List<OrderItem> Items { get; set; } = new();
 }

@@ -253,6 +253,24 @@ Authorization: Bearer {{token}}
   ]
 }
 
+### Order with an optional delivery prefill (Stage 28; both fields are validated
+# only when sent: shippingProviderId > 0, deliveryCost >= 0. The carrier registry
+# is GET /api/delivery/providers; the ТТН may overwrite these values later)
+POST {{ERP.API_HostAddress}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "warehouseId": 1,
+  "customerId": 1,
+  "redeemPoints": 0,
+  "items": [
+    { "itemId": 1, "quantity": 2 }
+  ],
+  "shippingProviderId": 1,
+  "deliveryCost": 120
+}
+
 ### Orders filtered by customer (used by the CRM customer card)
 GET {{ERP.API_HostAddress}}/api/orders?customerId=1
 Accept: application/json
@@ -426,4 +444,72 @@ Authorization: Bearer {{token}}
 
 ### Unknown or missing format -> 400 ValidationProblem
 GET {{ERP.API_HostAddress}}/api/stocks/movements/export?format=pdf
+Authorization: Bearer {{token}}
+
+### --- Delivery (Stage 28, Крок 2) ---
+# Admin/Manager only (401 anonymous, 403 WarehouseWorker). Carrier keys come
+# from configuration: set "Delivery:NovaPoshta:ApiKey" / "Delivery:Ukrposhta:
+# ApiKey" via User Secrets; without a key the create/sync calls answer 502
+# with a Ukrainian detail. Provider ids: 1 = Nova Poshta, 2 = Ukrposhta (seeded
+# by the AddDeliveryIntegrationFields migration). ShipmentStatus is numeric:
+# 0 Created, 1 InTransit, 2 Delivered, 3 Exception, 4 Cancelled.
+
+### Create a ТТН for an order (one shipment per order; repeat -> 409)
+POST {{ERP.API_HostAddress}}/api/delivery/shipments
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "orderId": 1,
+  "providerId": 1,
+  "senderCity": "Львів",
+  "recipientCity": "Київ",
+  "recipientAddress": "вул. Хрещатик, 1",
+  "recipientPhone": "+380501112233",
+  "weightKg": 1.5,
+  "cost": 120
+}
+
+### Shipments list (filters: orderId, providerId, status, page, pageSize)
+GET {{ERP.API_HostAddress}}/api/delivery/shipments?orderId=1&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Shipment details with the tracking history (newest first; unknown id -> 404)
+GET {{ERP.API_HostAddress}}/api/delivery/shipments/1
+Authorization: Bearer {{token}}
+
+### Sync one shipment's status from the carrier (appends a tracking row and
+# mirrors the status onto the order's delivery fields)
+POST {{ERP.API_HostAddress}}/api/delivery/shipments/1/sync
+Authorization: Bearer {{token}}
+
+### Sync every shipment still waiting for a carrier answer (returns syncedCount)
+POST {{ERP.API_HostAddress}}/api/delivery/sync-all
+Authorization: Bearer {{token}}
+
+### Carrier registry (never exposes API keys; hasApiKey shows readiness)
+GET {{ERP.API_HostAddress}}/api/delivery/providers
+Authorization: Bearer {{token}}
+
+### --- Fiscal receipts (Stage 28, Крок 3) ---
+# Admin only (401 anonymous, 403 Manager/WarehouseWorker). Receipts are issued
+# automatically (outbox handler) when an order moves to Paid; this API lists
+# them and retries the Failed ones. Keys come from configuration: set
+# "Fiscal:Checkbox:ApiKey" / "Fiscal:VchasnoCasa:ApiKey" via User Secrets;
+# "Fiscal:ActiveProvider" (Checkbox/VchasnoCasa) selects the provider for new
+# receipts. A failed reissue answers 200 with the refreshed Failed row (the
+# outcome is data), reissuing Sent/Acknowledged -> 400. FiscalReceiptStatus is
+# numeric: 0 Sent, 1 Failed, 2 Acknowledged; FiscalProvider: 0 Checkbox,
+# 1 VchasnoCasa.
+
+### Receipts list (filters: orderId, provider, status, page, pageSize)
+GET {{ERP.API_HostAddress}}/api/fiscal/receipts?orderId=1&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Receipt details (unknown id -> 404)
+GET {{ERP.API_HostAddress}}/api/fiscal/receipts/1
+Authorization: Bearer {{token}}
+
+### Reissue a Failed receipt through the provider recorded on it
+POST {{ERP.API_HostAddress}}/api/fiscal/receipts/1/reissue
 Authorization: Bearer {{token}}

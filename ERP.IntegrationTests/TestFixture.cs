@@ -7,6 +7,8 @@ using ERP.Modules.Analytics.Data;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
+using ERP.Modules.Delivery.Data;
+using ERP.Modules.Delivery.Enums;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
@@ -39,9 +41,24 @@ public class TestFixture : IAsyncLifetime
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
 
+    /// <summary>
+    /// Stage 28: local carrier API stub. Tests must never reach the real
+    /// Nova Poshta / Ukrposhta endpoints, so both BaseUrls point here.
+    /// </summary>
+    public DeliveryApiStubServer DeliveryStub { get; } = new();
+
+    /// <summary>
+    /// Stage 28 step 3: local ПРРО API stub. Tests must never reach the real
+    /// Checkbox / Вчасно.Каса endpoints, so the Fiscal BaseUrls point here.
+    /// </summary>
+    public FiscalApiStubServer FiscalStub { get; } = new();
+
     public async Task InitializeAsync()
     {
         await _db.StartAsync();
+        // Must be up before the factory reads the Delivery:* / Fiscal:* BaseUrls.
+        await DeliveryStub.StartAsync();
+        await FiscalStub.StartAsync();
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -65,6 +82,17 @@ public class TestFixture : IAsyncLifetime
             // Stage 23: keep the outbox polling loop out of the test run; the
             // suites call OutboxProcessor.RunOnceAsync() explicitly.
             builder.UseSetting("Outbox:Enabled", "false");
+            // Stage 28: carrier APIs point at the local stub; fixed test keys
+            // so DeliveryService never trips its "key not configured" guard.
+            builder.UseSetting("Delivery:NovaPoshta:BaseUrl", DeliveryStub.NovaPoshtaUrl);
+            builder.UseSetting("Delivery:NovaPoshta:ApiKey", "test-np-key");
+            builder.UseSetting("Delivery:Ukrposhta:BaseUrl", DeliveryStub.UkrposhtaUrl);
+            builder.UseSetting("Delivery:Ukrposhta:ApiKey", "test-uk-key");
+            // Stage 28 step 3: the ПРРО API points at the local stub with a
+            // fixed test key; Checkbox is the active provider for the run.
+            builder.UseSetting("Fiscal:ActiveProvider", "Checkbox");
+            builder.UseSetting("Fiscal:Checkbox:BaseUrl", FiscalStub.Url);
+            builder.UseSetting("Fiscal:Checkbox:ApiKey", "test-fiscal-key");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -76,6 +104,9 @@ public class TestFixture : IAsyncLifetime
         // CRM goes before Sales: the Sales migration backfills crm tables.
         await services.GetRequiredService<CrmDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
+        // Stage 28: delivery schema; ordered after Sales per the stage plan
+        // (no FK dependency - Shipment.OrderId is a plain int).
+        await services.GetRequiredService<DeliveryDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<FinanceDbContext>().Database.MigrateAsync();
         await services.GetRequiredService<PurchasingDbContext>().Database.MigrateAsync();
         // Analytics goes last: its read models project the source schemas.
@@ -122,7 +153,21 @@ public class TestFixture : IAsyncLifetime
     {
         Client.Dispose();
         await Factory.DisposeAsync();
+        await DeliveryStub.DisposeAsync();
+        await FiscalStub.DisposeAsync();
         await _db.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Resolves a seeded carrier's id (NovaPoshta/UkrPoshta rows are inserted
+    /// by the AddDeliveryIntegrationFields migration) for delivery tests.
+    /// </summary>
+    public async Task<int> GetDeliveryProviderIdAsync(DeliveryProviderCode code)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DeliveryDbContext>();
+        var provider = await db.DeliveryProviders.SingleAsync(p => p.Code == code);
+        return provider.Id;
     }
 
     public async Task<string> LoginAsManagerAsync()

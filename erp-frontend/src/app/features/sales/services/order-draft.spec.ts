@@ -73,4 +73,32 @@ describe('order draft storage', () => {
 
     expect(loadDraft()).toEqual(empty);
   });
+
+  it('round-trips the optional delivery prefill fields', () => {
+    const value = draft({ shippingProviderId: 1, deliveryCost: 150 });
+
+    saveDraft(value);
+
+    expect(loadDraft()).toEqual(value);
+    expect(loadDraft()?.shippingProviderId).toBe(1);
+    expect(loadDraft()?.deliveryCost).toBe(150);
+  });
+
+  it('accepts a draft without the delivery fields (older build)', () => {
+    // The base helper predates the Stage 28 delivery keys.
+    saveDraft(draft());
+
+    expect(loadDraft()).not.toBeNull();
+    expect(loadDraft()?.shippingProviderId).toBeUndefined();
+  });
+
+  it('rejects a delivery field with the wrong type', () => {
+    localStorage.setItem(
+      ORDER_DRAFT_KEY,
+      JSON.stringify({ ...draft(), shippingProviderId: 'fast' }),
+    );
+
+    expect(loadDraft()).toBeNull();
+    expect(localStorage.getItem(ORDER_DRAFT_KEY)).toBeNull();
+  });
 });

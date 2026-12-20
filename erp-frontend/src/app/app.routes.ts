@@ -33,6 +33,12 @@ export const routes: Routes = [
           import('./features/sales/sales.routes').then((m) => m.SALES_ROUTES),
       },
       {
+        path: 'delivery',
+        // Stage 28 Крок 5: shipments and carriers (Admin/Manager on the API).
+        loadChildren: () =>
+          import('./features/delivery/delivery.routes').then((m) => m.DELIVERY_ROUTES),
+      },
+      {
         path: 'crm',
         loadChildren: () =>
           import('./features/crm/crm.routes').then((m) => m.CRM_ROUTES),
@@ -61,6 +67,14 @@ export const routes: Routes = [
         path: 'purchasing',
         loadChildren: () =>
           import('./features/purchasing/purchasing.routes').then((m) => m.PURCHASING_ROUTES),
+      },
+      {
+        path: 'fiscal',
+        // Stage 28 Крок 5: fiscal receipts are Admin-only; the API enforces
+        // the same rule, the guard keeps the lazy chunk away from other roles.
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('./features/fiscal/fiscal.routes').then((m) => m.FISCAL_ROUTES),
       },
       {
         path: 'admin',

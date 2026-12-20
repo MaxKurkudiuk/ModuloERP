@@ -16,6 +16,7 @@ public static class MediatRExtension
                 typeof(ERP.Modules.Finance.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Purchasing.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.CRM.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.Delivery.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Analytics.AssemblyMarker).Assembly);
 
             // Stage 12.1: automatic audit trail. The open behavior covers future

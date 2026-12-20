@@ -4,7 +4,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-27 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons — still in-process, with no external broker until the Stage 30–38 migration).
+> **Status:** Stages 1-28 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons, Nova Poshta / Ukrposhta carrier integration (ТТН creation, tracking sync/sweep, order delivery mirror) and ПРРО fiscalization (Checkbox / Вчасно.Каса receipts issued on the committed `Paid` transition) with `/delivery` and `/fiscal` frontend pages — still in-process, with no external broker until the Stage 30–38 migration).
 
 ## Tech Stack
 
@@ -19,9 +19,10 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 | Frontend | Angular 21 (standalone components, routing, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Charts | Chart.js 4 + ng2-charts 10 behind the shared theme-aware `UiChart` (Stage 24) |
 | File generation | QuestPDF (Community licence) for the PDF invoice; EPPlus (non-commercial licence) for .xlsx/.csv stock-movement export (Stage 27) |
+| External integrations | Typed `HttpClient` clients for Nova Poshta / Ukrposhta (ТТН + tracking) and Checkbox / Вчасно.Каса (ПРРО receipts), stubbed with loopback `HttpListener` servers in tests (Stage 28) |
 | Styling | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + class-based dark theme (`.dark` on `<html>`, persisted in Local Storage) |
-| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 520 tests passing at Stage 27) |
-| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (304 tests passing at Stage 27) |
+| Frontend tests | Vitest via `ng test` (colocated `*.spec.ts`, 627 tests passing at Stage 28) |
+| Backend tests | `ERP.IntegrationTests` - HTTP-level tests over shared Testcontainers PostgreSQL (344 tests passing at Stage 28) |
 
 ## Architecture
 
@@ -30,17 +31,19 @@ Modular monolith. `ERP.API` is the host; business logic lives in module class li
 ```text
 ModuloERP/
 ├── ERP.API/                 # Host: Program.cs, DI extensions, Controllers, Middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Stage 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
-│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Stage 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Fiscal (Admin receipts list/details/reissue, Stage 28), Delivery (shipments/sync/providers, Stage 28), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, DeliveryExtension (typed carrier clients + options, Stage 28), PurchasingExtension, CrmExtension, MediatR extension
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, DeliveryApiException → 502, KeyNotFoundException → 404, InvalidOperationException → 400)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, stock-movement export (EPPlus, Stage 27), order + receipt event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
-├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
-│   └── Data/Migrations/     # InitialSales + cancel-compensation migrations
-├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, PDF invoice service (QuestPDF, Stage 27), validators
-│   └── Data/Migrations/     # InitialFinance migration
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired, delivery mirror: TrackingNumber/ShippingProviderId/ShippedAt/DeliveryCost/DeliveryStatus), DTOs, SalesService (status transitions, cancel compensation, UpdateOrderDeliveryAsync for Delivery), validators
+│   └── Data/Migrations/     # InitialSales + cancel-compensation + AddDeliveryFieldsToOrders migrations
+├── ERP.Modules.Delivery/    # DeliveryDbContext (schema: delivery), DeliveryProvider, Shipment (unique OrderId), ShipmentTracking (append-only), Nova Poshta / Ukrposhta typed clients, DeliveryService (ТТН creation, tracking sync/sweep), OrderStatusChangedCommitted listener (Stage 28)
+│   └── Data/Migrations/     # InitialDelivery + AddDeliveryIntegrationFields migrations (seeds the two providers)
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, FiscalReceipt (ПРРО), invoice sync + NBU rate services, PDF invoice service (QuestPDF, Stage 27), Checkbox / Вчасно.Каса typed clients + fiscal handler on the committed Paid transition (Stage 28), validators
+│   └── Data/Migrations/     # InitialFinance + AddFiscalReceipts migrations
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
 ├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22)
@@ -48,7 +51,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
-├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
+├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
@@ -62,9 +65,10 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 |---|---|---|
 | `core` | `"Users"` (unique email, role/status stored as strings), `"Items"` (universal catalog: SKU `Code` unique, `Name` ≤ 255, `BasePrice` precision 10,2), `"OutboxMessages"` (transactional outbox: `Type` = full CLR event name, `Payload` JSON, `ProcessedAt?`, `Retries`/`MaxRetries`, `Error?`, `OccurredAt`; `ProcessedAt` DESC + `OccurredAt` indexes, no cross-schema FK) | `CoreDbContext` |
 | `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, logical `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (append-only journal: item, qty delta, type Inbound/Outbound/Transfer, from/to warehouse, `CreatedBy`, nullable `Reference` such as `PO-{id}` for purchase receipts; warehouse links `Restrict` so history outlives warehouses) | `InventoryDbContext` |
-| `sales` | `"Orders"` (string `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` logical reference to `crm."Customers"`, `CustomerName`/`CustomerPhone` snapshots, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
-| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
+| `sales` | `"Orders"` (string `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` logical reference to `crm."Customers"`, `CustomerName`/`CustomerPhone` snapshots, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`, delivery mirror: `TrackingNumber?` (≤100, unique filtered index), `ShippingProviderId?` (plain int → `delivery."DeliveryProviders"`, no FK), `ShippedAt?`, `DeliveryCost` numeric(14,2), string `DeliveryStatus` (None/Created/InTransit/Delivered/Exception/Cancelled)), `"OrderItems"` (historical `BasePrice` snapshot, cascade delete) | `SalesDbContext` |
+| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, cascade from Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, `SourceKey?` unique, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date unique with CurrencyCode, `Source`, `FetchedAt`), `"FiscalReceipts"` (unique `OrderId` logical reference to `sales."Orders"`, string `Provider` Checkbox/VchasnoCasa + `Status` Sent/Failed/Acknowledged, `ReceiptNumber?` (null while Failed), `FiscalSign?`, `Amount` numeric(14,2), `ErrorMessage?` ≤2000, `SentAt`/`UpdatedAt`) | `FinanceDbContext` |
 | `purchasing` | `"Suppliers"` (`Code` upper-case unique, contact/terms fields, `Currency`, `IsActive` soft-delete flag), `"SupplierItems"` (price list per supplier/item: `UnitCost` numeric(14,2), `MinOrderQuantity`, inherited `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, supplier/warehouse ids, `ExpectedDeliveryDate` date, totals numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + code/name snapshot, `Quantity`, `UnitCost`, `LineTotal`, cascade from orders), `"ReorderRules"` (unique `WarehouseId`+`ItemId`, `MinQuantity` threshold, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
+| `delivery` | `"DeliveryProviders"` (`Code` unique NovaPoshta/UkrPoshta, `Name`, `ApiUrl` (config can override), `ApiKey?` (config is the source of truth; per-row override), `IsActive`; seeded with the two carriers), `"Shipments"` (unique `OrderId` — one ТТН per order, `ProviderId` FK Restrict within schema, `ProviderShipmentId?`, `TrackingNumber?` (≤100, unique filtered index), string `Status` Created/InTransit/Delivered/Exception/Cancelled, `Cost` numeric(14,2), `Currency` default UAH, `LastSyncedAt?`; `(Status, LastSyncedAt)` index for the sweep), `"ShipmentTracking"` (append-only carrier history: string `Status`, `StatusDescription?`/`City?`/`Warehouse?`, `OccurredAt`; cascade from Shipments) | `DeliveryDbContext` |
 | `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` from `crm."CustomerCodeSeq"`, name/phone/email/address, `Status` Active/Inactive/Blocked, LTV/RFM metrics), `"CustomerInteractions"` (append-only timeline), `"CustomerOrders"` (per-order projection: amount, `Status` mirroring Sales, revenue date — unique `OrderId`), `"LoyaltyAccounts"` (1:1 customer, points balance, tier, `xmin` concurrency), `"LoyaltyTransactions"` (append-only ledger, unique `(OrderId, Type)`), `"DiscountRules"` (tier/segment targeting, percent or fixed value) | `CrmDbContext` |
 | `analytics` | `"ItemReadModels"` (catalog snapshot: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (unique `(WarehouseId, ItemId)`, current quantity + snapshot names), `"StockMovementReadModels"` (`MovementId` = source journal id, append-only, type/from/to/date), `"OrderReadModels"` (status/totals/customer snapshot), `"ProjectionCheckpoints"` (per projection: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`) | `AnalyticsDbContext` |
 
@@ -221,7 +225,50 @@ straight from the browser:
   requires paid keys. `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 to clear the NU1903
   advisory pulled in by the new packages.
 
-## Implemented so far (Stages 1–27)
+### Delivery & fiscalization (Stage 28)
+
+Carrier and ПРРО integrations live behind typed `HttpClient`s; every wire contract is
+stubbed in tests with loopback `HttpListener` servers, never the real services:
+
+- **Carriers (Nova Poshta / Ukrposhta)** — `ERP.Modules.Delivery` owns the `delivery`
+  schema (`DeliveryProviders` seeded by migration, `Shipments` with a unique `OrderId`,
+  append-only `ShipmentTracking`). `POST /api/delivery/shipments` (Admin/Manager) creates
+  the ТТН at the carrier and mirrors `TrackingNumber`/`ShippingProviderId`/`DeliveryCost`/
+  `DeliveryStatus = Created` onto the order in one explicit transaction; a repeat is 409,
+  a carrier failure is 502 (`DeliveryApiException`) and stores nothing. `.../sync` and
+  `sync-all` poll carrier statuses, append tracking rows and refresh the order mirror;
+  terminal statuses never regress. When the carrier reports `Delivered`, the sync
+  best-effort ships the order (`Paid → Shipped`, stamping `ShippedAt`); the committed
+  `Shipped` transition is delivered back to Delivery through the outbox, which advances
+  the shipment `Created → InTransit` locally (no carrier call, no tracking rows).
+  **Known limitation:** the NP v2.0 JSON envelope and the entire Ukrposhta contract are
+  best-effort placeholders (no keys available to verify); the mapping is isolated per
+  carrier for later replacement.
+- **ПРРО (Checkbox / Вчасно.Каса)** — `finance."FiscalReceipts"` (unique `OrderId`). The
+  Finance outbox handler filters `OrderStatusChangedCommittedEvent` to `NewStatus == Paid`
+  and issues a receipt with the configured `Fiscal:ActiveProvider`; a provider failure
+  stores a `Failed` row with the error message and never blocks the order. Admin
+  `POST /api/fiscal/receipts/{id}/reissue` retries through the receipt's own provider: a
+  repeated refusal answers 200 with the refreshed `Failed` row (the outcome is data),
+  reissuing `Sent`/`Acknowledged` is 400. **Known limitation:** both provider wire
+  contracts are unconfirmed placeholders isolated in their files.
+- **Configuration** — keys never live in the repo: `Delivery:<Carrier>:BaseUrl/ApiKey/
+  TimeoutSeconds` and `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:
+  ActiveProvider` via `appsettings.json` placeholders + User Secrets. `GET
+  /api/delivery/providers` never exposes keys (only `hasApiKey` readiness).
+- **Frontend** — `/delivery` (Admin/Manager sidebar link «📬 Доставка»): shipment list
+  with carrier/status filters, the «Створити ТТН» modal (Paid orders only, recipient
+  snapshot prefill), sync-all, and a details page with the tracking history; `/fiscal`
+  (Admin-only, behind `adminGuard`, sidebar «💳 Фіскалізація»): receipt list with
+  provider/status filters and «Перевідправити» for `Failed` rows. The Sales order list
+  shows the delivery column (tracking number + status badge) with «Створити ТТН» for Paid
+  orders, and the order-create form accepts an optional carrier + shipping cost (both may
+  be overwritten later by the ТТН).
+- **Dependencies** — Stage 28 builds on Stage 19 (invoices/order statuses), Stage 21
+  (`OrderStatusChangedCommittedEvent`) and Stage 23 (the outbox that reliably delivers the
+  fiscalization/tracking events); it introduces no payment business rules of its own.
+
+## Implemented so far (Stages 1–28)
 
 | Stage | What was built |
 |---|---|
@@ -252,6 +299,7 @@ straight from the browser:
 | 25. Admin UI (users + outbox) | `UserStatus.Blocked` + blocked-login 403 and `UserAdminService` in Core, Admin-only `UsersController` (`GET /api/users` paged with search/status/role filters, `GET /api/users/{id}`, `PATCH .../activate\|block\|unblock\|role` plus a unified `.../status`; self-block/self-role-change → 400, unknown id → 404). Lazy `/admin` area behind `adminGuard` (anonymous → login with `returnUrl`, other roles → dashboard) with the Admin-only «Користувачі»/«Черга повідомлень» sidebar links. `/admin/users` supports activation, blocking/unblocking, role changes in a modal, a read-only self row, filters and paging; `/admin/outbox` shows counters, a processed filter, payload viewer and retry/process-now/cleanup over the Stage 23 endpoints. Tests: 10 `UserAdminTests`, 4 guard tests, 12 `UserList` + 11 `OutboxList` specs; 295 backend / 480 frontend tests green |
 | 26. Sales OrderCreate UX | Shared `UiAutocomplete` (local case-insensitive name/SKU filtering, ↑/↓/Enter/Esc, outside-click close, disabled out-of-stock options) replaces the product `<select>` on `/sales/create`; each row shows the code/name/price and a per-warehouse stock hint, and already-added products are excluded. The form is persisted to Local Storage (`moduloerp:order-create-draft`, 300 ms debounce: warehouse, customer id, redeemed points, item ids/quantities, `savedAt`) and restored on open with a Ukrainian notice, reloaded stocks/quote and an «Очистити чернетку» action; corrupted JSON is discarded, an empty form removes the key, and a successful save clears it before redirecting. Tests: 11 `UiAutocomplete` + 6 `order-draft` + new `OrderCreate` cases; 508 frontend tests green, backend unchanged, manual browser E2E passed 2026-12-15 |
 | 27. File generation | QuestPDF renders the Ukrainian A4 invoice PDF (`GET /api/finance/invoices/{id}/pdf`; 404 unknown) from the immutable invoice snapshot, and EPPlus exports the stock-movement journal as .xlsx (styled frozen header, auto-filter, date format) or CSV (UTF-8 BOM, `;` separator) with the journal's warehouse/type/date filters and newest-first order (`GET /api/stocks/movements/export?format=xlsx\|csv`; unknown format → 400). Frontend: `ApiService.download` + shared `saveBlob`, a «Завантажити PDF накладну» button on the invoice detail and «Експорт у Excel»/«Експорт у CSV» on the movements journal. QuestPDF Community / EPPlus non-commercial licences; 304 backend / 520 frontend tests green |
+| 28. Delivery & fiscalization | `ERP.Modules.Delivery` (`delivery` schema: `DeliveryProviders` seeded, `Shipments` unique `OrderId`, append-only `ShipmentTracking`) with Nova Poshta / Ukrposhta typed clients: ТТН creation (409 duplicate, 502 carrier failure via `DeliveryApiException`), tracking sync/sweep, best-effort `Delivered → Shipped` order shipping and an outbox listener advancing `Created → InTransit`; orders gain the delivery mirror (`TrackingNumber`/`ShippingProviderId`/`ShippedAt`/`DeliveryCost`/`DeliveryStatus`). Finance gains `FiscalReceipts` + Checkbox / Вчасно.Каса typed clients: the outbox handler fiscalizes the committed `Paid` transition (provider failure → `Failed` row, order never blocked) and Admin reissue retries through the receipt's provider (repeat refusal = 200). `/api/delivery/*` (Admin/Manager) and `/api/fiscal/*` (Admin); keys via `Delivery:*`/`Fiscal:*` configuration, never the repo. Frontend: `/delivery` (list + filters, create-TTN modal, sync-all, details with tracking history), `/fiscal` (Admin-only receipt list + «Перевідправити»), Sales order list delivery column + «Створити ТТН», order-create carrier/cost prefill (draft-persisted); 344 backend / 627 frontend tests green; carrier/ПРРО wire contracts are documented placeholders until provider keys arrive |
 
 ## Getting Started
 
@@ -282,6 +330,44 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 
 `JwtSettings:Issuer` (`ModuloERP.API`), `Audience` (`ModuloERP.Angular`), `ExpiryInMinutes` (60) already have defaults in `appsettings.json`.
 
+Carrier and ПРРО keys (Stage 28) are **optional for startup** — the API boots without them — but ТТН creation/sync answer 502 and fiscal receipts land as `Failed` rows until you set them via User Secrets:
+
+```bash
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "<np key>" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "<ukr key>" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "<checkbox key>" --project ERP.API
+dotnet user-secrets set "Fiscal:ActiveProvider" "Checkbox" --project ERP.API
+```
+
+**No real keys yet — local stubs.** For development and manual E2E runs the carrier/ПРРО APIs can be replaced by a dependency-free Node stub (`scripts/e2e-stub-server.mjs`, loopback-only): NP `9901`, UP `9902`, Checkbox ПРРО `9903`, plus an unauthenticated control plane on `9900`.
+
+```bash
+# terminal 1 — start the stubs
+node scripts/e2e-stub-server.mjs
+# terminal 2 — point the configuration at them (the stub ignores the key value), then restart the API
+dotnet user-secrets set "Delivery:NovaPoshta:BaseUrl" "http://127.0.0.1:9901/" --project ERP.API
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:BaseUrl" "http://127.0.0.1:9902/" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:BaseUrl" "http://127.0.0.1:9903/" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "e2e-stub-key" --project ERP.API
+```
+
+`POST http://127.0.0.1:9900/__control` patches the stubs live (`npStatusText`, `ukStatusText`, `rejectCreates`, `rejectStatusPolls`, `rejectIssues`, counters — e.g. `{"npStatusText":"delivered"}` makes the next poll report Delivered); `GET /__state` shows the current values.
+
+**Removing the stubs** — delete the six settings above (the API falls back to the `appsettings.json` placeholders) and stop the stub terminal:
+
+```bash
+dotnet user-secrets remove "Delivery:NovaPoshta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:NovaPoshta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:ApiKey" --project ERP.API
+```
+
+Never point real provider keys at the stubs — the control plane has no authentication.
+
 ### 3. Apply migrations
 
 ```bash
@@ -292,10 +378,11 @@ dotnet ef database update --context CrmDbContext        --project ERP.Modules.CR
 dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
 dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
 dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.Delivery   --startup-project ERP.API
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema.
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema. The `AddDeliveryIntegrationFields` migration seeds the Nova Poshta / Ukrposhta provider rows (ids 1 and 2).
 
 After the first `AnalyticsDbContext` migration on an existing database, populate the read
 side once: `POST /api/analytics/read-models/rebuild` with an Admin token, or set
@@ -349,7 +436,7 @@ Base URL: `http://localhost:5001`
 | POST | `/api/stocks/transfer` | Admin, Manager | Move quantity between warehouses; writes a Transfer journal row |
 | GET | `/api/stocks/movements` | any authenticated | Stock journal from `analytics` read models (paged; `warehouseId`/`type`/`fromDate`/`toDate` filters, newest-first; transfers match either leg) |
 | GET | `/api/stocks/movements/export?format=xlsx\|csv` | Admin, Manager, WarehouseWorker | Export the journal as .xlsx (EPPlus) or CSV (UTF-8 BOM, `;` separator) with the same `warehouseId`/`type`/`fromDate`/`toDate` filters (paging ignored, newest-first); unknown or missing `format` → 400 |
-| POST | `/api/orders` | any authenticated | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }] }` → 201 with totals; the customer must exist and be Active (404 unknown, 400 blocked/inactive); name/phone snapshot and price breakdown come from `ICustomerDirectory`, prices snapshotted historically, stock decremented via event (409 on insufficient stock, order rolled back) |
+| POST | `/api/orders` | any authenticated | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }], shippingProviderId?, deliveryCost? }` → 201 with totals; the customer must exist and be Active (404 unknown, 400 blocked/inactive); name/phone snapshot and price breakdown come from `ICustomerDirectory`, prices snapshotted historically, stock decremented via event (409 on insufficient stock, order rolled back). The optional delivery prefill (Stage 28) is validated only when sent (`shippingProviderId > 0`, `deliveryCost ≥ 0`) and may be overwritten later by the ТТН |
 | GET | `/api/orders` | any authenticated | Order history (cancelled visible by default + status filter; includes items); optional `?customerId=` filter for the customer card |
 | GET | `/api/orders/{id}` | any authenticated | Order details by id |
 | PATCH | `/api/orders/{id}/status` | Admin, Manager | Status transition (Paid→Cancelled returns stock + sets refund flag, Shipped→Cancelled forbidden → 409) |
@@ -409,6 +496,15 @@ Base URL: `http://localhost:5001`
 | DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Deactivate a rule (row kept for the unique pair) |
 | GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Per-rule evaluation: current stock, threshold, suggested quantity, price, and `skipReason` when it cannot be generated |
 | POST | `/api/purchasing/reorder/generate` | Admin,Manager | Create `Draft` orders for every triggered rule, grouped by supplier+warehouse (idempotent while an order is open) |
+| POST | `/api/delivery/shipments` | Admin,Manager | Create a ТТН for a Paid order `{ orderId, providerId, senderCity, recipientCity, recipientAddress, recipientName?, recipientPhone, weightKg, cost, comment? }`; one shipment per order (repeat → 409), carrier failure → 502, unknown order/provider → 404/400; mirrors the tracking fields onto the order |
+| GET | `/api/delivery/shipments?orderId=&providerId=&status=&page=&pageSize=` | Admin,Manager | Paged shipments, newest first (`ShipmentStatus`: 0 Created, 1 InTransit, 2 Delivered, 3 Exception, 4 Cancelled) |
+| GET | `/api/delivery/shipments/{id}` | Admin,Manager | Shipment details with the append-only tracking history; 404 unknown |
+| POST | `/api/delivery/shipments/{id}/sync` | Admin,Manager | Poll the carrier, append a tracking row, refresh the order mirror; ships the order when the carrier reports Delivered (best-effort) |
+| POST | `/api/delivery/sync-all` | Admin,Manager | Sweep every shipment still waiting for a carrier answer → `{ syncedCount }`; per-shipment failures are skipped |
+| GET | `/api/delivery/providers` | Admin,Manager | Carrier registry (id, code, name, apiUrl, isActive, hasApiKey — keys never exposed) |
+| GET | `/api/fiscal/receipts?orderId=&provider=&status=&page=&pageSize=` | Admin | Paged ПРРО receipts (`FiscalReceiptStatus`: 0 Sent, 1 Failed, 2 Acknowledged; `FiscalProvider`: 0 Checkbox, 1 Вчасно.Каса) |
+| GET | `/api/fiscal/receipts/{id}` | Admin | Receipt details; 404 unknown |
+| POST | `/api/fiscal/receipts/{id}/reissue` | Admin | Retry a `Failed` receipt through its recorded provider; a repeated provider refusal answers 200 with the refreshed `Failed` row, reissuing `Sent`/`Acknowledged` → 400 |
 | GET | `/api/crm/customers` | any authenticated | Customer search (`query`, `status`, `tier`, `rfmSegment`, `sortBy`=`name\|ltv\|lastOrder\|created`, `desc`, paging) — open to every authenticated user for the Sales picker |
 | GET | `/api/crm/customers/{id}` | any authenticated | Customer card: metrics, RFM, loyalty balance/tier |
 | POST | `/api/crm/customers` | Admin,Manager | Create a customer (phone normalized to `+380XXXXXXXXX`, email lower-cased; duplicate phone/email → 409); creates the Bronze loyalty account |
@@ -431,15 +527,16 @@ Base URL: `http://localhost:5001`
 | PUT | `/api/profile/update-info` | any authenticated | `{ firstName, lastName, email, currentPassword? }` → updated profile; names are required; `currentPassword` is required only when the email changes (verified before the uniqueness check) |
 | POST | `/api/profile/change-password` | any authenticated | `{ currentPassword, newPassword, confirmNewPassword }` → 200; validation error with `CurrentPassword` key when the old password is wrong; new password ≥ 8 chars with a digit and a special character |
 
-Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false. For the Admin UI, approve a pending account with `PATCH /api/users/{id}/activate`, browse `GET /api/users?status=1&page=1&pageSize=20`, then open `/admin/users` and `/admin/outbox` (`POST /api/core/outbox/process-now` runs a publish cycle immediately). For file generation, finish with `GET /api/finance/invoices/{id}/pdf` (Admin) and `GET /api/stocks/movements/export?format=xlsx`.
+Typical smoke flow in Swagger: `register` → activate the `PendingApproval` account in the database → `login` (copy token) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` can seed test catalog items. For purchasing, continue with `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. For CRM, continue with `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` with `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). For the read side, finish with `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin) if `IsHealthy` is false. For the Admin UI, approve a pending account with `PATCH /api/users/{id}/activate`, browse `GET /api/users?status=1&page=1&pageSize=20`, then open `/admin/users` and `/admin/outbox` (`POST /api/core/outbox/process-now` runs a publish cycle immediately). For file generation, finish with `GET /api/finance/invoices/{id}/pdf` (Admin) and `GET /api/stocks/movements/export?format=xlsx`. For delivery and fiscalization, continue with `PATCH /api/orders/{id}/status` (→ Paid) → `POST /api/delivery/shipments` → `POST /api/delivery/shipments/{id}/sync` → `GET /api/delivery/shipments/{id}` (Admin/Manager), and check the auto-issued receipt with `GET /api/fiscal/receipts` → `POST /api/fiscal/receipts/{id}/reissue` for a `Failed` one (Admin).
 
 ## Configuration Notes
 
 - Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
-- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
+- DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
 - CRM event flow: `OrderCreatedEvent` is consumed by Inventory inside the Sales transaction (stock); CRM listens to the **post-commit** `OrderCommittedEvent` (project the order, reserve the quoted points, earn `floor(total/100) × PointsPerHundred`, recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` stamps revenue and earns once, `→ Cancelled` restores/reverses points). Handler failures are logged, never returned to Sales; `POST /api/crm/customers/reconcile` repairs the projection, and `CrmMetricsBackgroundService` refreshes ageing RFM segments every `Crm:SegmentRefreshHours` (24) when `Crm:SegmentRefreshEnabled` is `true` (the tests keep it off). The quote endpoint (`POST /api/crm/customers/{id}/quote`) is read-only: it clamps points to `min(balance, 20 % of subtotal, subtotal − discount)` and writes nothing.
+- Carrier/ПРРО integrations (Stage 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) and `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) come from configuration — set the keys with `dotnet user-secrets`, never commit them; `appsettings.json` ships empty placeholders. The provider rows in the DB may override `ApiUrl`/`ApiKey` per carrier, but configuration is the source of truth. Carrier failures map to `DeliveryApiException` → 502; `FiscalApiException` stays internal (the receipt becomes a `Failed` row). Tests run against loopback `HttpListener` stubs, so no real carrier/ПРРО call is ever made. For a manual run without real keys, `scripts/e2e-stub-server.mjs` stands in for both APIs — see step 2 above.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 - DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
 - New migrations must be applied to the dev database manually (`dotnet ef database update ...`); `AnalyticsDbContext` runs last, after every source schema. Integration tests migrate their own throwaway container, so they will **not** catch a missing dev-DB migration (symptom: HTTP 500 `42703: column ... does not exist`).
@@ -491,6 +588,6 @@ Example: adding `ERP.Modules.Crm` for customers and loyalty (Stage 21 in `Docs/S
 ## Docs
 
 - `Docs/ERP_Development_Plan.md` — high-level 12-stage plan (Ukrainian)
-- `Docs/Stages/` — detailed per-stage checklists (Stages 1–27 implemented, Stages 28–29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
+- `Docs/Stages/` — detailed per-stage checklists (Stages 1–28 implemented, Stage 29 planned features, Stages 30–38 microservices migration; Stage 23 is the transactional Outbox, so Stage 22 does not promise guaranteed delivery)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — index and strategy for the Stage 30–38 migration
 - `Docs/Як можна розширити цей проєкт надалі.txt` — future extension ideas

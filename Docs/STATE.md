@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 27 — File generation (complete: manual E2E passed 2026-12-17; toolbar/header redesign in 27.12/27.13; filter-panel unification in 27.14–27.19)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; manual browser E2E passed 2026-12-20 — E2E fixes committed 28.7.1–28.7.5, README stub documentation 28.7.6; Stage 28 closed, next plan is Stage 29)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -51,7 +51,445 @@ download` + shared `saveBlob`, a «Завантажити PDF накладну»
 «Експорт у Excel»/«Експорт у CSV» on the movements journal, 520 frontend tests; the final
 docs block is done — `README.md`/`README.ua.md`/`ERP.API.http` document the stage; the manual
 browser E2E passed 2026-12-17, closing the stage, followed by the toolbar/header redesign).
+Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1 backend scaffold
+done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
+order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
+`features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18,
+final docs block committed 28.6 — see below; manual browser E2E passed 2026-12-20, the
+resulting fixes + the E2E stub script await commit as 28.7.x).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 28 — Delivery & fiscalization
+
+### Крок 1 — delivery module backend scaffold (2026-12-18, committed 28.1.1–28.1.5)
+
+User decisions for this step: minimal entities now (deferred fields → a second `DeliveryDbContext`
+migration in Крок 2) and `DeliveryStatus` as a full-lifecycle enum living in Sales.
+
+- **New module `ERP.Modules.Delivery`** (schema `delivery`): csproj mirrors the Purchasing pattern
+  (MediatR 14.2.0, FluentValidation 12.1.1, EF Design 10.0.12, Npgsql 10.0.3; refs → `ERP.Core` +
+  read-only `ERP.Modules.Sales`); `AssemblyMarker` registered in `ConfigureMediatR()`; project added
+  to `ModuloERP.slnx` + `ERP.API` ProjectReference. Pinned `Microsoft.Bcl.Cryptography` 10.0.16
+  (NU1903 via ERP.Core's JWT chain — the same CVE the Stage 27 Inventory/Finance pins address).
+- **Entities (minimal):** `DeliveryProvider` (Id, Code, Name, IsActive, CreatedAt/UpdatedAt),
+  `Shipment` (Id, OrderId, ProviderId, TrackingNumber?, Status, Cost, dates), `ShipmentTracking`
+  (Id, ShipmentId, Status, OccurredAt, CreatedAt). Enums `DeliveryProviderCode` (NovaPoshta/
+  UkrPoshta) and `ShipmentStatus` (Created/InTransit/Delivered/Exception/Cancelled). Deferred to
+  Крок 2: ApiUrl/ApiKey, ProviderShipmentId/LastSyncedAt/Currency, StatusDescription/City/Warehouse.
+- **`DeliveryDbContext` + configurations:** `numeric(14,2)` Cost; enums `HasConversion<string>()`;
+  unique `OrderId`; unique filtered `TrackingNumber` index (`"TrackingNumber" IS NOT NULL`);
+  Status/ProviderId/CreatedAt/(ShipmentId, OccurredAt) indexes; same-schema FKs follow the
+  SupplierItem/OrderItem pattern (Restrict provider, cascade tracking); all dates `timestamptz`.
+- **Registration:** `DbContextExtension` (AddDbContext), new `DeliveryExtension.ConfigureDelivery()`
+  (validators only — services/typed HttpClient land in Крок 2), called from `Program.cs`.
+- **Migration `InitialDelivery`** generated + applied to the dev DB; `TestFixture` migrates
+  `DeliveryDbContext` right after `SalesDbContext`.
+- **Sales order fields:** `TrackingNumber` (≤100), `ShippingProviderId?` (plain cross-schema int),
+  `ShippedAt?`, `DeliveryCost` (numeric(14,2)), `DeliveryStatus` — new enum in
+  `ERP.Modules.Sales/Entities` (None/Created/InTransit/Delivered/Exception/Cancelled, stored as
+  string, default None). Migration `AddDeliveryFieldsToOrders` generated + applied; EF inferred
+  `defaultValue: 0m`/"None", so existing rows are safe (RefundRequired pattern).
+- **GitNexus:** index refreshed (was 18 commits behind); pre-edit impacts recorded — `Order`
+  CRITICAL (additive-only change, mitigated by the full suite), the registration symbols UNKNOWN →
+  confirmed by text search (sole caller `Program.cs` / reflection / xUnit fixture).
+- **Verification:** `dotnet build` 0 errors (NU1903 gone after the pin); `dotnet test
+  ERP.IntegrationTests` **304/304** (Docker Desktop had to be started mid-session).
+- **Commits landed (2026-12-18, branch `features/stage-28_delivery-fiscalization`, no push yet):**
+  28.1.1 skeleton (9 files) → 28.1.2 persistence + registration (8) → 28.1.3 migration +
+  TestFixture (4) → 28.1.4 Sales fields (6) → 28.1.5 docs (3, incl. the `{stage}.{step}.{commit}`
+  numbering convention in `AGENTS.md` and the Крок 2 note that the entities already exist).
+  `detect-changes` reported **critical** on every commit — expected width of the additive `Order`
+  change, no existing caller touched; the full suite is green.
+- **Next step:** done — Крок 2 (Nova Poshta / Ukrposhta: second `DeliveryDbContext` migration with
+  the deferred fields, API services on typed HttpClients, `DeliveryService`, `DeliveryController`,
+  stub-HTTP tests) shipped 2026-12-18 as commits 28.2.1–28.2.7; see below.
+
+### Крок 2 — Nova Poshta / Ukrposhta integration (2026-12-18, implemented and committed 28.2.1–28.2.7)
+
+User decisions for this step (all recommended options): the order write-back goes through a new
+narrow `ISalesService.UpdateOrderDeliveryAsync` (Sales owns its schema — no `SalesDbContext`
+injection in Delivery); config (`Delivery:<Carrier>:*` via appsettings/User Secrets) is the source
+of truth for keys/endpoints with the entity `ApiKey`/`ApiUrl` columns as per-provider overrides;
+tests run against a local `HttpListener` stub, never the real carriers; providers are seeded in
+the migration and exposed via a read-only `GET /api/delivery/providers`; the «Delivered» → order
+`Shipped` transition is deferred to Крок 4 (step 2 only mirrors delivery fields). Two extra
+decisions: no order-status gate on ТТН creation in the API (UI-level concern, Крок 5), and carrier
+failures map to a new `DeliveryApiException` → **502** (first non-409 custom exception in Core).
+
+- **28.2.1 entities + migration:** `DeliveryProvider` + `ApiUrl` (≤300, required) / `ApiKey?`
+  (≤200) and a unique index on `Code`; `Shipment` + `ProviderShipmentId?` (≤100), `Currency`
+  (≤3, default UAH), `LastSyncedAt?` and a `(Status, LastSyncedAt)` index for the sweep;
+  `ShipmentTracking` + `StatusDescription?` (≤500), `City?` (≤100), `Warehouse?` (≤200).
+  Migration `AddDeliveryIntegrationFields` generated + applied to the dev DB; it also seeds the
+  NovaPoshta/UkrPoshta rows (ApiKey NULL — keys live in configuration; the Ukrposhta `ApiUrl` is
+  an overridable placeholder).
+- **28.2.2 API layer:** `DeliveryOptions` (`SectionName = "Delivery"`, per-carrier
+  `BaseUrl`/`ApiKey`/`TimeoutSeconds = 10`, bound in `DeliveryExtension` — the `CrmOptions`
+  pattern, deliberately not the never-bound `NbuRateOptions`); `INovaPoshtaApiService` /
+  `IUkrposhtaApiService` as typed HttpClients (BaseAddress + timeout from options); carrier-
+  agnostic `DeliveryShipmentRequest`/`DeliveryShipmentResult`/`DeliveryStatusResult` +
+  `DeliveryStatusMapping` (UA/EN keywords) in `Services/DeliveryApiContracts.cs`;
+  `ERP.Core/Exceptions/DeliveryApiException` + middleware arm → 502 "Delivery service unavailable."
+  (title EN, detail UA, like every other arm). **Known limitation:** the NP v2.0 JSON envelope
+  (`apiKey`/`modelName: TrackingDocument`/`calledMethod`/`methodProperties`, `{success, data[],
+  errors[]}`) is best-effort — no key was available to verify against the live API; the
+  Ukrposhta contract is entirely unconfirmed and its payload mapping is isolated in
+  `UkrposhtaApiService.cs` for later replacement.
+- **28.2.3 DTOs + validator:** `CreateShipmentDto`, `ShipmentDto`, `ShipmentDetailsDto`,
+  `ShipmentTrackingDto`, `ShipmentQuery`, `DeliveryProviderDto`, module-local `PagedResult<T>`
+  (per-module convention); `CreateShipmentValidator` with Ukrainian messages (weight > 0, cost ≥ 0,
+  recipient city/address/phone required, length caps).
+- **28.2.4 service + Sales write path:** `IDeliveryService`/`DeliveryService` (CreateShipment,
+  paged/filtered GetShipments, GetShipment with history, SyncTrackingStatus, SyncAllPending,
+  GetProviders). `ISalesService.UpdateOrderDeliveryAsync(orderId, trackingNumber, providerId,
+  cost, deliveryStatus, shippedAt?)` added (additive; null `shippedAt` leaves the value untouched;
+  `OrderDetailsDto` now carries the five delivery fields). Creation flow: read order via
+  `GetOrderAsync` (404 when missing; customer snapshot prefills the recipient name) → unique
+  `OrderId` pre-check (repeat → `DuplicateResourceException` → 409; a concurrent race is caught
+  on Postgres `23505` for `IX_Shipments_OrderId` and also becomes 409) → carrier call (a tracking
+  number/id longer than 100 chars → `DeliveryApiException`/502) → explicit `DeliveryDbContext`
+  transaction (Shipment + first tracking row + Sales mirror + commit; on failure the local rows
+  roll back and the change tracker is cleared — the carrier document may still exist, logged as a
+  warning). Sales saves through its own connection, so the one remaining residual window is a
+  failure after the Sales save (final `SaveChanges`/`Commit`) — documented in code. `ShippedAt`
+  stays NULL on creation: Крок 4 stamps it on the Shipped transition. Sync polls the carrier
+  first, then wraps its tracking row + Sales mirror in a transaction (clearing the change tracker
+  on failure so the sweep cannot persist a rolled-back row) and maps the mirror onto the order
+  without touching `OrderStatus` (Крок 4). Terminal statuses (Delivered/Cancelled) never regress
+  on a stale poll; negative status wording is checked before positive keywords. Sweep skips
+  per-shipment failures. `DeliveryExtension` registers both typed clients and `IDeliveryService`.
+- **28.2.5 controller:** `DeliveryController` at `api/delivery` with class-level
+  `[Authorize(Roles = "Admin,Manager")]`: `POST shipments`, `GET shipments` (filter param named
+  `filter` per the SuppliersController note), `GET shipments/{id:int}`, `POST shipments/{id:int}/
+  sync`, `POST sync-all` (`{ syncedCount }`), `GET providers` (never exposes keys — `hasApiKey`
+  only).
+- **28.2.6 tests:** `DeliveryApiStubServer` — two loopback `HttpListener`s (free ports probed via
+  `TcpListener`), stateless responses (create always answers fresh `NP-`/`UK-` document numbers;
+  status text configurable; `RejectCreates`/`RejectStatusPolls` flip to `success:false`) —
+  statelessness keeps it deterministic under the shared container's unpredictable call order.
+  `TestFixture` starts the stub before the factory, sets the four `Delivery:*` keys via
+  `UseSetting`, stops it on dispose, and gained `GetDeliveryProviderIdAsync(code)`. New
+  `DeliveryShipmentTests` (9), `DeliveryTrackingTests` (8), `DeliveryAuthTests` (3): creation +
+  order mirror (ShippedAt stays null), 409 duplicate, 400 validation, 404 unknown order/shipment,
+  400 unknown provider, 502 carrier rejection leaving no shipment, filters/paging, provider list
+  without key leakage, sync → history + status + mirror («Delivered» does NOT ship the order),
+  negative Ukrainian wording → Exception, stale poll cannot regress Delivered, Ukrposhta path,
+  sync-all delta, 401/403 matrix. **20 new tests; full suite 324/324** (baseline 304 + 20, zero
+  regressions).
+- **28.2.7 docs:** Крок 2 + delivery test-plan checkboxes checked in the stage plan; this file;
+  `ERP.API.http` «Delivery (Stage 28, Крок 2)» section. `README.md` stays for the final stage
+  docs block (per plan).
+- **GitNexus:** pre-edit impacts — `ISalesService` LOW (4 direct), `ExceptionHandlingMiddleware`
+  LOW, `SalesService`/`TestFixture`/`Shipment` UNKNOWN → confirmed by text search (module/tests
+  only); `ConfigureDelivery` CRITICAL is a cross-language inference artifact — the sole real
+  caller is `Program.cs:20`; all edits additive. `DeliveryService`/`DeliveryStatusMapping` are
+  new symbols (not in the index yet) — callers confirmed by text search (DI/controller/
+  tests, and the two carrier clients).
+- **Next step:** Крок 3 (ПРРО: Checkbox / Вчасно.Каса). The 28.2.x slices are committed
+  (28.2.1 entities+migration → 28.2.2 API clients → 28.2.3 DTOs+validator → 28.2.4 service+Sales →
+  28.2.5 controller → 28.2.6 tests → 28.2.7 docs); nothing pushed.
+
+### Крок 3 — ПРРО integration (Checkbox / Вчасно.Каса) (2026-12-18, committed 28.3.1–28.3.8)
+
+User decisions for this step (all recommended options): fiscal receipts live in the existing
+Finance module (`finance."FiscalReceipts"` + a `FinanceDbContext` migration — no new module/
+DbContext; fiscalization is the finance domain and Finance already references Sales via
+`ISalesService`); the issuance trigger is the existing `OrderStatusChangedCommittedEvent`
+(already enqueued through the Stage 23 outbox on every committed transition) filtered to
+`NewStatus == "Paid"`, so Sales needs zero changes and Крок 4's dedicated
+`FiscalReceiptRequestedEvent` becomes optional; a failed reissue answers 200 with the refreshed
+`Failed` row (the outcome is data, not an HTTP error) and only `Failed` receipts can be re-sent
+(400 otherwise), so a `Sent`/`Acknowledged` document is never duplicated.
+
+- **28.3.1 entity + enums + config:** `FiscalReceipt` (unique `OrderId` cross-schema int,
+  `Provider`/`Status` string-converted enums ≤32, `ReceiptNumber?` ≤100 — nullable because
+  Failed receipts have no number yet, `FiscalSign?` ≤200, `Amount` numeric(14,2),
+  `ErrorMessage?` ≤2000, `SentAt`/`UpdatedAt` timestamptz); `FiscalProvider`
+  (`Checkbox`/`VchasnoCasa`) and `FiscalReceiptStatus` (`Sent`/`Failed`/`Acknowledged`) enums;
+  `FiscalReceiptConfiguration` (unique OrderId, Status/SentAt indexes);
+  `FinanceDbContext.FiscalReceipts`.
+- **28.3.2 migration:** `AddFiscalReceipts` generated + applied to the dev DB (verified via
+  psql: table, unique index, string-enum columns). TestFixture already migrates
+  `FinanceDbContext` — no change.
+- **28.3.3 options + clients:** `FiscalOptions` (`SectionName = "Fiscal"`, `ActiveProvider`,
+  per-provider `BaseUrl`/`ApiKey`/`TimeoutSeconds = 10`, bound in `FinanceExtension` —
+  properly, unlike the never-bound `NbuRateOptions`); carrier-agnostic `FiscalReceiptRequest`/
+  `FiscalReceiptResult`/`FiscalApiTarget` + `IFiscalProviderService.IssueAsync` in
+  `Services/FiscalApiContracts.cs`; `CheckboxFiscalService` (single-endpoint POST) and
+  `VchasnoCasaFiscalService` (path `api/v1/receipts`) as concrete typed HttpClients forwarded
+  to `IFiscalProviderService` under keyed-DI registrations (`AddKeyedTransient` —
+  `AddKeyedHttpClient` does not exist in this Http-factory version).
+  `ERP.Core/Exceptions/FiscalApiException` — internal only, deliberately NO middleware arm:
+  `FiscalService` converts it to a Failed row. `appsettings.json` `Fiscal` section (empty
+  keys; Checkbox BaseUrl placeholder, VchasnoCasa empty — contracts unconfirmed).
+  **Known limitation:** both provider wire contracts are best-effort placeholders isolated in
+  their files (no keys, docs offline) — replace once agreed with the providers.
+- **28.3.4 DTOs:** `FiscalReceiptDto` (list + details share one shape — the receipt is a
+  summary document, no line items), `FiscalReceiptQuery`; enums numeric (no string converter)
+  per the Крок 5 frontend models; Finance's existing `PagedResult<T>` reused.
+- **28.3.5 service + trigger:** `IFiscalService`/`FiscalService` (IssueReceipt, ReissueReceipt,
+  paged/filtered GetReceipts, GetReceipt). Issue: idempotent via unique OrderId pre-check (a
+  racing duplicate is self-healing — the outbox retry's pre-check finds the inserted row);
+  order loaded via `ISalesService.GetOrderAsync` (amount = TotalAmount, customer name
+  prefilled); provider = `ActiveProvider`; `FiscalApiException` → Failed row + truncated
+  ErrorMessage, never thrown. Reissue: Failed-only guard (400 otherwise), uses the receipt's
+  own provider, best-effort customer name (order-gone tolerated), repeated failure refreshes
+  ErrorMessage and returns 200. New `EventHandlers/OrderStatusChangedCommittedEventHandler`
+  (Finance) filters `NewStatus == "Paid"` → issue; it rethrows unexpected failures on purpose
+  (DB hiccup/missing order) so the outbox retries — unlike the CRM handler, which swallows and
+  relies on reconcile; the Admin outbox endpoints are the fiscal repair path. Registered in
+  `FinanceExtension`. Note: `UpdateOrderPaymentStatusAsync` (invoice-payment path) does NOT
+  fiscalize — the plan's trigger is the logistics Paid transition.
+- **28.3.6 controller:** `FiscalController` at `api/fiscal` with `[Authorize(Roles = "Admin")]`
+  (narrower than delivery): `GET receipts` (filter param named `filter`),
+  `GET receipts/{id:int}`, `POST receipts/{id:int}/reissue`. No request bodies → no validators.
+- **28.3.7 tests:** `FiscalApiStubServer` — one loopback `HttpListener` (stateless, `RCPT-`/
+  `SIGN-` numbered receipts, `RejectIssues` flag); `TestFixture` starts it before the factory
+  and sets the three `Fiscal:*` keys via `UseSetting` (`ActiveProvider=Checkbox`). New
+  `FiscalReceiptTests` (10) + `FiscalAuthTests` (3): issuance on Paid via the outbox (the
+  `DrainOutboxHandler` publishes right after the status PATCH), later transitions don't
+  duplicate, service-level idempotency, provider failure → order stays Paid + Failed row,
+  reissue Failed→Sent, reissue still-down stays Failed, reissue Sent → 400, unknown id → 404,
+  filters/paging, 401/403 matrix (Admin-only). **13 new tests; full suite 337/337** (baseline
+  324 + 13, zero regressions).
+- **28.3.8 docs:** Крок 3 + `FiscalReceiptTests` checkboxes checked in the stage plan (Крок 4's
+  `FiscalReceiptRequestedEvent` sub-item ticked + annotated as satisfied by the existing-event
+  listener); this file; `ERP.API.http` «Fiscal receipts» section. README/AGENTS.md stay for the
+  final stage docs block (no new context — Finance already documented).
+- **GitNexus:** pre-edit impacts — `FinanceDbContext` MEDIUM (9 direct, all additive),
+  `ConfigureFinance` CRITICAL breadth is the same cross-language inference artifact as
+  `ConfigureDelivery` (sole real caller `Program.cs:17`, confirmed by text search); all edits
+  additive.
+- **Next step:** Крок 4 (Sales: Paid→Shipped transition with the delivery-status check,
+  delivery fields on order events). The 28.3.x slices are committed (28.3.1 entity+enums+config
+  → 28.3.2 migration → 28.3.3 options+clients → 28.3.4 DTOs → 28.3.5 service+trigger →
+  28.3.6 controller → 28.3.7 tests → 28.3.8 docs); nothing pushed.
+
+### Крок 4 — Sales wiring: tracking & payment (2026-12-18, committed 28.4.1–28.4.3)
+
+User decisions (all recommended options): `Paid → Shipped` is **automatic + soft manual** —
+the delivery sync ships the order when the carrier reports Delivered, while a manual PATCH
+stays unconditional (existing tests and self-delivery orders ship without a ТТН, so a hard
+gate would break them); the Delivery `Shipped` listener advances a `Created` shipment
+locally to `InTransit` (no carrier call, no tracking rows — the tracking table stays pure
+carrier data); `DeliveryProviderId`/`DeliveryCost` on `OrderCreatedEvent`/`OrderCommittedEvent`
+are **skipped** (dead fields at creation time; if Крок 5 lets users pick provider/cost at
+creation, that is a `CreateOrderDto` change, not an event change).
+
+- **28.4.1 Sales stamp:** `SalesService.UpdateOrderStatusAsync` stamps
+  `order.ShippedAt ??= DateTime.UtcNow` on the `Shipped` transition inside the existing
+  transaction; a same-status PATCH is already a no-op, so the stamp lands once. Delivery
+  polls never touch it (they mirror delivery fields only). Tests:
+  `PatchStatus_Shipped_StampsShippedAt` + `PatchStatus_ShippedRepeat_IsNoOpAndKeepsShippedAt`
+  (OrderStatusTests).
+- **28.4.2 Delivery wiring (merged slice — the tracking test file is shared by both
+  behaviours, so auto-transition + listener land together to keep every commit green):**
+  `SyncTrackingStatusAsync`, after its transaction commits, calls
+  `ISalesService.UpdateOrderStatusAsync(orderId, Shipped)` when the effective status is
+  `Delivered`, in try/catch + log — a non-Paid order (Pending) is left alone, the sync
+  still answers 200; the same-status no-op makes stale/repeated Delivered polls harmless;
+  `SyncAllPendingAsync` never sweeps Delivered. New
+  `ERP.Modules.Delivery/EventHandlers/OrderStatusChangedCommittedEventHandler` filters
+  `NewStatus == Shipped`, finds the order's shipment and advances `Created` → `InTransit`
+  (+`UpdatedAt`); no shipment (self-delivery) or any further-down status → no-op (the
+  automatic path cannot loop: its shipment is already Delivered); unexpected DB failures
+  rethrow → outbox retry (the handler runs in the outbox scope, never in an HTTP request).
+  Auto-discovered: `MediatRExtension` already scans the Delivery assembly. Tests: inverted
+  `SyncTrackingStatus_Delivered_DoesNotShipTheOrder` → `..._ShipsTheOrder`, new
+  `SyncTrackingStatus_Delivered_NonPaidOrder_StaysUnshipped` and
+  `OrderShipped_AdvancesCreatedShipmentToInTransit` (DeliveryTrackingTests).
+- **Bullet audits (plan Крок 4):** event delivery fields skipped (decision above);
+  «all publishes wrapped» verified already satisfied — every post-commit outbox enqueue
+  is wrapped, in-transaction publishes (`OrderCreatedEvent`, `OrderCancelledEvent`) are
+  deliberately unwrapped (rollback is the stock design, AGENTS.md), and Крок 4 adds no
+  new publishes.
+- **GitNexus:** `UpdateOrderStatusAsync` CRITICAL breadth (77 direct) is the same
+  cross-language inference artifact as `ConfigureFinance`/`ConfigureDelivery` (real
+  callers: OrdersController PATCH route + tests); `SyncTrackingStatusAsync` is not in
+  the index (Delivery module unindexed) — callers confirmed by text search (definition,
+  sweep call, controller route). Both edits additive.
+- **Post-review fixes (P1–P3):** the auto-transition catch now filters
+  `OperationCanceledException` (consistent with the sweep) and logs the expected
+  non-Paid refusal at information level (`InvalidOrderStatusTransitionException`);
+  two coverage tests added (`SyncTrackingStatus_Ukrposhta_Delivered_ShipsTheOrder`,
+  `SyncAllPending_Delivered_ShipsTheOrder`); plan-doc typos/wording fixed.
+- **Verification:** build 0 errors (3 pre-existing warnings); OrderStatusTests 11/11,
+  DeliveryTrackingTests 12/12; full suite **343/343** (baseline 337 + 6 new, zero
+  regressions — other suites' Shipped transitions exercise the new handler harmlessly).
+- **Next step:** Крок 5 (frontend: delivery + fiscal features, models/services/routes/
+  tables, OrderCreate/OrderList integration, dark theme, specs). The 28.4.x slices are
+  committed (28.4.1 Sales stamp + tests → 28.4.2 Delivery sync+listener + tests →
+  28.4.3 docs); not pushed yet.
+
+### Крок 5 — Frontend: delivery & fiscalization (2026-12-18, committed 28.5.1–28.5.8)
+
+User decisions: delivery prefill is optional on `CreateOrderDto` (validated `.When(HasValue)`,
+events untouched — Крок 4's prediction confirmed); the ТТН picker lists Paid orders only (a UI
+rule, the API has no status gate); the provider id is a plain memo without an existence check in
+Sales (no cross-schema FK; `CreateShipmentAsync` re-validates); trackingNumber exclusion in the
+picker landed with the sales integration. Two review rounds (after 28.5.3 and after 28.5.5) ran
+the `review` subagent per the new `AGENTS.md` rule; all findings were addressed before commits.
+
+- **28.5.1 backend prefill (4 files):** optional `ShippingProviderId`/`DeliveryCost` on
+  `CreateOrderDto` + `CreateOrderValidator` (`.When(HasValue)`); `SalesService.CreateOrderAsync`
+  persists them; integration test resolves the provider via `GetDeliveryProviderIdAsync`
+  (no hard-coded id) and covers the 400 cases (`shippingProviderId = 0`, `deliveryCost = -1`).
+- **28.5.2 delivery list (10 files):** `features/delivery/` models (numeric enums mirroring the
+  backend; `ShipmentStatus` numbering starts at `Created = 0`), `DeliveryService` (six methods
+  via `ApiService`), lazy routes, `ShipmentList` (carrier/status filters, create-TTN modal with
+  the Paid picker + recipient snapshot prefill, sync-all), sidebar «📬 Доставка» for
+  Admin/Manager (🚚 is taken by «Закупівлі»). Committed WITHOUT row navigation (intermediate
+  state verified green, then restored for 28.5.3).
+- **28.5.3 shipment details (8 files):** `ShipmentDetailsPage` (append-only tracking history,
+  per-shipment sync), `/delivery/:id` route, list row navigation. Post-review fixes: async
+  deep-link `?orderId=` gating (the modal opens only after the order list confirms eligibility),
+  provider/order load error states, modal-close guard while creating, in-flight double-submit
+  guards, `ShipmentQuery.status` typed, +9 regression tests.
+- **28.5.4 fiscal feature (10 files):** `features/fiscal/` models (`FiscalProvider`,
+  `FiscalReceiptStatus`), `FiscalService` (list/details/reissue), lazy `/fiscal` behind
+  `adminGuard`, `FiscalReceiptList` (provider/status filters, paging, «Перевідправити» for
+  Failed rows with in-flight guard; 200-with-refreshed-Failed answers toast, not error),
+  sidebar «💳 Фіскалізація» (Admin-only).
+- **28.5.5 sales integration (4 files):** `sales.models.ts` gains `DeliveryStatus`
+  (`None = 0 .. Cancelled = 5` — deliberately different from the delivery `ShipmentStatus`),
+  optional delivery fields on `OrderDetails`, optional prefill on `CreateOrderRequest`;
+  `OrderList` gains the «Доставка» column (tracking number + status badge, or «Створити ТТН» →
+  `/delivery?orderId=X` for Paid orders without a ТТН, else «—») with `colspan` 7→8.
+- **28.5.6 order-create prefill (5 files):** carrier select (active providers only) + cost input;
+  both sent only when non-null; persisted in the Local Storage draft (optional keys — older
+  drafts stay valid); a failing carrier registry shows an inline hint without blocking the form;
+  delivery-only edits skip the CRM quote round-trip.
+- **28.5.7 picker + deep-link fixes (2 files):** the picker excludes orders that already carry a
+  `trackingNumber` (backend 409 remains the safety net); the deep-link toast distinguishes
+  «ТТН уже створено» from «не оплачене або недоступне»; `ngOnInit` reads the query param BEFORE
+  `loadPaidOrders()` so a synchronous order response cannot consume the pending id early (found
+  by the new test).
+- **Review round 2 (28.5.4–28.5.5) fixes:** draft persistence of the prefill (Major), the
+  create-button condition uses `displayStatus` (optimistic overrides) and is role-gated
+  (`canCreateShipment`: Admin/Manager, matching `DeliveryController`), reissue reloads the list
+  when the refreshed row no longer matches the active status filter, page-number buttons got
+  ids, the delivery badge hides on `None`, the two consecutive sidebar `isAdmin` blocks merged,
+  load-error wording «фіскальні чеки».
+- **Verification:** frontend **627/627** (74 files), `ng build` clean; backend full suite
+  **344/344** (343 + the new `CreateOrder_WithDeliveryPrefill` test), solution build 0 errors.
+  Dark theme: all new surfaces use `erp-*` tokens only.
+- **Commits landed (2026-12-18, no push yet):** 28.5.1 (4) → 28.5.2 (10) → 28.5.3 (8) →
+  AGENTS.md review rule (1) → 28.5.4 (10) → 28.5.5 (4) → 28.5.6 (5) → 28.5.7 (2) → 28.5.8 docs
+  (2). `detect-changes` reported critical on the additive slices (known artifact of new-feature
+  files) and low on the picker/docs slices.
+- **Next step:** the stage docs block (README/README.ua, `ERP.API.http` delivery + fiscal
+  sections, readiness criteria) and the manual browser E2E from the plan.
+
+### Final docs block (2026-12-18, committed 28.6)
+
+Docs-only slice (6 files), no code touched — the 344/627 baseline holds (both full suites were
+re-run earlier the same session).
+
+- **`README.md` + `README.ua.md` (parallel):** status bumped to Stages 1–28 with the carrier/ПРРО
+  mention; new tech-stack row «External integrations»; test counts 344 backend / 627 frontend;
+  repository tree annotated (Fiscal/Delivery controllers, `DeliveryExtension`, `DeliveryApiException`
+  → 502, Sales delivery mirror + `AddDeliveryFieldsToOrders`, new `ERP.Modules.Delivery` entry,
+  Finance `FiscalReceipts` + `AddFiscalReceipts`, frontend delivery/fiscal features); DB schema
+  table gained the `delivery` row, `finance."FiscalReceipts"` and the Orders delivery mirror;
+  new «Delivery & fiscalization (Stage 28)» section (carriers, ПРРО, configuration, frontend,
+  known wire-contract limitations, **dependencies bullet** — Stage 19/21/23, no own payment rules);
+  stage table row 28; API table: the seven new endpoints + the orders prefill fields; migrations
+  block + verification text (`DeliveryDbContext`, seeded provider ids 1/2); smoke-flow
+  continuation; configuration notes (carrier/ПРРО keys via User Secrets, `hasApiKey` readiness,
+  stub tests); Docs list bumped to «Stages 1–28 implemented».
+- **`ARCHITECTURE.md`:** system-at-a-glance gained `ERP.Modules.Delivery` + Finance ПРРО (seven
+  source schemas + analytics); functional areas gained the Delivery row and Sales/Finance/
+  Frontend updates; project dependencies + data ownership (eight schemas, the Delivery mirror via
+  `ISalesService.UpdateOrderDeliveryAsync`, unique `OrderId` + append-only tracking); new flow
+  № 10 «Deliver a paid order and fiscalize the payment (Stage 28)» (Paid → outbox → fiscal
+  handler; ТТН creation → mirror; sync → Delivered ships; Shipped listener advances
+  `Created → InTransit`); mermaid diagram gained the Delivery module, fiscal clients, carrier/
+  ПРРО externals and the outbox edge to Delivery; auth matrix (delivery `Admin,Manager`, fiscal
+  `Admin`, `/fiscal` behind `adminGuard`, role-gated sidebar links); error handling
+  (`DeliveryApiException` → 502, `FiscalApiException` deliberately internal); post-commit events
+  bullet (fiscal handler + Shipped listener rethrow for outbox retry); eight DbContexts.
+- **`ERP.API.http`:** the delivery/fiscal sections already existed (28.2.x/28.3.x); added the
+  order-create example with the optional `shippingProviderId`/`deliveryCost` prefill.
+- **Plan:** documentation checkboxes checked (the manual E2E item stays open) + all nine readiness
+  criteria checked; baseline recorded (backend 344/344, frontend 627/627 in 74 files, `ng build`
+  clean — 2026-12-18).
+- **Next step:** manual browser E2E (the plan's 7 points: Paid → ТТН → tracking → Shipped,
+  receipt on Paid, idempotent reissue, ПРРО failure not blocking the order, dark-theme check) —
+  backend `--launch-profile https` + `npm start`; after that Stage 28 is closed.
+
+### Frontend toolchain repair + npm audit (2026-12-19, commits `e93b28c` + docs)
+
+- **Startup breakage:** `ng serve` died with «@angular/build supports Angular versions
+  ^22.0.0, but detected 21.2.25» — `node_modules` had drifted from `package-lock.json`
+  (`@angular/cli`/`@angular/build` 22.3.2 installed without the lockfile, exactly the
+  versions `npm audit fix --force` would install). Repaired with `npm ci` (restore from the
+  lockfile); `ng build` + `ng serve` green again. **Never run `npm audit fix --force` in this
+  repo** — it drags in the Angular 22 migration (AGENTS.md pins Angular 21).
+- **Safe audit fix applied** (`e93b28c`, lockfile-only): 29 → 18 advisories; fixed the
+  critical `cross-spawn` (Windows command injection), `body-parser` DoS, the vitest/vite-
+  test chain and `@hono/node-server`, and moved `@angular/cli` 21.2.25 → 21.2.34. Verified:
+  frontend **627/627** (74 files) + `ng build` clean after the change.
+- **Remaining 18 are all dev-only** (`npm audit --omit=dev` → 0; production bundle clean)
+  and pinned to the Angular 21 toolchain: `vite` (critical — network-exposed dev-server RCE;
+  mitigated, `ng serve` binds localhost), `undici`, `semver`, `css-what`, `minimatch` need
+  `@angular/build|cli@22.3.2`; `glob`/`tar` are reported safely fixable but blocked by
+  pacote range conflicts. All resolve with the eventual Angular 22 migration — a separate
+  decision, not Stage 28 scope.
+- **Next step:** unchanged — manual browser E2E (prerequisites done by the user 2026-12-19:
+  Docker, migrations, secrets, seed users; frontend now starts).
+
+### Manual browser E2E + fixes (2026-12-20, working tree — commit approval pending)
+
+The plan's 7-point manual browser E2E passed (user-driven against
+`scripts/e2e-stub-server.mjs` — standalone carrier/ПРРО stubs on 9900–9903 with a control
+plane): Paid → ТТН creation with prefill → tracking sync → order #80 auto-`Shipped` +
+`ShippedAt` → receipt `Failed` → `Sent` on reissue → ПРРО failure not blocking the order →
+dark theme (user visual check + token audit: no raw palette in the delivery/fiscal
+templates). The plan's E2E checklist is fully ticked with evidence notes.
+
+Findings fixed during the E2E (uncommitted; `review` subagent verdict **APPROVED** —
+Blocker 0 / Major 0 / Minor 1 / Nit 3, every finding addressed):
+
+- **ТТН prefill consumption (A+B):** the create-TTN modal adopts the order's
+  `shippingProviderId` (only when present in the active carrier registry) and seeds
+  `deliveryCost` as an editable estimate; when the registry arrives after the order
+  snapshot, only the carrier is re-applied (`adoptProviderFromOrder` — review M1: the
+  manager's cost/recipient edits must survive the race). The order-list «Доставка»
+  column shows the cost line when `deliveryCost > 0`. (`shipment-list.ts/.spec.ts`,
+  `order-list.html/.spec.ts`; 4 new frontend tests.)
+- **Status description localization:** `DeliveryStatusMapping.KnownStatusLabels` +
+  `Localize()` map known carrier codes (`accepted`/`accept` → «Прийнято», `delivered`,
+  `in transit`, `cancelled`/`canceled`) to Ukrainian labels; free carrier text passes
+  through unchanged (the raw value stays in the service log); trim is consistent on both
+  paths (review N1). Applied in both carrier adapters' `GetStatusAsync`; +1 integration
+  test (`SyncTrackingStatus_KnownStatusCode_LocalizesDescription`) + a UP pass-through
+  assert in the existing Ukrposhta test.
+- **E2E stub script:** `scripts/e2e-stub-server.mjs` (new, untracked) — fixed-port stubs
+  mirroring the C# test stubs + a 9900 control plane (`__state`/`__control`); review N3:
+  friendly EADDRINUSE hint + malformed JSON → «Некоректний запит.» mirroring
+  `DeliveryApiStubServer` (the «Невідомий метод.» mismatch flagged by the review was a
+  false positive — both stubs use it for unknown methods).
+- **Plan notes:** ТТН sender/recipient details stay carrier-side (out-of-scope bullet);
+  localization + prefill implementation notes; E2E checklist evidence.
+- **User Secrets (local, not in the repo):** stub `Delivery:*`/`Fiscal:Checkbox:*`
+  BaseUrl/ApiKey added for the manual run — remove after the stage closes, otherwise the
+  API keeps pointing at dead 127.0.0.1:990x endpoints.
+
+Verification after the review fixes: DeliveryTrackingTests 13/13, shipment-list.spec
+23/23, `ng build` clean, mjs syntax OK (full suites re-run at commit time: backend
+**345/345**, frontend **631/631**). GitNexus pre-edit impacts LOW (`DeliveryStatusMapping`,
+both `GetStatusAsync`, `loadProviders`, `prefillFromOrder`); `detect_changes` scope=all
+complete — 14 affected flows, all inside the Delivery sync/list paths the change targets,
+covered by the green tests.
+
+- **README follow-up (28.7.6):** `README.md`/`README.ua.md` now document how to run the
+  Delivery/Fiscal integrations without real keys — start `scripts/e2e-stub-server.mjs`,
+  point `Delivery:*`/`Fiscal:*` at it with six `dotnet user-secrets set/remove` commands,
+  control-plane usage; the UA mirror also gained the previously missing carrier/ПРРО keys
+  paragraph.
+- **Next step:** the E2E-fix slices are committed (28.7.1–28.7.5) + the README stub docs
+  (28.7.6); the branch is ahead of origin — push on approval. Stage 28 is closed; the next
+  plan in `Docs/Stages` is Stage 29.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 

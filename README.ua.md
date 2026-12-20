@@ -4,7 +4,7 @@
 
 Модульний моноліт ERP-системи, побудований на **.NET + PostgreSQL** (бекенд) і **Angular + Tailwind CSS** (фронтенд).
 
-> **Статус:** Етапи 1–27 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage, генерація PDF-рахунків (QuestPDF) та експорт руху товарів у .xlsx/.csv (EPPlus) з кнопками завантаження на фронтенді — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
+> **Статус:** Етапи 1–28 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage, генерація PDF-рахунків (QuestPDF) та експорт руху товарів у .xlsx/.csv (EPPlus) з кнопками завантаження на фронтенді, інтеграція з перевізниками Nova Poshta / Ukrposhta (створення ТТН, синхронізація трекінгу, дзеркало доставки в замовленні) і фіскалізація ПРРО (чеки Checkbox / Вчасно.Каса, що виписуються на зафіксованому переході в `Paid`) зі сторінками `/delivery` і `/fiscal` на фронтенді — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
 
 ## Технологічний стек
 
@@ -19,9 +19,10 @@
 | Фронтенд | Angular 21 (standalone-компоненти, роутинг, OnPush + signals, `inject()`), TypeScript 5.9 |
 | Графіки | Chart.js 4 + ng2-charts 10 через спільний `UiChart` з підтримкою теми (Етап 24) |
 | Файлова генерація | QuestPDF (Community-ліцензія) для PDF-рахунку; EPPlus (некомерційна ліцензія) для експорту руху товарів у .xlsx/.csv (Етап 27) |
+| Зовнішні інтеграції | Типізовані `HttpClient`-клієнти для Nova Poshta / Ukrposhta (ТТН + трекінг) і Checkbox / Вчасно.Каса (чеки ПРРО), застаблені loopback-серверами `HttpListener` у тестах (Етап 28) |
 | Стилізація | Tailwind CSS v4 (CSS-first, `@import "tailwindcss"`, `@tailwindcss/postcss`) + темна тема на основі класу (`.dark` на `<html>`, зберігається в Local Storage) |
-| Тести фронтенду | Vitest через `ng test` (поруч розташовані `*.spec.ts`, 520 тестів проходять на Етапі 27) |
-| Тести бекенду | `ERP.IntegrationTests` — HTTP-тести на спільному Testcontainers PostgreSQL (304 тести проходять на Етапі 27) |
+| Тести фронтенду | Vitest через `ng test` (поруч розташовані `*.spec.ts`, 627 тестів проходять на Етапі 28) |
+| Тести бекенду | `ERP.IntegrationTests` — HTTP-тести на спільному Testcontainers PostgreSQL (344 тести проходять на Етапі 28) |
 
 ## Архітектура
 
@@ -30,17 +31,19 @@
 ```text
 ModuloERP/
 ├── ERP.API/                 # Хост: Program.cs, DI-розширення, контролери, middleware
-│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Етап 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
-│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, PurchasingExtension, CrmExtension, MediatR extension
-│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, KeyNotFoundException → 404, InvalidOperationException → 400)
+│   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Етап 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Fiscal (Admin receipts list/details/reissue, Stage 28), Delivery (shipments/sync/providers, Stage 28), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
+│   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, DeliveryExtension (типільзовані клієнти перевізників + опції, Stage 28), PurchasingExtension, CrmExtension, MediatR extension
+│   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, DeliveryApiException → 502, KeyNotFoundException → 404, InvalidOperationException → 400)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
 │   └── Data/Migrations/     # Міграції InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, експорт руху запасів (EPPlus, Етап 27), order + receipt event handlers
 │   └── Data/Migrations/     # Міграції InitialInventory + AddStockMovements + AddStockMovementReference
-├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired), DTOs, SalesService (status transitions, cancel compensation), validators
-│   └── Data/Migrations/     # Міграції InitialSales + cancel-compensation
-├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, invoice sync + NBU rate services, сервіс PDF-рахунку (QuestPDF, Етап 27), validators
-│   └── Data/Migrations/     # Міграція InitialFinance
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired, дзеркало доставки: TrackingNumber/ShippingProviderId/ShippedAt/DeliveryCost/DeliveryStatus), DTOs, SalesService (status transitions, cancel compensation, UpdateOrderDeliveryAsync для Delivery), validators
+│   └── Data/Migrations/     # Міграції InitialSales + cancel-compensation + AddDeliveryFieldsToOrders
+├── ERP.Modules.Delivery/    # DeliveryDbContext (schema: delivery), DeliveryProvider, Shipment (унікальний OrderId), ShipmentTracking (лише дописування), типізовані клієнти Nova Poshta / Ukrposhta, DeliveryService (створення ТТН, синхронізація трекінгу, sweep), слухач OrderStatusChangedCommitted (Stage 28)
+│   └── Data/Migrations/     # Міграції InitialDelivery + AddDeliveryIntegrationFields (сіє двох перевізників)
+├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, FiscalReceipt (ПРРО), invoice sync + NBU rate services, сервіс PDF-рахунку (QuestPDF, Етап 27), типізовані клієнти Checkbox / Вчасно.Каса + фіскальний обробник на зафіксованому переході в Paid (Stage 28), validators
+│   └── Data/Migrations/     # Міграції InitialFinance + AddFiscalReceipts
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # Міграції InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails
 ├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22)
@@ -48,7 +51,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # Міграція InitialCrm
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
-├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + admin, layout/)
+├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── docker-compose.yml       # Контейнер PostgreSQL (erp_postgres_db)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
@@ -62,10 +65,11 @@ ModuloERP/
 |---|---|---|
 | `core` | `"Users"` (унікальний email, роль/статус зберігаються як рядки), `"Items"` (універсальний каталог: SKU `Code` унікальний, `Name` ≤ 255, `BasePrice` точність 10,2), `"OutboxMessages"` (транзакційний outbox: `Type` = повне ім'я CLR-події, `Payload` JSON, `ProcessedAt?`, `Retries`/`MaxRetries`, `Error?`, `OccurredAt`; індекси за `ProcessedAt` DESC + `OccurredAt`, без міжсхемних FK) | `CoreDbContext` |
 | `inventory` | `"Warehouses"`, `"Stocks"` (`WarehouseId`, логічний `ItemId` → `core."Items"`, `Quantity`), `"StockMovements"` (журнал лише з дописуванням: item, дельта qty, тип Inbound/Outbound/Transfer, склад-джерело/призначення, `CreatedBy`, необов'язковий `Reference`, наприклад `PO-{id}` для надходжень за закупівлею; зв'язки зі складами `Restrict`, щоб історія переживала склади) | `InventoryDbContext` |
-| `sales` | `"Orders"` (рядковий `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` як логічне посилання на `crm."Customers"`, знімки `CustomerName`/`CustomerPhone`, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`), `"OrderItems"` (історичний знімок `BasePrice`, каскадне видалення) | `SalesDbContext` |
-| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, каскад від Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, унікальний `SourceKey?`, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date, унікальна пара з CurrencyCode, `Source`, `FetchedAt`) | `FinanceDbContext` |
+| `sales` | `"Orders"` (рядковий `Status`: Pending/Paid/Shipped/Cancelled, `CustomerId?` як логічне посилання на `crm."Customers"`, знімки `CustomerName`/`CustomerPhone`, `Subtotal`/`DiscountPercent`/`DiscountAmount`/`PointsRedeemed`/`PointsDiscountAmount`/`TotalAmount` numeric(10,2), `UserId`, nullable `WarehouseId`, `RefundRequired`, дзеркало доставки: `TrackingNumber?` (≤100, унікальний фільтрований індекс), `ShippingProviderId?` (звичайний int → `delivery."DeliveryProviders"`, без FK), `ShippedAt?`, `DeliveryCost` numeric(14,2), рядковий `DeliveryStatus` (None/Created/InTransit/Delivered/Exception/Cancelled)), `"OrderItems"` (історичний знімок `BasePrice`, каскадне видалення) | `SalesDbContext` |
+| `finance` | `"Invoices"` (`Number` `INV-{yyyy}-{orderId:D6}`, `OrderId`, `CustomerName`, `CustomerInfo` jsonb, `Currency`, `ExchangeRate`, `Subtotal`/`TotalAmount` numeric(14,2), `Status` Issued/Paid/Void/Refunded, `IssuedAt`/`DueAt`/`PaidAt`/`CreatedAt`), `"InvoiceItems"` (ItemId, ItemCode/ItemName, Quantity, UnitPrice/LineTotal, каскад від Invoices), `"FinancialTransactions"` (`Type` Income/Expense, `Category` Sales/Rent/Salary/Purchase/Refund/Other, `Amount`/`AmountBase` numeric(14,2), `Currency`/`ExchangeRate`, `OccurredAt`, `Description`, `InvoiceId?`, унікальний `SourceKey?`, `CreatedBy`), `"CurrencyRates"` (`CurrencyCode`, `Rate` numeric(18,6), `EffectiveDate` date, унікальна пара з CurrencyCode, `Source`, `FetchedAt`), `"FiscalReceipts"` (унікальний `OrderId` як логічне посилання на `sales."Orders"`, рядкові `Provider` Checkbox/VchasnoCasa + `Status` Sent/Failed/Acknowledged, `ReceiptNumber?` (null поки Failed), `FiscalSign?`, `Amount` numeric(14,2), `ErrorMessage?` ≤2000, `SentAt`/`UpdatedAt`) | `FinanceDbContext` |
 | `purchasing` | `"Suppliers"` (`Code` у верхньому регістрі, унікальний, контактні/умовні поля, `Currency`, `IsActive` як прапорець soft-delete), `"SupplierItems"` (прайс-лист для пари постачальник/товар: `UnitCost` numeric(14,2), `MinOrderQuantity`, успадкована `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, id постачальника/складу, `ExpectedDeliveryDate` date, підсумки numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + знімок code/name, `Quantity`, `UnitCost`, `LineTotal`, каскад від замовлень), `"ReorderRules"` (унікальна пара `WarehouseId`+`ItemId`, поріг `MinQuantity`, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
 | `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` з `crm."CustomerCodeSeq"`, ім'я/телефон/email/адреса, `Status` Active/Inactive/Blocked, метрики LTV/RFM), `"CustomerInteractions"` (таймлайн лише з дописуванням), `"CustomerOrders"` (проєкція на замовлення: сума, `Status` як у Sales, дата виручки — унікальний `OrderId`), `"LoyaltyAccounts"` (1:1 з клієнтом, баланс балів, рівень, конкурентність через `xmin`), `"LoyaltyTransactions"` (леджер лише з дописуванням, унікальна пара `(OrderId, Type)`), `"DiscountRules"` (таргетинг за рівнем/сегментом, відсоток або фіксована сума) | `CrmDbContext` |
+| `delivery` | `"DeliveryProviders"` (унікальний `Code` NovaPoshta/UkrPoshta, `Name`, `ApiUrl` (конфіг може перевизначити), `ApiKey?` (конфіг — джерело істини; рядкове перевизначення), `IsActive`; сіяно двох перевізників), `"Shipments"` (унікальний `OrderId` — одна ТТН на замовлення, `ProviderId` FK Restrict у межах схеми, `ProviderShipmentId?`, `TrackingNumber?` (≤100, унікальний фільтрований індекс), рядковий `Status` Created/InTransit/Delivered/Exception/Cancelled, `Cost` numeric(14,2), `Currency` типово UAH, `LastSyncedAt?`; індекс `(Status, LastSyncedAt)` для sweep), `"ShipmentTracking"` (історія перевізника лише з дописуванням: рядковий `Status`, `StatusDescription?`/`City?`/`Warehouse?`, `OccurredAt`; каскад від Shipments) | `DeliveryDbContext` |
 | `analytics` | `"ItemReadModels"` (знімок каталогу: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (унікальна пара `(WarehouseId, ItemId)`, поточна кількість + знімкові назви), `"StockMovementReadModels"` (`MovementId` = id вихідного журналу, лише дописування, type/from/to/date), `"OrderReadModels"` (status/totals/знімок клієнта), `"ProjectionCheckpoints"` (на кожну проєкцію: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`) | `AnalyticsDbContext` |
 
 Міжмодульні посилання логічні (наприклад, `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, розв'язуються через LINQ read-join у `InventoryService`/`GetDashboardSummaryQueryHandler`/`PurchaseOrderService`), а не FK-обмеження — модулі залишаються слабко зв'язаними.
@@ -222,7 +226,51 @@ ModuloERP/
   потребує платних ключів. `Microsoft.Bcl.Cryptography` зафіксовано на 10.0.16, щоб зняти
   попередження NU1903, яке тягнули нові пакети.
 
-## Реалізовано (Етапи 1–27)
+### Доставка та фіскалізація (Етап 28)
+
+Інтеграції з перевізниками та ПРРО живуть за типізованими `HttpClient`; кожен wire-контракт
+застаблено в тестах loopback-серверами `HttpListener`, ніколи не справжніми сервісами:
+
+- **Перевізники (Nova Poshta / Ukrposhta)** — `ERP.Modules.Delivery` володіє схемою
+  `delivery` (`DeliveryProviders`, сіяні міграцією, `Shipments` з унікальним `OrderId`,
+  `ShipmentTracking` лише з дописуванням). `POST /api/delivery/shipments` (Admin/Manager)
+  створює ТТН у перевізника і в одній явній транзакції дзеркалює `TrackingNumber`/
+  `ShippingProviderId`/`DeliveryCost`/`DeliveryStatus = Created` на замовлення; повтор —
+  409, збій перевізника — 502 (`DeliveryApiException`) і нічого не зберігається.
+  `.../sync` і `sync-all` опитують статуси перевізника, дописують рядки трекінгу й
+  оновлюють дзеркало замовлення; термінові статуси ніколи не регресують. Коли перевізник
+  повідомляє `Delivered`, синхронізація best-effort відвантажує замовлення (`Paid → Shipped`,
+  штампує `ShippedAt`); зафіксований перехід у `Shipped` повертається до Delivery через
+  outbox, який локально просовує відправлення `Created → InTransit` (без виклику
+  перевізника, без рядків трекінгу). **Відоме обмеження:** JSON-конверт NP v2.0 і весь
+  контракт Ukrposhta — best-effort заготовки (ключів немає, перевірити не чим);
+  відображення ізольоване по кожному перевізнику для подальшої заміни.
+- **ПРРО (Checkbox / Вчасно.Каса)** — `finance."FiscalReceipts"` (унікальний `OrderId`).
+  Outbox-обробник Finance фільтрує `OrderStatusChangedCommittedEvent` до
+  `NewStatus == Paid` і виписує чек з налаштованим `Fiscal:ActiveProvider`; збій
+  постачальника зберігає рядок `Failed` з повідомленням про помилку й ніколи не блокує
+  замовлення. Admin `POST /api/fiscal/receipts/{id}/reissue` повторює через власного
+  постачальника чека: повторна відмова відповідає 200 з оновленим рядком `Failed`
+  (результат — це дані), повторна відправка `Sent`/`Acknowledged` — 400. **Відоме
+  обмеження:** обидва wire-контракти постачальників — непідтверджені заготовки,
+  ізольовані у власних файлах.
+- **Налаштування** — ключі ніколи не живуть у репозиторії: `Delivery:<Carrier>:BaseUrl/ApiKey/
+  TimeoutSeconds` і `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:
+  ActiveProvider` через `appsettings.json`-заглушки + User Secrets. `GET
+  /api/delivery/providers` ніколи не віддає ключі (лише готовність `hasApiKey`).
+- **Фронтенд** — `/delivery` (посилання сайдбару «📬 Доставка» для Admin/Manager): список
+  відправлень з фільтрами за перевізником/статусом, модалка «Створити ТТН» (лише Paid
+  замовлення, передзаповнення знімка отримувача), sync-all і сторінка деталей з історією
+  трекінгу; `/fiscal` (лише Admin, за `adminGuard`, сайдбар «💳 Фіскалізація»): список
+  чеків з фільтрами за постачальником/статусом і «Перевідправити» для рядків `Failed`.
+  Список замовлень Sales показує колонку доставки (трек-номер + бейдж статусу) з
+  «Створити ТТН» для Paid замовлень, а форма створення приймає необов'язкових
+  перевізника + вартість доставки (обидва можуть пізніше перезаписатися ТТН).
+- **Залежності** — Етап 28 ґрунтується на Етапі 19 (рахунки/статуси замовлень), Етапі 21
+  (`OrderStatusChangedCommittedEvent`) та Етапі 23 (outbox, що надійно доставляє події
+  фіскалізації/трекінгу); власних бізнес-правил оплати він не вводить.
+
+## Реалізовано (Етапи 1–28)
 
 | Етап | Що зроблено |
 |---|---|
@@ -253,6 +301,7 @@ ModuloERP/
 | 25. Admin UI (користувачі + outbox) | `UserStatus.Blocked` + 403 при вході заблокованого і `UserAdminService` в Core, `UsersController` лише для Admin (`GET /api/users` з пагінацією, пошуком/фільтрами статусу й ролі, `GET /api/users/{id}`, `PATCH .../activate\|block\|unblock\|role` плюс уніфікований `.../status`; самоблокування/самозміна ролі → 400, невідомий id → 404). Лінива область `/admin` за `adminGuard` (анонім → вхід з `returnUrl`, інші ролі → дашборд) з посиланнями сайдбару «Користувачі»/«Черга повідомлень» лише для Admin. `/admin/users` підтримує активацію, блокування/розблокування, зміну ролей у модальному вікні, рядок самого себе лише для читання, фільтри й пагінацію; `/admin/outbox` показує лічильники, фільтр processed, перегляд payload і retry/process-now/cleanup поверх ендпоінтів Етапу 23. Тести: 10 `UserAdminTests`, 4 тести guard, 12 spec `UserList` + 11 `OutboxList`; 295 бекенд / 480 фронтенд тестів зелені |
 | 26. UX створення замовлення в Sales | Спільний `UiAutocomplete` (локальна фільтрація назви/SKU без урахування регістру, ↑/↓/Enter/Esc, закриття кліком зовні, недоступні варіанти без залишку) замінює `<select>` продукту на `/sales/create`; кожен рядок показує code/name/price і підказку залишку на складі, а вже додані товари виключено. Форма зберігається в Local Storage (`moduloerp:order-create-draft`, debounce 300 мс: склад, id клієнта, списані бали, id/кількості товарів, `savedAt`) і відновлюється при відкритті з українським сповіщенням, перезавантаженими залишками/котируванням і дією «Очистити чернетку»; пошкоджений JSON відкидається, порожня форма видаляє ключ, а успішне збереження очищає його перед переходом. Тести: 11 `UiAutocomplete` + 6 `order-draft` + нові кейси `OrderCreate`; 508 фронтенд тестів зелені, бекенд без змін, ручний E2E пройдено 2026-12-15 |
 | 27. Файлова генерація | QuestPDF рендерить український A4-рахунок PDF (`GET /api/finance/invoices/{id}/pdf`; 404 для невідомого) з незмінного знімка рахунку, а EPPlus експортує журнал руху товарів як .xlsx (стилізований закріплений заголовок, автофільтр, формат дат) або CSV (UTF-8 BOM, `;`-роздільник) з фільтрами журналу за складом/типом/датою та сортуванням від новіших до старіших (`GET /api/stocks/movements/export?format=xlsx\|csv`; невідомий формат → 400). Фронтенд: `ApiService.download` + спільний `saveBlob`, кнопка «Завантажити PDF накладну» на деталях рахунку та «Експорт у Excel»/«Експорт у CSV» у журналі рухів. Ліцензії QuestPDF Community / EPPlus non-commercial; 304 бекенд / 520 фронтенд тестів зелені |
+| 28. Доставка та фіскалізація | `ERP.Modules.Delivery` (схема `delivery`: `DeliveryProviders` сіяно, `Shipments` з унікальним `OrderId`, `ShipmentTracking` лише з дописуванням) з типізованими клієнтами Nova Poshta / Ukrposhta: створення ТТН (409 дублікат, 502 збій перевізника через `DeliveryApiException`), синхронізація трекінгу/sweep, best-effort відвантаження замовлення при `Delivered → Shipped` і outbox-слухач, що просовує `Created → InTransit`; замовлення отримали дзеркало доставки (`TrackingNumber`/`ShippingProviderId`/`ShippedAt`/`DeliveryCost`/`DeliveryStatus`). Finance отримав `FiscalReceipts` + типізовані клієнти Checkbox / Вчасно.Каса: outbox-обробник фіскалізує зафіксований перехід у `Paid` (збій постачальника → рядок `Failed`, замовлення ніколи не блокується), а Admin-reissue повторює через постачальника чека (повторна відмова = 200). `/api/delivery/*` (Admin/Manager) і `/api/fiscal/*` (Admin); ключі через конфігурацію `Delivery:*`/`Fiscal:*`, ніколи в репозиторій. Фронтенд: `/delivery` (список + фільтри, модалка створення ТТН, sync-all, деталі з історією трекінгу), `/fiscal` (Admin-список чеків + «Перевідправити»), колонка доставки в списку замовлень Sales + «Створити ТТН», префілд перевізника/вартості у створенні замовлення (зі збереженням у чернетці); 344 бекенд / 627 фронтенд тестів зелені; wire-контракти перевізників/ПРРО — задокументовані заготовки до отримання ключів |
 
 ## Початок роботи
 
@@ -283,6 +332,44 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 
 `JwtSettings:Issuer` (`ModuloERP.API`), `Audience` (`ModuloERP.Angular`), `ExpiryInMinutes` (60) вже мають типові значення в `appsettings.json`.
 
+Ключі перевізників і ПРРО (Етап 28) — **необов'язкові для запуску** — API стартує без них — але створення/синхронізація ТТН відповідатиме 502, а фіскальні чеки лишатимуться в рядках `Failed`, доки не встановите їх через User Secrets:
+
+```bash
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "<np key>" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "<ukr key>" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "<checkbox key>" --project ERP.API
+dotnet user-secrets set "Fiscal:ActiveProvider" "Checkbox" --project ERP.API
+```
+
+**Ще немає реальних ключів — локальні стаби.** Для розробки та ручних E2E-прогонів API перевізників/ПРРО можна замінити беззалежним Node-стабом (`scripts/e2e-stub-server.mjs`, лише loopback): NP `9901`, UP `9902`, Checkbox ПРРО `9903` + некерований control-plane на `9900`.
+
+```bash
+# термінал 1 — запустити стаби
+node scripts/e2e-stub-server.mjs
+# термінал 2 — направити конфігурацію на них (стаб ігнорує значення ключа), далі перезапустити API
+dotnet user-secrets set "Delivery:NovaPoshta:BaseUrl" "http://127.0.0.1:9901/" --project ERP.API
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:BaseUrl" "http://127.0.0.1:9902/" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:BaseUrl" "http://127.0.0.1:9903/" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "e2e-stub-key" --project ERP.API
+```
+
+`POST http://127.0.0.1:9900/__control` править стаби на льоту (`npStatusText`, `ukStatusText`, `rejectCreates`, `rejectStatusPolls`, `rejectIssues`, лічильники — наприклад, `{"npStatusText":"delivered"}` змусить наступний опит отримати статус Delivered); `GET /__state` показує поточні значення.
+
+**Щоб прибрати стаби** — видаліть шість налаштувань вище (API повернеться до заглушок `appsettings.json`) і зупиніть термінал зі стаби:
+
+```bash
+dotnet user-secrets remove "Delivery:NovaPoshta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:NovaPoshta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:ApiKey" --project ERP.API
+```
+
+Ніколи не направляйте реальні ключі перевізників на стаби — control-plane не має автентифікації.
+
 ### 3. Застосування міграцій
 
 ```bash
@@ -293,10 +380,11 @@ dotnet ef database update --context CrmDbContext        --project ERP.Modules.CR
 dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
 dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
 dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.Delivery   --startup-project ERP.API
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
-Перевірте в pgAdmin/DBeaver: схеми `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`) і `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) плюс `__EFMigrationsHistory`. `AnalyticsDbContext` мігрується останнім, після кожної вихідної схеми.
+Перевірте в pgAdmin/DBeaver: схеми `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`) і `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) плюс `__EFMigrationsHistory`. `AnalyticsDbContext` мігрується останнім, після кожної вихідної схеми. Міграція `AddDeliveryIntegrationFields` сіє рядки перевізників Nova Poshta / Ukrposhta (id 1 і 2).
 
 Після першої міграції `AnalyticsDbContext` на наявній базі наповніть сторону
 читання один раз: `POST /api/analytics/read-models/rebuild` з Admin-токеном або встановіть
@@ -350,7 +438,7 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | POST | `/api/stocks/transfer` | Admin, Manager | Перемістити кількість між складами; пише рядок журналу Transfer |
 | GET | `/api/stocks/movements` | будь-який автентифікований | Журнал запасів з read-моделей `analytics` (з пагінацією; фільтри `warehouseId`/`type`/`fromDate`/`toDate`, найновіші першими; переміщення збігається за будь-якою ногою) |
 | GET | `/api/stocks/movements/export?format=xlsx\|csv` | Admin, Manager, WarehouseWorker | Експорт журналу як .xlsx (EPPlus) або CSV (UTF-8 BOM, `;`-роздільник) з тими самими фільтрами `warehouseId`/`type`/`fromDate`/`toDate` (пагінація ігнорується, найновіші першими); невідомий або відсутній `format` → 400 |
-| POST | `/api/orders` | будь-який автентифікований | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }] }` → 201 з підсумками; клієнт має існувати й бути Active (404 невідомий, 400 заблокований/неактивний); знімок імені/телефону та розбивка ціни беруться з `ICustomerDirectory`, ціни фіксуються історично, запас зменшується через подію (409 при недостатньому запасі, замовлення відкочується) |
+| POST | `/api/orders` | будь-який автентифікований | `{ warehouseId, customerId, redeemPoints, items: [{ itemId, quantity }], shippingProviderId?, deliveryCost? }` → 201 з підсумками; клієнт має існувати й бути Active (404 невідомий, 400 заблокований/неактивний); знімок імені/телефону та розбивка ціни беруться з `ICustomerDirectory`, ціни фіксуються історично, запас зменшується через подію (409 при недостатньому запасі, замовлення відкочується). Опціональний префілд доставки (Етап 28) валідується лише коли надіслано (`shippingProviderId > 0`, `deliveryCost ≥ 0`) і може пізніше перезаписатися ТТН |
 | GET | `/api/orders` | будь-який автентифікований | Історія замовлень (скасовані видимі типово + фільтр статусу; включає товари); необов'язковий фільтр `?customerId=` для картки клієнта |
 | GET | `/api/orders/{id}` | будь-який автентифікований | Деталі замовлення за id |
 | PATCH | `/api/orders/{id}/status` | Admin, Manager | Перехід статусу (Paid→Cancelled повертає запас + встановлює прапорець повернення коштів, Shipped→Cancelled заборонено → 409) |
@@ -410,6 +498,15 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Деактивувати правило (рядок зберігається для унікальної пари) |
 | GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Оцінка на правило: поточний запас, поріг, запропонована кількість, ціна та `skipReason`, коли згенерувати неможливо |
 | POST | `/api/purchasing/reorder/generate` | Admin,Manager | Створити `Draft`-замовлення для кожного спрацьованого правила, згруповані за постачальником+складом (ідемпотентно, поки замовлення відкрите) |
+| POST | `/api/delivery/shipments` | Admin,Manager | Створити ТТН для Paid замовлення `{ orderId, providerId, senderCity, recipientCity, recipientAddress, recipientName?, recipientPhone, weightKg, cost, comment? }`; одна відправлення на замовлення (повтор → 409), збій перевізника → 502, невідоме замовлення/перевізник → 404/400; дзеркалює поля трекінгу на замовлення |
+| GET | `/api/delivery/shipments?orderId=&providerId=&status=&page=&pageSize=` | Admin,Manager | Пагінований список відправлень, найновіші першими (`ShipmentStatus`: 0 Created, 1 InTransit, 2 Delivered, 3 Exception, 4 Cancelled) |
+| GET | `/api/delivery/shipments/{id}` | Admin,Manager | Деталі відправлення з історією трекінгу лише з дописуванням; 404 для невідомого |
+| POST | `/api/delivery/shipments/{id}/sync` | Admin,Manager | Опитати перевізника, дописати рядок трекінгу, оновити дзеркало замовлення; відвантажує замовлення, коли перевізник повідомляє Delivered (best-effort) |
+| POST | `/api/delivery/sync-all` | Admin,Manager | Пройти всіми відправленнями, що чекають на відповідь перевізника → `{ syncedCount }`; збої окремих відправлень пропускаються |
+| GET | `/api/delivery/providers` | Admin,Manager | Реєстр перевізників (id, code, name, apiUrl, isActive, hasApiKey — ключі ніколи не віддаються) |
+| GET | `/api/fiscal/receipts?orderId=&provider=&status=&page=&pageSize=` | Admin | Пагінований список чеків ПРРО (`FiscalReceiptStatus`: 0 Sent, 1 Failed, 2 Acknowledged; `FiscalProvider`: 0 Checkbox, 1 Вчасно.Каса) |
+| GET | `/api/fiscal/receipts/{id}` | Admin | Деталі чека; 404 для невідомого |
+| POST | `/api/fiscal/receipts/{id}/reissue` | Admin | Повторити `Failed` чек через його записаного постачальника; повторна відмова відповідає 200 з оновленим рядком `Failed`, повторна відправка `Sent`/`Acknowledged` → 400 |
 | GET | `/api/crm/customers` | будь-який автентифікований | Пошук клієнтів (`query`, `status`, `tier`, `rfmSegment`, `sortBy`=`name\|ltv\|lastOrder\|created`, `desc`, пагінація) — відкрито всім автентифікованим для пікера Sales |
 | GET | `/api/crm/customers/{id}` | будь-який автентифікований | Картка клієнта: метрики, RFM, баланс/рівень лояльності |
 | POST | `/api/crm/customers` | Admin,Manager | Створити клієнта (телефон нормалізується до `+380XXXXXXXXX`, email у нижньому регістрі; дубль телефону/email → 409); створює акаунт лояльності Bronze |
@@ -432,15 +529,16 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 | PUT | `/api/profile/update-info` | будь-який автентифікований | `{ firstName, lastName, email, currentPassword? }` → оновлений профіль; імена обов'язкові; `currentPassword` обов'язковий лише при зміні email (перевіряється до перевірки унікальності) |
 | POST | `/api/profile/change-password` | будь-який автентифікований | `{ currentPassword, newPassword, confirmNewPassword }` → 200; помилка валідації з ключем `CurrentPassword`, коли старий пароль неправильний; новий пароль ≥ 8 символів із цифрою та спецсимволом |
 
-Типовий smoke-потік у Swagger: `register` → активувати акаунт `PendingApproval` у базі → `login` (скопіювати токен) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` може засіяти тестові товари каталогу. Для закупівель продовжте: `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. Для CRM продовжте: `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` з `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). Для сторони читання завершіть: `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin), якщо `IsHealthy` дорівнює false. Для Admin UI затвердіть очікуючий акаунт через `PATCH /api/users/{id}/activate`, перегляньте `GET /api/users?status=1&page=1&pageSize=20`, потім відкрийте `/admin/users` і `/admin/outbox` (`POST /api/core/outbox/process-now` негайно запускає цикл публікації). Для файлової генерації завершіть: `GET /api/finance/invoices/{id}/pdf` (Admin) та `GET /api/stocks/movements/export?format=xlsx`.
+Типовий smoke-потік у Swagger: `register` → активувати акаунт `PendingApproval` у базі → `login` (скопіювати токен) → Authorize → `POST /api/warehouses` → `POST /api/stocks/adjust` → `GET /api/stocks/{warehouseId}` → `POST /api/orders` → `GET /api/orders`. `scripts/seed-test-items.sql` може засіяти тестові товари каталогу. Для закупівель продовжте: `POST /api/purchasing/suppliers` → `PUT /api/purchasing/suppliers/{id}/items/{itemId}` → `POST /api/purchasing/orders` → `.../order` → `.../receive` → `GET /api/stocks/movements`. Для CRM продовжте: `POST /api/crm/customers` → `POST /api/crm/customers/{id}/quote` → `POST /api/orders` з `customerId`/`redeemPoints` → `GET /api/orders?customerId=` → `POST /api/crm/customers/{id}/points/adjust` (Admin) → `POST /api/crm/discount-rules` (Admin). Для сторони читання завершіть: `GET /api/analytics/summary` → `GET /api/analytics/sales-dynamics?groupBy=month` → `GET /api/analytics/orders-by-warehouse` → `GET /api/analytics/read-models/status` (Admin) → `POST /api/analytics/read-models/reconcile` (Admin), якщо `IsHealthy` дорівнює false. Для Admin UI затвердіть очікуючий акаунт через `PATCH /api/users/{id}/activate`, перегляньте `GET /api/users?status=1&page=1&pageSize=20`, потім відкрийте `/admin/users` і `/admin/outbox` (`POST /api/core/outbox/process-now` негайно запускає цикл публікації). Для файлової генерації завершіть: `GET /api/finance/invoices/{id}/pdf` (Admin) та `GET /api/stocks/movements/export?format=xlsx`. Для доставки та фіскалізації продовжте: `PATCH /api/orders/{id}/status` (→ Paid) → `POST /api/delivery/shipments` → `POST /api/delivery/shipments/{id}/sync` → `GET /api/delivery/shipments/{id}` (Admin/Manager), і перевірте автоматично виписаний чек через `GET /api/fiscal/receipts` → `POST /api/fiscal/receipts/{id}/reissue` для `Failed` (Admin).
 
 ## Примітки щодо конфігурації
 
 - Порти бекенду (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Фронтенд `ApiService` використовує https-профіль (`https://localhost:7001/api`).
-- DI організовано через методи-розширення (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + глобальний `ExceptionHandlingMiddleware` (мапить `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
+- DI організовано через методи-розширення (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + глобальний `ExceptionHandlingMiddleware` (мапить `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Сторона читання Analytics (Етап 22): `Analytics:ProjectionMode` — це `Background` (обмежена черга + `ReadModelProjectionWorker` + сканування журналу `MovementPollSeconds`) або `Inline` (проєкція на шляху запиту; використовується в тестах). `Analytics:AutoBackfill` перебудовує неініціалізовані проєкції під час старту і типово `false`. `Analytics:RebuildBatchSize` (500) задає розмір сторінки перебудови. Rebuild утримує singleton-шлюз і повертає 409, поки виконується інший.
 - Потік подій Purchasing: `PurchaseOrderReceivedEvent` публікується **після** фіксації надходження, тож збій Inventory логується, а не повертається — `POST /api/purchasing/orders/{id}/repost` (Admin) є шляхом відновлення, а `StockMovement.Reference = "PO-{id}"` разом із фільтрованим унікальним індексом `(Reference, ItemId)` роблять повторні проведення ідемпотентними. Фоновий воркер автопоповнення зареєстрований, але нічого не робить, якщо `Purchasing:AutoReorderEnabled` не `true`.
 - Потік подій CRM: `OrderCreatedEvent` споживається Inventory всередині транзакції Sales (запас); CRM слухає **посткомітні** `OrderCommittedEvent` (проєктує замовлення, резервує котирувані бали, нараховує `floor(total/100) × PointsPerHundred`, перераховує LTV/RFM/рівень) і `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` фіксує виручку й нараховує один раз, `→ Cancelled` відновлює/сторнує бали). Збої обробників логуються, ніколи не повертаються в Sales; `POST /api/crm/customers/reconcile` відновлює проєкцію, а `CrmMetricsBackgroundService` оновлює старіючі RFM-сегменти кожні `Crm:SegmentRefreshHours` (24), коли `Crm:SegmentRefreshEnabled` дорівнює `true` (тести тримають його вимкненим). Ендпоінт котирування (`POST /api/crm/customers/{id}/quote`) лише для читання: обмежує бали до `min(balance, 20 % of subtotal, subtotal − discount)` і нічого не пише.
+- Інтеграції з перевізниками/ПРРО (Етап 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) і `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) беруться з конфігурації — встановлюйте ключі через `dotnet user-secrets`, ніколи не комітьте їх; `appsettings.json` постачається з порожніми заглушками. Рядки перевізників у БД можуть перевизначати `ApiUrl`/`ApiKey` для кожного перевізника, але конфігурація — джерело істини. Збої перевізника мапляться в `DeliveryApiException` → 502; `FiscalApiException` лишається внутрішнім (рядок чека стає `Failed`). Тести проходять проти loopback-стабів `HttpListener`, тож справжніх викликів перевізників/ПРРО ніколи не відбувається. Для ручного прогону без реальних ключів `scripts/e2e-stub-server.mjs` заміщає обидва API — див. крок 2 вище.
 - Tailwind v4: без `tailwind.config.js`; виявлення автоматичне, стилі через `@import "tailwindcss"` у `src/styles.css` і `@tailwindcss/postcss` у `.postcssrc.json`.
 - DateTimes, що перетинають межу API, мають бути UTC (`timestamptz`): бекенд нормалізує через `EnsureUtc`, фронтенд надсилає UTC ISO з `Z` (Npgsql відхиляє значення виду `Unspecified` з HTTP 500).
 - Нові міграції треба застосовувати до dev-бази вручну (`dotnet ef database update ...`); `AnalyticsDbContext` виконується останнім, після кожної вихідної схеми. Інтеграційні тести мігрують свій одноразовий контейнер, тож вони **не** зловлять відсутню міграцію dev-бази (симптом: HTTP 500 `42703: column ... does not exist`).
@@ -492,6 +590,6 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 ## Документація
 
 - `Docs/ERP_Development_Plan.md` — високорівневий план на 12 етапів (українською)
-- `Docs/Stages/` — детальні чек-листи на етап (Етапи 1–27 реалізовано, Етапи 28–29 — заплановані функції, Етапи 30–38 — міграція на мікросервіси; Етап 23 — це транзакційний Outbox, тож Етап 22 не обіцяє гарантованої доставки)
+- `Docs/Stages/` — детальні чек-листи на етап (Етапи 1–28 реалізовано, Етап 29 — заплановані функції, Етапи 30–38 — міграція на мікросервіси; Етап 23 — це транзакційний Outbox, тож Етап 22 не обіцяє гарантованої доставки)
 - `Docs/Stages/Microservices-Migration-Roadmap.md` — індекс і стратегія міграції Етапів 30–38
 - `Docs/Як можна розширити цей проєкт надалі.txt` — ідеї майбутніх розширень

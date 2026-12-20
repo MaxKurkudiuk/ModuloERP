@@ -9,10 +9,12 @@ import {
 import { Router } from '@angular/router';
 import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
+import { AuthService } from '../../../../core/services/auth.service';
 import { UiButton } from '../../../../shared/components/ui-button/ui-button';
 import { formatMoney, formatPhone, formatQuantity } from '../../../../shared/utils/format';
 import { SortDirection, sortRows } from '../../../../shared/utils/sort';
 import {
+  DeliveryStatus,
   OrderDetails,
   OrderItemRow,
   OrderStatus,
@@ -54,6 +56,26 @@ const PAYMENT_BADGE_CLASSES: Record<PaymentStatus, string> = {
   [PaymentStatus.Cancelled]: 'erp-badge--danger',
 };
 
+// Delivery lifecycle labels (Stage 28): the Sales-side mirror of the carrier
+// status, shown next to the tracking number once a ТТН exists. None = no ТТН.
+const DELIVERY_LABELS: Record<DeliveryStatus, string> = {
+  [DeliveryStatus.None]: '—',
+  [DeliveryStatus.Created]: 'ТТН створено',
+  [DeliveryStatus.InTransit]: 'В дорозі',
+  [DeliveryStatus.Delivered]: 'Доставлено',
+  [DeliveryStatus.Exception]: 'Проблема',
+  [DeliveryStatus.Cancelled]: 'Скасовано',
+};
+
+const DELIVERY_BADGE_CLASSES: Record<DeliveryStatus, string> = {
+  [DeliveryStatus.None]: 'erp-badge--neutral',
+  [DeliveryStatus.Created]: 'erp-badge--info',
+  [DeliveryStatus.InTransit]: 'erp-badge--accent',
+  [DeliveryStatus.Delivered]: 'erp-badge--success',
+  [DeliveryStatus.Exception]: 'erp-badge--danger',
+  [DeliveryStatus.Cancelled]: 'erp-badge--neutral',
+};
+
 // Overlay positions for the status menu, in preference order: below the
 // badge, falling back above it. CDK renders the panel outside the table's
 // scroll container, so it is never clipped on small tables or last rows.
@@ -72,6 +94,14 @@ const MENU_POSITIONS: ConnectedPosition[] = [
 export class OrderList implements OnInit {
   private readonly sales = inject(SalesService);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
+
+  // The delivery API is Admin/Manager-only (DeliveryController), so the
+  // «Створити ТТН» action stays hidden from roles without that access.
+  readonly canCreateShipment = computed(() => {
+    const role = this.auth.currentUser()?.role;
+    return role === 'Admin' || role === 'Manager';
+  });
 
   readonly orders = signal<OrderDetails[]>([]);
   readonly expandedId = signal<number | null>(null);
@@ -168,12 +198,29 @@ export class OrderList implements OnInit {
     return PAYMENT_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
   }
 
+  deliveryLabel(status: DeliveryStatus): string {
+    return DELIVERY_LABELS[status] ?? String(status);
+  }
+
+  deliveryBadgeClass(status: DeliveryStatus): string {
+    return DELIVERY_BADGE_CLASSES[status] ?? 'erp-badge--neutral';
+  }
+
+  // Stage 28 Крок 5: the delivery list opens its create modal preselected
+  // for this order (the modal validates the Paid-only rule itself).
+  createShipment(orderId: number): void {
+    this.router.navigate(['/delivery'], { queryParams: { orderId } });
+  }
+
   readonly STATUS_OPTIONS: { value: OrderStatus; label: string; dot: string }[] = [
     { value: OrderStatus.Pending, label: STATUS_LABELS[OrderStatus.Pending], dot: STATUS_DOT_CLASSES[OrderStatus.Pending] },
     { value: OrderStatus.Paid, label: STATUS_LABELS[OrderStatus.Paid], dot: STATUS_DOT_CLASSES[OrderStatus.Paid] },
     { value: OrderStatus.Shipped, label: STATUS_LABELS[OrderStatus.Shipped], dot: STATUS_DOT_CLASSES[OrderStatus.Shipped] },
     { value: OrderStatus.Cancelled, label: STATUS_LABELS[OrderStatus.Cancelled], dot: STATUS_DOT_CLASSES[OrderStatus.Cancelled] },
   ];
+
+  // Exposed for the template's Paid-status check.
+  readonly OrderStatus = OrderStatus;
 
   toggleStatusMenu(id: number): void {
     this.statusMenuFor.update((current) => (current === id ? null : id));

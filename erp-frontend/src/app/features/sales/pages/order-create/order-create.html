@@ -117,6 +117,39 @@
         </div>
       </div>
 
+      <div id="section-order-delivery" class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="erp-label" for="input-order-delivery-provider">
+            Перевізник доставки
+          </label>
+          <select
+            id="input-order-delivery-provider"
+            [formControl]="form.controls.shippingProviderId"
+            class="erp-field w-full"
+          >
+            <option [ngValue]="null">— Без перевізника —</option>
+            @for (p of deliveryProviders(); track p.id) {
+              <option [ngValue]="p.id">{{ p.name }}</option>
+            }
+          </select>
+          <p id="hint-order-delivery" class="erp-faint mt-1">
+            Необов'язково: ТТН можна оформити пізніше зі списку замовлень.
+          </p>
+          @if (deliveryProvidersError()) {
+            <p id="error-order-delivery-providers" class="erp-field-error">
+              Не вдалося завантажити список перевізників.
+            </p>
+          }
+        </div>
+        <app-ui-input
+          id="input-order-delivery-cost"
+          [control]="form.controls.deliveryCost"
+          label="Вартість доставки, ₴"
+          type="number"
+          [min]="0"
+        />
+      </div>
+
       @if (selectedCustomer()) {
         <div class="max-w-xs">
           <app-ui-input

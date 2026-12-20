@@ -1,0 +1,396 @@
+<div id="page-shipments" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-shipments" class="erp-page-title">Доставка (ТТН)</h2>
+    <div class="flex gap-2">
+      <app-ui-button id="btn-create-shipment" variant="primary" (click)="openCreateModal()">
+        + Створити ТТН
+      </app-ui-button>
+      <app-ui-button
+        id="btn-sync-all-shipments"
+        variant="secondary"
+        [isLoading]="syncingAll()"
+        (click)="syncAll()"
+      >
+        Синхронізувати всі
+      </app-ui-button>
+    </div>
+  </div>
+
+  <app-ui-toasts></app-ui-toasts>
+
+  @if (loadError()) {
+    <p id="error-shipments" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-shipments" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div id="filter-shipments" class="erp-toolbar gap-3">
+      <div>
+        <label class="erp-label" for="input-shipment-provider">
+          Перевізник
+        </label>
+        <select
+          id="input-shipment-provider"
+          [value]="providerFilter()"
+          (change)="onProviderChange($event)"
+          class="erp-field w-48"
+        >
+          <option value="">— Усі —</option>
+          @for (provider of providers(); track provider.id) {
+            <option [value]="provider.id">{{ provider.name }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="erp-label" for="input-shipment-status">
+          Статус
+        </label>
+        <select
+          id="input-shipment-status"
+          [value]="statusFilter()"
+          (change)="onStatusChange($event)"
+          class="erp-field w-48"
+        >
+          <option value="">— Усі —</option>
+          @for (option of STATUS_OPTIONS; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+      <app-ui-button
+        id="btn-reset-shipments"
+        variant="quiet"
+        [disabled]="!hasActiveFilters()"
+        (click)="resetFilters()"
+      >
+        Скинути
+      </app-ui-button>
+    </div>
+
+    <div class="erp-table-wrap">
+      <table id="table-shipments" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th erp-th--right">Замовлення</th>
+            <th class="erp-th">Перевізник</th>
+            <th class="erp-th">Номер ТТН</th>
+            <th class="erp-th erp-th--right">Вартість</th>
+            <th class="erp-th">Статус</th>
+            <th class="erp-th">Створено</th>
+            <th class="erp-th">Синхронізовано</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (shipment of shipments(); track shipment.id) {
+            <tr class="erp-tr cursor-pointer" (click)="goToDetails(shipment.id)">
+              <td class="erp-td erp-td--right erp-td--muted">
+                #{{ shipment.orderId }}
+              </td>
+              <td class="erp-td">
+                {{ shipment.providerName }}
+              </td>
+              <td class="erp-td font-medium">
+                {{ shipment.trackingNumber || '—' }}
+              </td>
+              <td class="erp-td erp-td--right">
+                {{ money(shipment.cost) }}
+              </td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="statusBadgeClass(shipment.status)">
+                  {{ statusLabel(shipment.status) }}
+                </span>
+              </td>
+              <td class="erp-td erp-td--muted">
+                {{ shipment.createdAt | date:'shortDate' }}
+              </td>
+              <td class="erp-td erp-td--muted">
+                {{ shipment.lastSyncedAt ? (shipment.lastSyncedAt | date:'short') : '—' }}
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-shipments" colspan="7" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div
+      class="erp-muted flex items-center justify-between"
+      id="pagination-shipments"
+    >
+      <span>Знайдено {{ totalCount() }} ТТН</span>
+      <div class="flex gap-1">
+        <button
+          id="btn-prev-shipment"
+          type="button"
+          (click)="prevPage()"
+          [disabled]="page() <= 1"
+          class="erp-pager-btn"
+        >
+          Назад
+        </button>
+        @for (p of [1, 2, 3, 4, 5]; track p) {
+          @if (p >= page() - 2 && p <= page() + 2 && p <= totalPages()) {
+            <button
+              type="button"
+              (click)="onPage(p)"
+              [class]="
+                p === page() ? 'erp-pager-btn erp-pager-btn--active' : 'erp-pager-btn'
+              "
+            >
+              {{ p }}
+            </button>
+          }
+        }
+        <button
+          id="btn-next-shipment"
+          type="button"
+          (click)="nextPage()"
+          [disabled]="page() >= totalPages() || totalPages() === 0"
+          class="erp-pager-btn"
+        >
+          Вперед
+        </button>
+      </div>
+    </div>
+  }
+
+  <app-ui-modal
+    id="modal-create-shipment"
+    [isOpen]="createModalOpen()"
+    (isOpenChange)="closeCreateModal()"
+    title="Створити ТТН"
+    class="w-full max-w-2xl"
+  >
+    <form
+      id="form-create-shipment"
+      [formGroup]="createForm"
+      (ngSubmit)="submitCreate()"
+      class="space-y-4"
+    >
+      @if (createError()) {
+        <p id="error-create-shipment" class="erp-alert erp-alert--error">
+          {{ createError() }}
+        </p>
+      }
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="erp-label" for="input-shipment-create-order">
+            Замовлення
+          </label>
+          <select
+            id="input-shipment-create-order"
+            [formControl]="createForm.controls.orderId"
+            (change)="onOrderChange()"
+            class="erp-field w-full"
+          >
+            <option [ngValue]="null">— Оберіть замовлення —</option>
+            @for (order of paidOrders(); track order.id) {
+              <!-- [selected] (not just the control value): the deep-linked id
+                   is applied while the options are still rendering, and a
+                   select keeps selectedIndex -1 until an option is marked
+                   selected at render time (same pattern as /movements). -->
+              <option
+                [ngValue]="order.id"
+                [selected]="createForm.controls.orderId.value === order.id"
+              >
+                #{{ order.id }} · {{ order.customerName || 'без клієнта' }}
+              </option>
+            }
+          </select>
+          @if (!ordersLoaded()) {
+            <p class="erp-faint">Завантаження замовлень…</p>
+          } @else if (ordersError()) {
+            <p id="error-shipment-orders" class="erp-field-error">
+              {{ ordersError() }}
+            </p>
+          } @else if (paidOrders().length === 0) {
+            <p class="erp-field-error">
+              Немає оплачених замовлень, готових до відвантаження.
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-provider">
+            Перевізник
+          </label>
+          <select
+            id="input-shipment-create-provider"
+            [formControl]="createForm.controls.providerId"
+            class="erp-field w-full"
+          >
+            <option [ngValue]="null">— Оберіть перевізника —</option>
+            @for (provider of activeProviders(); track provider.id) {
+              <option [ngValue]="provider.id">{{ provider.name }}</option>
+            }
+          </select>
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-sender-city">
+            Місто відправника
+          </label>
+          <input
+            id="input-shipment-create-sender-city"
+            type="text"
+            [formControl]="createForm.controls.senderCity"
+            class="erp-field w-full"
+            placeholder="Напр., Львів"
+          />
+          @if (
+            createForm.controls.senderCity.invalid &&
+            createForm.controls.senderCity.touched
+          ) {
+            <p class="erp-field-error">
+              Вкажіть місто відправника (до 100 символів).
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-recipient-city">
+            Місто отримувача
+          </label>
+          <input
+            id="input-shipment-create-recipient-city"
+            type="text"
+            [formControl]="createForm.controls.recipientCity"
+            class="erp-field w-full"
+            placeholder="Напр., Київ"
+          />
+          @if (
+            createForm.controls.recipientCity.invalid &&
+            createForm.controls.recipientCity.touched
+          ) {
+            <p class="erp-field-error">
+              Вкажіть місто отримувача (до 100 символів).
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-recipient-address">
+            Адреса отримувача
+          </label>
+          <input
+            id="input-shipment-create-recipient-address"
+            type="text"
+            [formControl]="createForm.controls.recipientAddress"
+            class="erp-field w-full"
+            placeholder="Вулиця, будинок, квартира"
+          />
+          @if (
+            createForm.controls.recipientAddress.invalid &&
+            createForm.controls.recipientAddress.touched
+          ) {
+            <p class="erp-field-error">
+              Вкажіть адресу отримувача (до 200 символів).
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-recipient-phone">
+            Телефон отримувача
+          </label>
+          <input
+            id="input-shipment-create-recipient-phone"
+            type="text"
+            [formControl]="createForm.controls.recipientPhone"
+            class="erp-field w-full"
+            placeholder="0843422312"
+          />
+          @if (
+            createForm.controls.recipientPhone.invalid &&
+            createForm.controls.recipientPhone.touched
+          ) {
+            <p class="erp-field-error">
+              Вкажіть телефон отримувача (до 32 символів).
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-recipient-name">
+            Ім'я отримувача
+          </label>
+          <input
+            id="input-shipment-create-recipient-name"
+            type="text"
+            [formControl]="createForm.controls.recipientName"
+            class="erp-field w-full"
+            placeholder="Автоматично з замовлення"
+          />
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-weight">
+            Вага, кг
+          </label>
+          <input
+            id="input-shipment-create-weight"
+            type="number"
+            step="0.1"
+            min="0.1"
+            [formControl]="createForm.controls.weightKg"
+            class="erp-field w-full"
+          />
+          @if (
+            createForm.controls.weightKg.invalid &&
+            createForm.controls.weightKg.touched
+          ) {
+            <p class="erp-field-error">Вага має бути додатним числом.</p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-cost">
+            Вартість доставки, грн
+          </label>
+          <input
+            id="input-shipment-create-cost"
+            type="number"
+            step="0.01"
+            min="0"
+            [formControl]="createForm.controls.cost"
+            class="erp-field w-full"
+          />
+          @if (
+            createForm.controls.cost.invalid && createForm.controls.cost.touched
+          ) {
+            <p class="erp-field-error">
+              Вартість доставки не може бути від'ємною.
+            </p>
+          }
+        </div>
+        <div>
+          <label class="erp-label" for="input-shipment-create-comment">
+            Коментар
+          </label>
+          <input
+            id="input-shipment-create-comment"
+            type="text"
+            [formControl]="createForm.controls.comment"
+            class="erp-field w-full"
+            placeholder="До 500 символів"
+          />
+        </div>
+      </div>
+
+      <div class="erp-modal-footer gap-2">
+        <app-ui-button type="button" variant="secondary" (click)="closeCreateModal()">
+          Скасувати
+        </app-ui-button>
+        <app-ui-button
+          id="btn-submit-create-shipment"
+          type="submit"
+          variant="primary"
+          [disabled]="createForm.invalid || isCreating()"
+        >
+          Створити
+        </app-ui-button>
+      </div>
+    </form>
+  </app-ui-modal>
+</div>

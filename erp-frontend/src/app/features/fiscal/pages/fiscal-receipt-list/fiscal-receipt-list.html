@@ -1,0 +1,176 @@
+<div id="page-fiscal" class="erp-page">
+  <div class="erp-page-header">
+    <h2 id="heading-fiscal" class="erp-page-title">Фіскалізація</h2>
+    <p class="erp-muted">
+      Чеки формуються автоматично при переході замовлення в «Оплачено»
+    </p>
+  </div>
+
+  <app-ui-toasts></app-ui-toasts>
+
+  @if (loadError()) {
+    <p id="error-fiscal" class="erp-alert erp-alert--error">
+      {{ loadError() }}
+    </p>
+  }
+
+  @if (isLoading()) {
+    <p id="loading-fiscal" class="erp-muted">Завантаження…</p>
+  } @else {
+    <div id="filter-fiscal" class="erp-toolbar gap-3">
+      <div>
+        <label class="erp-label" for="input-fiscal-provider">
+          Провайдер
+        </label>
+        <select
+          id="input-fiscal-provider"
+          [value]="providerFilter()"
+          (change)="onProviderChange($event)"
+          class="erp-field w-48"
+        >
+          <option value="">— Усі —</option>
+          @for (option of PROVIDER_OPTIONS; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="erp-label" for="input-fiscal-status">
+          Статус
+        </label>
+        <select
+          id="input-fiscal-status"
+          [value]="statusFilter()"
+          (change)="onStatusChange($event)"
+          class="erp-field w-48"
+        >
+          <option value="">— Усі —</option>
+          @for (option of STATUS_OPTIONS; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+      <app-ui-button
+        id="btn-reset-fiscal"
+        variant="quiet"
+        [disabled]="!hasActiveFilters()"
+        (click)="resetFilters()"
+      >
+        Скинути
+      </app-ui-button>
+    </div>
+
+    <div class="erp-table-wrap">
+      <table id="table-fiscal" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th erp-th--right">Замовлення</th>
+            <th class="erp-th">Провайдер</th>
+            <th class="erp-th">Номер чека</th>
+            <th class="erp-th erp-th--right">Сума</th>
+            <th class="erp-th">Статус</th>
+            <th class="erp-th">Відправлено</th>
+            <th class="erp-th erp-th--right">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (receipt of receipts(); track receipt.id) {
+            <tr class="erp-tr">
+              <td class="erp-td erp-td--right erp-td--muted">
+                #{{ receipt.orderId }}
+              </td>
+              <td class="erp-td">
+                {{ providerLabel(receipt.provider) }}
+              </td>
+              <td class="erp-td">
+                <span class="block font-medium">
+                  {{ receipt.receiptNumber || '—' }}
+                </span>
+                @if (receipt.fiscalSign) {
+                  <span class="erp-faint block">{{ receipt.fiscalSign }}</span>
+                }
+              </td>
+              <td class="erp-td erp-td--right">
+                {{ money(receipt.amount) }}
+              </td>
+              <td class="erp-td">
+                <span class="erp-badge" [class]="statusBadgeClass(receipt.status)">
+                  {{ statusLabel(receipt.status) }}
+                </span>
+                @if (receipt.status === FiscalReceiptStatus.Failed && receipt.errorMessage) {
+                  <span class="erp-text-danger block text-xs mt-1">
+                    {{ receipt.errorMessage }}
+                  </span>
+                }
+              </td>
+              <td class="erp-td erp-td--muted">
+                {{ receipt.sentAt | date:'short' }}
+              </td>
+              <td class="erp-td erp-td--right">
+                @if (receipt.status === FiscalReceiptStatus.Failed) {
+                  <app-ui-button
+                    [id]="'btn-reissue-fiscal-' + receipt.id"
+                    variant="warning"
+                    [disabled]="!canReissue(receipt)"
+                    (click)="reissue(receipt.id)"
+                  >
+                    Перевідправити
+                  </app-ui-button>
+                } @else {
+                  <span class="erp-faint">—</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-fiscal" colspan="7" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div
+      class="erp-muted flex items-center justify-between"
+      id="pagination-fiscal"
+    >
+      <span>Знайдено {{ totalCount() }} чеків</span>
+      <div class="flex gap-1">
+        <button
+          id="btn-prev-fiscal"
+          type="button"
+          (click)="prevPage()"
+          [disabled]="page() <= 1"
+          class="erp-pager-btn"
+        >
+          Назад
+        </button>
+        @for (p of [1, 2, 3, 4, 5]; track p) {
+          @if (p >= page() - 2 && p <= page() + 2 && p <= totalPages()) {
+            <button
+              type="button"
+              [id]="'btn-page-fiscal-' + p"
+              (click)="onPage(p)"
+              [class]="
+                p === page() ? 'erp-pager-btn erp-pager-btn--active' : 'erp-pager-btn'
+              "
+            >
+              {{ p }}
+            </button>
+          }
+        }
+        <button
+          id="btn-next-fiscal"
+          type="button"
+          (click)="nextPage()"
+          [disabled]="page() >= totalPages() || totalPages() === 0"
+          class="erp-pager-btn"
+        >
+          Вперед
+        </button>
+      </div>
+    </div>
+  }
+</div>

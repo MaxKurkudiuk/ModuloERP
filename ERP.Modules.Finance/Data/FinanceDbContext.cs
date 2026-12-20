@@ -12,6 +12,9 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
     public DbSet<FinancialTransaction> FinancialTransactions { get; set; }
     public DbSet<CurrencyRate> CurrencyRates { get; set; }
 
+    // Stage 28 step 3: fiscal receipts (ПРРО) issued when an order moves to Paid.
+    public DbSet<FiscalReceipt> FiscalReceipts { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

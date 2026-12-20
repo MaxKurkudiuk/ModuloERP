@@ -1,8 +1,15 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 
-import { OrderDetails, OrderStatus, PaymentStatus } from '../../models/sales.models';
+import { AuthService } from '../../../../core/services/auth.service';
+import {
+  DeliveryStatus,
+  OrderDetails,
+  OrderStatus,
+  PaymentStatus,
+} from '../../models/sales.models';
 import { SalesService } from '../../services/sales';
 import { OrderList } from './order-list';
 
@@ -42,25 +49,37 @@ function normalizeSpaces(value: string): string {
 describe('OrderList', () => {
   let component: OrderList;
   let fixture: ComponentFixture<OrderList>;
+  let navigations: { commands: unknown[]; queryParams?: Record<string, number> }[];
+  let authRole: WritableSignal<{ role: string } | null>;
   let salesStub: {
     getOrders: () => Observable<OrderDetails[]>;
     updateOrderStatus: (id: number, status: OrderStatus) => Observable<OrderDetails>;
   };
 
   beforeEach(async () => {
+    navigations = [];
+    // The delivery action is Admin/Manager-only; most tests assume Manager.
+    authRole = signal({ role: 'Manager' });
     salesStub = {
       getOrders: () => of([SAMPLE_ORDER]),
       updateOrderStatus: (id: number, status: OrderStatus) =>
         of({ ...SAMPLE_ORDER, id, status }),
     };
     const routerStub = {
-      navigate: () => Promise.resolve(true),
+      navigate: (
+        commands: unknown[],
+        extras?: { queryParams?: Record<string, number> },
+      ) => {
+        navigations.push({ commands, queryParams: extras?.queryParams });
+        return Promise.resolve(true);
+      },
     };
     await TestBed.configureTestingModule({
       imports: [OrderList],
       providers: [
         { provide: SalesService, useValue: salesStub },
         { provide: Router, useValue: routerStub },
+        { provide: AuthService, useValue: { currentUser: authRole } },
       ],
     }).compileComponents();
 
@@ -256,5 +275,151 @@ describe('OrderList', () => {
     component.toggleSort('totalAmount');
     expect(component.visibleOrders().map((o) => o.id)).toEqual([2, 1]);
     expect(component.sortArrow('totalAmount')).toBe('▼');
+  });
+
+  // --- Stage 28: delivery column -----------------------------------------
+
+  it('offers «Створити ТТН» only for paid orders without a tracking number', () => {
+    component.orders.set([
+      { ...SAMPLE_ORDER }, // Pending → no button.
+      {
+        ...SAMPLE_ORDER,
+        id: 8,
+        status: OrderStatus.Paid,
+        paymentStatus: PaymentStatus.Paid,
+      },
+      {
+        ...SAMPLE_ORDER,
+        id: 9,
+        status: OrderStatus.Shipped,
+        paymentStatus: PaymentStatus.Paid,
+        trackingNumber: 'NP-000000002',
+        deliveryStatus: DeliveryStatus.InTransit,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('#btn-create-shipment-8')).not.toBeNull();
+    expect(html.querySelector('#btn-create-shipment-7')).toBeNull();
+    // An order that already carries a ТТН must not offer a duplicate.
+    expect(html.querySelector('#btn-create-shipment-9')).toBeNull();
+  });
+
+  it('renders the tracking number and delivery badge for a shipped order', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        id: 9,
+        status: OrderStatus.Shipped,
+        paymentStatus: PaymentStatus.Paid,
+        trackingNumber: 'NP-000000002',
+        deliveryStatus: DeliveryStatus.InTransit,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const text = html.textContent ?? '';
+    expect(text).toContain('NP-000000002');
+    expect(text).toContain('В дорозі');
+    expect(html.querySelector('#badge-delivery-9')).not.toBeNull();
+  });
+
+  it('maps delivery statuses to Ukrainian labels and badge classes', () => {
+    expect(component.deliveryLabel(DeliveryStatus.None)).toBe('—');
+    expect(component.deliveryLabel(DeliveryStatus.Delivered)).toBe('Доставлено');
+    expect(component.deliveryBadgeClass(DeliveryStatus.Exception)).toBe(
+      'erp-badge--danger',
+    );
+  });
+
+  it('navigates to the delivery list preselected for the order', () => {
+    component.createShipment(8);
+
+    expect(navigations).toEqual([
+      { commands: ['/delivery'], queryParams: { orderId: 8 } },
+    ]);
+  });
+
+  it('hides «Створити ТТН» from roles without delivery access', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        id: 8,
+        status: OrderStatus.Paid,
+        paymentStatus: PaymentStatus.Paid,
+      },
+    ]);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('#btn-create-shipment-8')).not.toBeNull();
+
+    // WarehouseWorker cannot open /api/delivery/* (403), so the action hides.
+    authRole.set({ role: 'WarehouseWorker' });
+    fixture.detectChanges();
+    expect(html.querySelector('#btn-create-shipment-8')).toBeNull();
+  });
+
+  it('shows the create button as soon as the optimistic status says Paid', () => {
+    // Raw status stays Pending while the optimistic override renders Paid.
+    component.orders.set([{ ...SAMPLE_ORDER, id: 8 }]);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('#btn-create-shipment-8')).toBeNull();
+
+    component.statusOverrides.update((all) => ({ ...all, [8]: OrderStatus.Paid }));
+    fixture.detectChanges();
+    expect(html.querySelector('#btn-create-shipment-8')).not.toBeNull();
+  });
+
+  it('hides the delivery badge when the status is None', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        id: 9,
+        status: OrderStatus.Shipped,
+        paymentStatus: PaymentStatus.Paid,
+        trackingNumber: 'NP-000000003',
+        deliveryStatus: DeliveryStatus.None,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.textContent).toContain('NP-000000003');
+    expect(html.querySelector('#badge-delivery-9')).toBeNull();
+  });
+
+  it('renders the delivery cost whenever the order carries one', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        id: 8,
+        status: OrderStatus.Paid,
+        paymentStatus: PaymentStatus.Paid,
+        deliveryCost: 150,
+      },
+      {
+        ...SAMPLE_ORDER,
+        id: 9,
+        status: OrderStatus.Shipped,
+        paymentStatus: PaymentStatus.Paid,
+        trackingNumber: 'NP-000000003',
+        deliveryStatus: DeliveryStatus.InTransit,
+        deliveryCost: 120,
+      },
+      { ...SAMPLE_ORDER, id: 10, deliveryCost: 0 },
+    ]);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    // Paid order with a prefill estimate: the amount renders under the
+    // «Створити ТТН» action.
+    expect(html.querySelector('#delivery-cost-8')?.textContent).toContain('150');
+    // Shipped order: the real ТТН cost renders under the tracking badge.
+    expect(html.querySelector('#delivery-cost-9')?.textContent).toContain('120');
+    // Zero/absent cost renders nothing.
+    expect(html.querySelector('#delivery-cost-10')).toBeNull();
   });
 });
