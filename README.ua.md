@@ -332,6 +332,44 @@ dotnet user-secrets set "JwtSettings:Secret" "<long_random_secret_min_32_chars>"
 
 `JwtSettings:Issuer` (`ModuloERP.API`), `Audience` (`ModuloERP.Angular`), `ExpiryInMinutes` (60) вже мають типові значення в `appsettings.json`.
 
+Ключі перевізників і ПРРО (Етап 28) — **необов'язкові для запуску** — API стартує без них — але створення/синхронізація ТТН відповідатиме 502, а фіскальні чеки лишатимуться в рядках `Failed`, доки не встановите їх через User Secrets:
+
+```bash
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "<np key>" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "<ukr key>" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "<checkbox key>" --project ERP.API
+dotnet user-secrets set "Fiscal:ActiveProvider" "Checkbox" --project ERP.API
+```
+
+**Ще немає реальних ключів — локальні стаби.** Для розробки та ручних E2E-прогонів API перевізників/ПРРО можна замінити беззалежним Node-стабом (`scripts/e2e-stub-server.mjs`, лише loopback): NP `9901`, UP `9902`, Checkbox ПРРО `9903` + некерований control-plane на `9900`.
+
+```bash
+# термінал 1 — запустити стаби
+node scripts/e2e-stub-server.mjs
+# термінал 2 — направити конфігурацію на них (стаб ігнорує значення ключа), далі перезапустити API
+dotnet user-secrets set "Delivery:NovaPoshta:BaseUrl" "http://127.0.0.1:9901/" --project ERP.API
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:BaseUrl" "http://127.0.0.1:9902/" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:BaseUrl" "http://127.0.0.1:9903/" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "e2e-stub-key" --project ERP.API
+```
+
+`POST http://127.0.0.1:9900/__control` править стаби на льоту (`npStatusText`, `ukStatusText`, `rejectCreates`, `rejectStatusPolls`, `rejectIssues`, лічильники — наприклад, `{"npStatusText":"delivered"}` змусить наступний опит отримати статус Delivered); `GET /__state` показує поточні значення.
+
+**Щоб прибрати стаби** — видаліть шість налаштувань вище (API повернеться до заглушок `appsettings.json`) і зупиніть термінал зі стаби:
+
+```bash
+dotnet user-secrets remove "Delivery:NovaPoshta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:NovaPoshta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:ApiKey" --project ERP.API
+```
+
+Ніколи не направляйте реальні ключі перевізників на стаби — control-plane не має автентифікації.
+
 ### 3. Застосування міграцій
 
 ```bash
@@ -500,7 +538,7 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 - Сторона читання Analytics (Етап 22): `Analytics:ProjectionMode` — це `Background` (обмежена черга + `ReadModelProjectionWorker` + сканування журналу `MovementPollSeconds`) або `Inline` (проєкція на шляху запиту; використовується в тестах). `Analytics:AutoBackfill` перебудовує неініціалізовані проєкції під час старту і типово `false`. `Analytics:RebuildBatchSize` (500) задає розмір сторінки перебудови. Rebuild утримує singleton-шлюз і повертає 409, поки виконується інший.
 - Потік подій Purchasing: `PurchaseOrderReceivedEvent` публікується **після** фіксації надходження, тож збій Inventory логується, а не повертається — `POST /api/purchasing/orders/{id}/repost` (Admin) є шляхом відновлення, а `StockMovement.Reference = "PO-{id}"` разом із фільтрованим унікальним індексом `(Reference, ItemId)` роблять повторні проведення ідемпотентними. Фоновий воркер автопоповнення зареєстрований, але нічого не робить, якщо `Purchasing:AutoReorderEnabled` не `true`.
 - Потік подій CRM: `OrderCreatedEvent` споживається Inventory всередині транзакції Sales (запас); CRM слухає **посткомітні** `OrderCommittedEvent` (проєктує замовлення, резервує котирувані бали, нараховує `floor(total/100) × PointsPerHundred`, перераховує LTV/RFM/рівень) і `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` фіксує виручку й нараховує один раз, `→ Cancelled` відновлює/сторнує бали). Збої обробників логуються, ніколи не повертаються в Sales; `POST /api/crm/customers/reconcile` відновлює проєкцію, а `CrmMetricsBackgroundService` оновлює старіючі RFM-сегменти кожні `Crm:SegmentRefreshHours` (24), коли `Crm:SegmentRefreshEnabled` дорівнює `true` (тести тримають його вимкненим). Ендпоінт котирування (`POST /api/crm/customers/{id}/quote`) лише для читання: обмежує бали до `min(balance, 20 % of subtotal, subtotal − discount)` і нічого не пише.
-- Інтеграції з перевізниками/ПРРО (Етап 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) і `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) беруться з конфігурації — встановлюйте ключі через `dotnet user-secrets`, ніколи не комітьте їх; `appsettings.json` постачається з порожніми заглушками. Рядки перевізників у БД можуть перевизначати `ApiUrl`/`ApiKey` для кожного перевізника, але конфігурація — джерело істини. Збої перевізника мапляться в `DeliveryApiException` → 502; `FiscalApiException` лишається внутрішнім (рядок чека стає `Failed`). Тести проходять проти loopback-стабів `HttpListener`, тож справжніх викликів перевізників/ПРРО ніколи не відбувається.
+- Інтеграції з перевізниками/ПРРО (Етап 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) і `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) беруться з конфігурації — встановлюйте ключі через `dotnet user-secrets`, ніколи не комітьте їх; `appsettings.json` постачається з порожніми заглушками. Рядки перевізників у БД можуть перевизначати `ApiUrl`/`ApiKey` для кожного перевізника, але конфігурація — джерело істини. Збої перевізника мапляться в `DeliveryApiException` → 502; `FiscalApiException` лишається внутрішнім (рядок чека стає `Failed`). Тести проходять проти loopback-стабів `HttpListener`, тож справжніх викликів перевізників/ПРРО ніколи не відбувається. Для ручного прогону без реальних ключів `scripts/e2e-stub-server.mjs` заміщає обидва API — див. крок 2 вище.
 - Tailwind v4: без `tailwind.config.js`; виявлення автоматичне, стилі через `@import "tailwindcss"` у `src/styles.css` і `@tailwindcss/postcss` у `.postcssrc.json`.
 - DateTimes, що перетинають межу API, мають бути UTC (`timestamptz`): бекенд нормалізує через `EnsureUtc`, фронтенд надсилає UTC ISO з `Z` (Npgsql відхиляє значення виду `Unspecified` з HTTP 500).
 - Нові міграції треба застосовувати до dev-бази вручну (`dotnet ef database update ...`); `AnalyticsDbContext` виконується останнім, після кожної вихідної схеми. Інтеграційні тести мігрують свій одноразовий контейнер, тож вони **не** зловлять відсутню міграцію dev-бази (симптом: HTTP 500 `42703: column ... does not exist`).

@@ -339,6 +339,35 @@ dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "<checkbox key>" --project ERP.
 dotnet user-secrets set "Fiscal:ActiveProvider" "Checkbox" --project ERP.API
 ```
 
+**No real keys yet — local stubs.** For development and manual E2E runs the carrier/ПРРО APIs can be replaced by a dependency-free Node stub (`scripts/e2e-stub-server.mjs`, loopback-only): NP `9901`, UP `9902`, Checkbox ПРРО `9903`, plus an unauthenticated control plane on `9900`.
+
+```bash
+# terminal 1 — start the stubs
+node scripts/e2e-stub-server.mjs
+# terminal 2 — point the configuration at them (the stub ignores the key value), then restart the API
+dotnet user-secrets set "Delivery:NovaPoshta:BaseUrl" "http://127.0.0.1:9901/" --project ERP.API
+dotnet user-secrets set "Delivery:NovaPoshta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:BaseUrl" "http://127.0.0.1:9902/" --project ERP.API
+dotnet user-secrets set "Delivery:Ukrposhta:ApiKey" "e2e-stub-key" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:BaseUrl" "http://127.0.0.1:9903/" --project ERP.API
+dotnet user-secrets set "Fiscal:Checkbox:ApiKey" "e2e-stub-key" --project ERP.API
+```
+
+`POST http://127.0.0.1:9900/__control` patches the stubs live (`npStatusText`, `ukStatusText`, `rejectCreates`, `rejectStatusPolls`, `rejectIssues`, counters — e.g. `{"npStatusText":"delivered"}` makes the next poll report Delivered); `GET /__state` shows the current values.
+
+**Removing the stubs** — delete the six settings above (the API falls back to the `appsettings.json` placeholders) and stop the stub terminal:
+
+```bash
+dotnet user-secrets remove "Delivery:NovaPoshta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:NovaPoshta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Delivery:Ukrposhta:ApiKey" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:BaseUrl" --project ERP.API
+dotnet user-secrets remove "Fiscal:Checkbox:ApiKey" --project ERP.API
+```
+
+Never point real provider keys at the stubs — the control plane has no authentication.
+
 ### 3. Apply migrations
 
 ```bash
@@ -507,7 +536,7 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
 - CRM event flow: `OrderCreatedEvent` is consumed by Inventory inside the Sales transaction (stock); CRM listens to the **post-commit** `OrderCommittedEvent` (project the order, reserve the quoted points, earn `floor(total/100) × PointsPerHundred`, recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` stamps revenue and earns once, `→ Cancelled` restores/reverses points). Handler failures are logged, never returned to Sales; `POST /api/crm/customers/reconcile` repairs the projection, and `CrmMetricsBackgroundService` refreshes ageing RFM segments every `Crm:SegmentRefreshHours` (24) when `Crm:SegmentRefreshEnabled` is `true` (the tests keep it off). The quote endpoint (`POST /api/crm/customers/{id}/quote`) is read-only: it clamps points to `min(balance, 20 % of subtotal, subtotal − discount)` and writes nothing.
-- Carrier/ПРРО integrations (Stage 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) and `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) come from configuration — set the keys with `dotnet user-secrets`, never commit them; `appsettings.json` ships empty placeholders. The provider rows in the DB may override `ApiUrl`/`ApiKey` per carrier, but configuration is the source of truth. Carrier failures map to `DeliveryApiException` → 502; `FiscalApiException` stays internal (the receipt becomes a `Failed` row). Tests run against loopback `HttpListener` stubs, so no real carrier/ПРРО call is ever made.
+- Carrier/ПРРО integrations (Stage 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) and `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) come from configuration — set the keys with `dotnet user-secrets`, never commit them; `appsettings.json` ships empty placeholders. The provider rows in the DB may override `ApiUrl`/`ApiKey` per carrier, but configuration is the source of truth. Carrier failures map to `DeliveryApiException` → 502; `FiscalApiException` stays internal (the receipt becomes a `Failed` row). Tests run against loopback `HttpListener` stubs, so no real carrier/ПРРО call is ever made. For a manual run without real keys, `scripts/e2e-stub-server.mjs` stands in for both APIs — see step 2 above.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 - DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
 - New migrations must be applied to the dev database manually (`dotnet ef database update ...`); `AnalyticsDbContext` runs last, after every source schema. Integration tests migrate their own throwaway container, so they will **not** catch a missing dev-DB migration (symptom: HTTP 500 `42703: column ... does not exist`).

@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; manual browser E2E passed 2026-12-20 — the E2E fixes + stub script sit in the working tree awaiting commit approval as 28.7.x, then the stage closes)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; manual browser E2E passed 2026-12-20 — E2E fixes committed 28.7.1–28.7.5, README stub documentation 28.7.6; Stage 28 closed, next plan is Stage 29)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -476,13 +476,20 @@ Blocker 0 / Major 0 / Minor 1 / Nit 3, every finding addressed):
   API keeps pointing at dead 127.0.0.1:990x endpoints.
 
 Verification after the review fixes: DeliveryTrackingTests 13/13, shipment-list.spec
-23/23, `ng build` clean, mjs syntax OK (full suites re-run at commit time). GitNexus
-pre-edit impacts LOW (`DeliveryStatusMapping`, both `GetStatusAsync`, `loadProviders`,
-`prefillFromOrder`); `detect_changes` scope=all complete — 14 affected flows, all inside
-the Delivery sync/list paths the change targets, covered by the green tests.
+23/23, `ng build` clean, mjs syntax OK (full suites re-run at commit time: backend
+**345/345**, frontend **631/631**). GitNexus pre-edit impacts LOW (`DeliveryStatusMapping`,
+both `GetStatusAsync`, `loadProviders`, `prefillFromOrder`); `detect_changes` scope=all
+complete — 14 affected flows, all inside the Delivery sync/list paths the change targets,
+covered by the green tests.
 
-- **Next step:** commit the E2E-fix slices as 28.7.x (frontend prefill → order-list cost
-  → localization+tests → stub script → docs), then push the branch on approval.
+- **README follow-up (28.7.6):** `README.md`/`README.ua.md` now document how to run the
+  Delivery/Fiscal integrations without real keys — start `scripts/e2e-stub-server.mjs`,
+  point `Delivery:*`/`Fiscal:*` at it with six `dotnet user-secrets set/remove` commands,
+  control-plane usage; the UA mirror also gained the previously missing carrier/ПРРО keys
+  paragraph.
+- **Next step:** the E2E-fix slices are committed (28.7.1–28.7.5) + the README stub docs
+  (28.7.6); the branch is ahead of origin — push on approval. Stage 28 is closed; the next
+  plan in `Docs/Stages` is Stage 29.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
