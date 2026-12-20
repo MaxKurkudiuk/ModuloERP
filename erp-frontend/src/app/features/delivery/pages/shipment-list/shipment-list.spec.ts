@@ -522,6 +522,81 @@ describe('ShipmentList', () => {
 
     expect(component.createForm.controls.recipientName.value).toBe('Покупець 7');
     expect(component.createForm.controls.recipientPhone.value).toBe('0843422312');
+    // No checkout delivery intent on the order: carrier/cost stay empty.
+    expect(component.createForm.controls.providerId.value).toBeNull();
+    expect(component.createForm.controls.cost.value).toBeNull();
+  });
+
+  it('adopts the checkout carrier and cost estimate into the create form', async () => {
+    queryOrderId = '7';
+    ordersResult = of([
+      {
+        ...makeOrder(7, OrderStatus.Paid),
+        shippingProviderId: 2,
+        deliveryCost: 150,
+      },
+      makeOrder(8, OrderStatus.Pending),
+    ]);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShipmentList],
+      providers: buildProviders(),
+    }).compileComponents();
+
+    const fresh = TestBed.createComponent(ShipmentList);
+    fresh.detectChanges();
+    await fresh.whenStable();
+
+    expect(fresh.componentInstance.createModalOpen()).toBe(true);
+    expect(fresh.componentInstance.createForm.controls.providerId.value).toBe(2);
+    expect(fresh.componentInstance.createForm.controls.cost.value).toBe(150);
+  });
+
+  it('ignores a carrier memo that is not in the active registry', async () => {
+    queryOrderId = '7';
+    ordersResult = of([
+      { ...makeOrder(7, OrderStatus.Paid), shippingProviderId: 99 },
+    ]);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShipmentList],
+      providers: buildProviders(),
+    }).compileComponents();
+
+    const fresh = TestBed.createComponent(ShipmentList);
+    fresh.detectChanges();
+    await fresh.whenStable();
+
+    // The select must not hold a value no option renders.
+    expect(fresh.componentInstance.createModalOpen()).toBe(true);
+    expect(fresh.componentInstance.createForm.controls.providerId.value).toBeNull();
+  });
+
+  it('adopts the carrier memo when the registry arrives after the order', async () => {
+    queryOrderId = '7';
+    const providersPending = new ReplaySubject<DeliveryProvider[]>(1);
+    deliveryStub.getProviders = () => providersPending.asObservable();
+    ordersResult = of([
+      { ...makeOrder(7, OrderStatus.Paid), shippingProviderId: 2 },
+    ]);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShipmentList],
+      providers: buildProviders(),
+    }).compileComponents();
+
+    const fresh = TestBed.createComponent(ShipmentList);
+    fresh.detectChanges();
+    await fresh.whenStable();
+
+    // The deep-linked modal opened while the registry was still in flight.
+    expect(fresh.componentInstance.createModalOpen()).toBe(true);
+    expect(fresh.componentInstance.createForm.controls.providerId.value).toBeNull();
+
+    providersPending.next(PROVIDERS);
+    await fresh.whenStable();
+
+    expect(fresh.componentInstance.createForm.controls.providerId.value).toBe(2);
   });
 
   it('navigates to the shipment details on row click', () => {

@@ -95,7 +95,13 @@ export class ShipmentList implements OnInit {
   // Orders that already carry a shipment are filtered out here; the backend
   // still refuses a duplicate with 409 («ТТН уже створено») as a safety net.
   readonly paidOrders = signal<
-    { id: number; customerName: string; customerPhone: string | null }[]
+    {
+      id: number;
+      customerName: string;
+      customerPhone: string | null;
+      shippingProviderId: number | null;
+      deliveryCost: number | null;
+    }[]
   >([]);
   // Deep-link state: the ?orderId= target waits for the order list before
   // the create modal opens, so the prefill and the Paid-only eligibility
@@ -189,7 +195,20 @@ export class ShipmentList implements OnInit {
 
   private loadProviders(): void {
     this.delivery.getProviders().subscribe({
-      next: (providers) => this.providers.set(providers),
+      next: (providers) => {
+        this.providers.set(providers);
+        // The carrier prefill is validated against the registry. When the
+        // registry arrives after the order snapshot, a deep-linked modal
+        // may already be open with an empty carrier — adopt the memo now.
+        // Only the carrier is re-applied: the manager may have already
+        // edited the seeded cost or recipient while the registry was in flight.
+        if (this.createModalOpen()) {
+          const orderId = this.createForm.controls.orderId.value;
+          if (orderId !== null) {
+            this.adoptProviderFromOrder(orderId);
+          }
+        }
+      },
       // A failed carrier registry must be visible: without it the create
       // modal cannot offer a provider at all.
       error: () => {
@@ -208,6 +227,8 @@ export class ShipmentList implements OnInit {
             id: o.id,
             customerName: o.customerName,
             customerPhone: o.customerPhone,
+            shippingProviderId: o.shippingProviderId ?? null,
+            deliveryCost: o.deliveryCost ?? null,
           }));
         this.paidOrders.set(eligible);
         this.ordersLoaded.set(true);
@@ -324,8 +345,9 @@ export class ShipmentList implements OnInit {
     this.createError.set(null);
   }
 
-  // The order snapshot prefills the recipient; cities/address/weight stay
-  // manual because no CRM source exists for them on the order.
+  // The order snapshot prefills the recipient and the checkout delivery
+  // intent (carrier + cost estimate); cities/address/weight stay manual
+  // because no source exists for them on the order.
   onOrderChange(): void {
     const orderId = this.createForm.controls.orderId.value;
     if (orderId !== null) {
@@ -340,6 +362,27 @@ export class ShipmentList implements OnInit {
     }
     this.createForm.controls.recipientName.setValue(order.customerName ?? '');
     this.createForm.controls.recipientPhone.setValue(order.customerPhone ?? '');
+    this.adoptProviderFromOrder(orderId);
+    // The checkout cost is an estimate: it seeds the field and the manager
+    // corrects it to the carrier's real tariff — the created ТТН overwrites
+    // the order mirror either way.
+    this.createForm.controls.cost.setValue(order.deliveryCost);
+  }
+
+  // The carrier memo is an unvalidated plain id (no cross-schema FK):
+  // adopt it only while it exists in the active registry, otherwise the
+  // select would hold a value no option renders.
+  private adoptProviderFromOrder(orderId: number): void {
+    const order = this.paidOrders().find((o) => o.id === orderId);
+    if (!order) {
+      return;
+    }
+    this.createForm.controls.providerId.setValue(
+      order.shippingProviderId !== null &&
+        this.activeProviders().some((p) => p.id === order.shippingProviderId)
+        ? order.shippingProviderId
+        : null,
+    );
   }
 
   submitCreate(): void {
