@@ -390,4 +390,36 @@ describe('OrderList', () => {
     expect(html.textContent).toContain('NP-000000003');
     expect(html.querySelector('#badge-delivery-9')).toBeNull();
   });
+
+  it('renders the delivery cost whenever the order carries one', () => {
+    component.orders.set([
+      {
+        ...SAMPLE_ORDER,
+        id: 8,
+        status: OrderStatus.Paid,
+        paymentStatus: PaymentStatus.Paid,
+        deliveryCost: 150,
+      },
+      {
+        ...SAMPLE_ORDER,
+        id: 9,
+        status: OrderStatus.Shipped,
+        paymentStatus: PaymentStatus.Paid,
+        trackingNumber: 'NP-000000003',
+        deliveryStatus: DeliveryStatus.InTransit,
+        deliveryCost: 120,
+      },
+      { ...SAMPLE_ORDER, id: 10, deliveryCost: 0 },
+    ]);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    // Paid order with a prefill estimate: the amount renders under the
+    // «Створити ТТН» action.
+    expect(html.querySelector('#delivery-cost-8')?.textContent).toContain('150');
+    // Shipped order: the real ТТН cost renders under the tracking badge.
+    expect(html.querySelector('#delivery-cost-9')?.textContent).toContain('120');
+    // Zero/absent cost renders nothing.
+    expect(html.querySelector('#delivery-cost-10')).toBeNull();
+  });
 });

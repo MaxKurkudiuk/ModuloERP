@@ -154,6 +154,11 @@
                 } @else {
                   <span class="erp-faint">—</span>
                 }
+                @if (order.deliveryCost && order.deliveryCost > 0) {
+                  <span [id]="'delivery-cost-' + order.id" class="block erp-faint">
+                    {{ money(order.deliveryCost) }}
+                  </span>
+                }
               </td>
               <td class="erp-td">
                 <button
