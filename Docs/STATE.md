@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; next: manual browser E2E, then the stage closes)
+## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; manual browser E2E passed 2026-12-20 — the E2E fixes + stub script sit in the working tree awaiting commit approval as 28.7.x, then the stage closes)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -55,7 +55,8 @@ Stage 28 plan: `Docs/Stages/Stage 28_Delivery-Fiscalization-Plan.md` (Крок 1
 done 2026-12-18 — `ERP.Modules.Delivery` module, `delivery` schema, `InitialDelivery` migration,
 order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on branch
 `features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18,
-final docs block committed 28.6 — see below; only the manual browser E2E remains).
+final docs block committed 28.6 — see below; manual browser E2E passed 2026-12-20, the
+resulting fixes + the E2E stub script await commit as 28.7.x).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 28 — Delivery & fiscalization
@@ -436,6 +437,52 @@ re-run earlier the same session).
   decision, not Stage 28 scope.
 - **Next step:** unchanged — manual browser E2E (prerequisites done by the user 2026-12-19:
   Docker, migrations, secrets, seed users; frontend now starts).
+
+### Manual browser E2E + fixes (2026-12-20, working tree — commit approval pending)
+
+The plan's 7-point manual browser E2E passed (user-driven against
+`scripts/e2e-stub-server.mjs` — standalone carrier/ПРРО stubs on 9900–9903 with a control
+plane): Paid → ТТН creation with prefill → tracking sync → order #80 auto-`Shipped` +
+`ShippedAt` → receipt `Failed` → `Sent` on reissue → ПРРО failure not blocking the order →
+dark theme (user visual check + token audit: no raw palette in the delivery/fiscal
+templates). The plan's E2E checklist is fully ticked with evidence notes.
+
+Findings fixed during the E2E (uncommitted; `review` subagent verdict **APPROVED** —
+Blocker 0 / Major 0 / Minor 1 / Nit 3, every finding addressed):
+
+- **ТТН prefill consumption (A+B):** the create-TTN modal adopts the order's
+  `shippingProviderId` (only when present in the active carrier registry) and seeds
+  `deliveryCost` as an editable estimate; when the registry arrives after the order
+  snapshot, only the carrier is re-applied (`adoptProviderFromOrder` — review M1: the
+  manager's cost/recipient edits must survive the race). The order-list «Доставка»
+  column shows the cost line when `deliveryCost > 0`. (`shipment-list.ts/.spec.ts`,
+  `order-list.html/.spec.ts`; 4 new frontend tests.)
+- **Status description localization:** `DeliveryStatusMapping.KnownStatusLabels` +
+  `Localize()` map known carrier codes (`accepted`/`accept` → «Прийнято», `delivered`,
+  `in transit`, `cancelled`/`canceled`) to Ukrainian labels; free carrier text passes
+  through unchanged (the raw value stays in the service log); trim is consistent on both
+  paths (review N1). Applied in both carrier adapters' `GetStatusAsync`; +1 integration
+  test (`SyncTrackingStatus_KnownStatusCode_LocalizesDescription`) + a UP pass-through
+  assert in the existing Ukrposhta test.
+- **E2E stub script:** `scripts/e2e-stub-server.mjs` (new, untracked) — fixed-port stubs
+  mirroring the C# test stubs + a 9900 control plane (`__state`/`__control`); review N3:
+  friendly EADDRINUSE hint + malformed JSON → «Некоректний запит.» mirroring
+  `DeliveryApiStubServer` (the «Невідомий метод.» mismatch flagged by the review was a
+  false positive — both stubs use it for unknown methods).
+- **Plan notes:** ТТН sender/recipient details stay carrier-side (out-of-scope bullet);
+  localization + prefill implementation notes; E2E checklist evidence.
+- **User Secrets (local, not in the repo):** stub `Delivery:*`/`Fiscal:Checkbox:*`
+  BaseUrl/ApiKey added for the manual run — remove after the stage closes, otherwise the
+  API keeps pointing at dead 127.0.0.1:990x endpoints.
+
+Verification after the review fixes: DeliveryTrackingTests 13/13, shipment-list.spec
+23/23, `ng build` clean, mjs syntax OK (full suites re-run at commit time). GitNexus
+pre-edit impacts LOW (`DeliveryStatusMapping`, both `GetStatusAsync`, `loadProviders`,
+`prefillFromOrder`); `detect_changes` scope=all complete — 14 affected flows, all inside
+the Delivery sync/list paths the change targets, covered by the green tests.
+
+- **Next step:** commit the E2E-fix slices as 28.7.x (frontend prefill → order-list cost
+  → localization+tests → stub script → docs), then push the branch on approval.
 
 ## Stage 27 — File generation (PDF invoice, stock-movement export)
 
