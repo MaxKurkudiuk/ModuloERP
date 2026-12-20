@@ -100,7 +100,7 @@ public class NovaPoshtaApiService(HttpClient httpClient, ILogger<NovaPoshtaApiSe
 
         return new DeliveryStatusResult(
             status,
-            rawStatus,
+            DeliveryStatusMapping.Localize(rawStatus),
             ReadString(report, "City") ?? ReadString(report, "EventLocation"),
             ReadString(report, "ShortAddress"),
             ReadDate(report, "DateTime") ?? DateTime.UtcNow);

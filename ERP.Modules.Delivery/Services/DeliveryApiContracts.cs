@@ -46,6 +46,23 @@ public sealed record DeliveryApiTarget(string ApiKey, string? EndpointUrl);
 /// </summary>
 internal static class DeliveryStatusMapping
 {
+    // Known carrier status codes (exact, case-insensitive) shown in the
+    // tracking history as Ukrainian labels. The wire contract is a documented
+    // draft (Stage 28), so the table grows as real carrier answers are
+    // verified. Free text that does not match passes through unchanged - we
+    // never rewrite arbitrary carrier wording; the raw value stays in the
+    // service log.
+    private static readonly Dictionary<string, string> KnownStatusLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["accepted"] = "Прийнято",
+        ["accept"] = "Прийнято",
+        ["delivered"] = "Доставлено",
+        ["delivery complete"] = "Доставлено",
+        ["in transit"] = "В дорозі",
+        ["cancelled"] = "Скасовано",
+        ["canceled"] = "Скасовано",
+    };
+
     public static ShipmentStatus Map(string? rawStatus)
     {
         if (string.IsNullOrWhiteSpace(rawStatus))
@@ -93,5 +110,20 @@ internal static class DeliveryStatusMapping
         }
 
         return ShipmentStatus.InTransit;
+    }
+
+    /// <summary>
+    /// Localizes a known carrier status code for display; anything else
+    /// (free text, null) is returned as-is.
+    /// </summary>
+    public static string? Localize(string? rawStatus)
+    {
+        if (string.IsNullOrWhiteSpace(rawStatus))
+        {
+            return rawStatus;
+        }
+
+        var trimmed = rawStatus.Trim();
+        return KnownStatusLabels.TryGetValue(trimmed, out var label) ? label : trimmed;
     }
 }

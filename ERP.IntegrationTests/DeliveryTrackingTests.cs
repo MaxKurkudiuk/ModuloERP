@@ -182,6 +182,33 @@ public class DeliveryTrackingTests(TestFixture fixture)
     }
 
     [Fact]
+    public async Task SyncTrackingStatus_KnownStatusCode_LocalizesDescription()
+    {
+        await AuthorizeAsManagerAsync();
+
+        var orderId = await SeedOrderAsync();
+        var shipmentId = await CreateShipmentAsync(DeliveryProviderCode.NovaPoshta, orderId);
+
+        // The NP stub's default answer is the English code "accepted": the
+        // tracking history must show the Ukrainian label, never the raw code.
+        _fixture.DeliveryStub.NovaPoshtaStatusText = "accepted";
+        try
+        {
+            var body = await SyncAsync(shipmentId);
+            var tracking = body.GetProperty("tracking").EnumerateArray().ToList();
+            Assert.Contains(tracking, t =>
+                t.GetProperty("statusDescription").GetString() == "Прийнято"
+                && t.GetProperty("status").GetInt32() == (int)ShipmentStatus.Created);
+            Assert.DoesNotContain(tracking, t =>
+                t.GetProperty("statusDescription").GetString() == "accepted");
+        }
+        finally
+        {
+            _fixture.DeliveryStub.NovaPoshtaStatusText = "accepted";
+        }
+    }
+
+    [Fact]
     public async Task OrderShipped_AdvancesCreatedShipmentToInTransit()
     {
         await AuthorizeAsManagerAsync();
@@ -216,6 +243,9 @@ public class DeliveryTrackingTests(TestFixture fixture)
         {
             var body = await SyncAsync(shipmentId);
             Assert.Equal((int)ShipmentStatus.InTransit, body.GetProperty("status").GetInt32());
+            // The UP stub's own description passes through localization unchanged.
+            Assert.Contains(body.GetProperty("tracking").EnumerateArray().ToList(), t =>
+                t.GetProperty("statusDescription").GetString() == "Статус із заглушки");
         }
         finally
         {

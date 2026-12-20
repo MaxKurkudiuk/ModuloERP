@@ -86,7 +86,8 @@ public class UkrposhtaApiService(HttpClient httpClient, ILogger<UkrposhtaApiServ
 
         return new DeliveryStatusResult(
             status,
-            ReadString(data, "statusDescription") ?? rawStatus,
+            DeliveryStatusMapping.Localize(ReadString(data, "statusDescription"))
+                ?? DeliveryStatusMapping.Localize(rawStatus),
             ReadString(data, "city"),
             ReadString(data, "warehouse"),
             ReadDate(data, "occurredAt") ?? DateTime.UtcNow);
