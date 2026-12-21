@@ -21,6 +21,10 @@
     </PackageReference>
     <!-- Stage 29: AddDbContextCheck for the health endpoints. -->
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
+    <!-- Stage 30 (Крок 4): AddEntityFrameworkOutbox scaffolding for the
+         publishing contexts (ConfigureMessaging). The same package serves
+         AddTransactionalOutboxEntities in the contexts themselves. -->
+    <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.13" />
     <!-- Stage 29: Prometheus /metrics endpoint + HTTP request metrics. The plan's
          OpenTelemetry.Exporter.Prometheus.AspNetCore has no stable release (beta-only,
          upstream-discontinued); prometheus-net is the maintained equivalent. -->
