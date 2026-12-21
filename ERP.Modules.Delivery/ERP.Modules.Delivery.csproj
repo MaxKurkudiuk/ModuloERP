@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
+    <!-- Stage 30 (Крок 5): IConsumer<TIntegrationEvent> for the module consumers. -->
+    <PackageReference Include="MassTransit" Version="8.5.13" />
     <PackageReference Include="MediatR" Version="14.2.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
       <PrivateAssets>all</PrivateAssets>
@@ -23,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
+    <!-- Stage 30 (Крок 5): integration event contracts consumed by the module. -->
+    <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
     <!-- Read-only: delivery validates orders and writes back the tracking
          fields (step 2), but never owns sales data. -->
     <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
