@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 28 — Delivery & fiscalization (Крок 1 committed 28.1.1–28.1.5; Крок 2 Nova Poshta / Ukrposhta committed 28.2.1–28.2.7; Крок 3 ПРРО committed 28.3.1–28.3.8; Крок 4 Sales wiring committed 28.4.1–28.4.3; Крок 5 frontend committed 28.5.1–28.5.8; final docs block committed 28.6; manual browser E2E passed 2026-12-20 — E2E fixes committed 28.7.1–28.7.5, README stub documentation 28.7.6; Stage 28 closed, next plan is Stage 29)
+## Current work: Stage 29 — CI/CD & monitoring (Крок 1 Health Checks complete 2026-12-21 — `/health`, `/health/ready`, `/health/live` with Admin/Manager access and JSON responses, 349/349 backend; Stage 28 merged into master via PR #18; next Крок 2 — .NET metrics + Prometheus)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -57,7 +57,30 @@ order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on
 `features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18,
 final docs block committed 28.6 — see below; manual browser E2E passed 2026-12-20, the
 resulting fixes + the E2E stub script await commit as 28.7.x).
+Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Health Checks done
+2026-12-21 — see below; branch `features/stage-29_CI-CD-monitoring` created from the merged
+master).
 The frontend-wide `erp-*` styling refactor is documented further down.
+
+## Stage 29 — CI/CD & monitoring
+
+### Крок 1 — Health checks for the API and database (2026-12-21, committed 29.1.1–29.1.3)
+
+User decisions (all recommended options): only `CoreDbContext` is checked — all eight module
+DbContexts share one connection string, so a single connectivity check covers the shared
+PostgreSQL server (the plan's optional per-context checks are skipped); all three endpoints
+are Admin/Manager-only via endpoint policies (the plan's default, matching the readiness
+criteria — anonymous probes get 401, WarehouseWorker 403); the plan's «database down →
+Unhealthy» test is skipped on purpose — the shared fixture cannot mint a token without a
+live database (login needs the DB) and anonymous callers are rejected at the auth gate
+before any check runs.
+
+- **Implementation (`ERP.API`):** new package `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` 10.0.16 (the core `AddHealthChecks`/`MapHealthChecks` ship with the Web SDK); new `Extensions/HealthChecksExtension.cs` — `ConfigureHealthChecks()` registers the `api` self-check (`Healthy("API працює")`) and `AddDbContextCheck<CoreDbContext>(name: "db")`; `MapHealthChecksEndpoints()` maps `/health` (all checks), `/health/ready` (`Predicate` = name contains "db") and `/health/live` (`Predicate = _ => false`), each with `RequireRole("Admin", "Manager")`. `Program.cs`: `builder.ConfigureHealthChecks()` + `app.MapHealthChecksEndpoints()` after `UseAuthorization` (additive; route-collision check — all controllers live under `api/`). GitNexus impact `Program` = UNKNOWN → confirmed by text search (entry point; `WebApplicationFactory<Program>` in the fixture only).
+- **Response-format discovery:** the .NET 10 framework default answers plain text (`200`, `text/plain`, body `Healthy` — verified against the running API with a seeded Admin token); the endpoints answer JSON instead (`status`/`totalDuration`/`entries` with per-check status/description/duration) through a custom `ResponseWriter` — the API speaks JSON everywhere else, and the per-check entries are what make a failed report diagnosable.
+- **Tests (`HealthChecksTests`, 4):** Admin → 200 Healthy with entries `api` + `db` on `/health`, Healthy on `/health/ready` and `/health/live`; Manager → 200 Healthy on `/health` + `/health/ready`; anonymous → 401 on all three; WarehouseWorker → 403 on all three. Bodies parse case-insensitively so assertions do not depend on writer casing.
+- **Verification:** focused HealthChecksTests 4/4; full backend suite **349/349** (baseline 345 + 4, zero regressions). Frontend untouched (backend-only step; the 631/631 baseline holds).
+- **Docs:** stage-plan Крок 1 checkboxes ticked with evidence notes — the Swagger item is left open on purpose (Swashbuckle does not surface minimal-API endpoints without extra integration; the JSON response is self-describing); `ERP.API.http` gained a «Health checks (Stage 29, Крок 1)» section.
+- **Next step:** Крок 2 (.NET metrics via OpenTelemetry + the `/metrics` Prometheus endpoint). Carry-over finding: role-gating will clash with unauthenticated Prometheus scrapes — decide the access model there (IP allowlist or an open `/metrics`).
 
 ## Stage 28 — Delivery & fiscalization
 

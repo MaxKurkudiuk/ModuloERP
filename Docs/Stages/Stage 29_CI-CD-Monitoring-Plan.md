@@ -24,22 +24,28 @@
 
 ## 🏗 Крок 1. Health Checks для API та бази даних
 
-* [ ] Додати пакети у `ERP.API.csproj`:
+* [x] Додати пакети у `ERP.API.csproj`:
   * `Microsoft.Extensions.Diagnostics.HealthChecks` (уже входить в .NET SDK, але явне посилання якщо потрібно);
   * `AspNetCore.HealthChecks.SqlServer` — не потрібно, використовуємо `Npgsql` Health Check;
   * `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` для перевірки DbContext.
-* [ ] Створити розширення `HealthChecksExtension.ConfigureHealthChecks()` у `ERP.API/Extensions`:
+  <!-- Реалізація 2026-12-21: додано лише `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` 10.0.16 — базові `AddHealthChecks`/`MapHealthChecks` входять до Web SDK, окремий пакет не потрібен. -->
+* [x] Створити розширення `HealthChecksExtension.ConfigureHealthChecks()` у `ERP.API/Extensions`:
   * `AddDbContextCheck<CoreDbContext>()` — перевірка з'єднання з базою даних;
   * `AddCheck("api", () => HealthCheckResult.Healthy("API works"))` — перевірка самого API;
   * опціонально перевірка `InventoryDbContext`, `SalesDbContext`, `AnalyticsDbContext` (якщо використовуються).
-* [ ] Зареєструвати Health Checks у `Program.cs`:
+  <!-- Реалізація 2026-12-21: лише `CoreDbContext` (рішення: усі 8 контекстів ділять один connection string — один чек покриває сервер); чек БД має ім'я "db" (предикат готовності), опис «API працює» українською. Другий метод `MapHealthChecksEndpoints()` мапить три ендпоінти з `RequireRole("Admin","Manager")`. -->
+* [x] Зареєструвати Health Checks у `Program.cs`:
   * `builder.Services.AddHealthChecks()`;
   * `app.MapHealthChecks("/health")` — загальний;
   * `app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = r => r.Name.Contains("db") })` — готовність (база даних);
   * `app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false })` — живість (процес працює).
-* [ ] Додати авторизацію для ендпоінтів Health Checks: `[Authorize(Roles = "Admin,Manager")]` або обмеження за IP (за бажанням). За замовчуванням — роль.
+  <!-- Реалізація 2026-12-21: `builder.ConfigureHealthChecks()` + `app.MapHealthChecksEndpoints()` (після `UseAuthorization`). Відповіді ендпоінтів — JSON (`status`/`entries` через власний `ResponseWriter`): framework-default у .NET 10 — plain text «Healthy» (перевірено на живому API), а details по чеках потрібні для діагностики. -->
+* [x] Додати авторизацію для ендпоінтів Health Checks: `[Authorize(Roles = "Admin,Manager")]` або обмеження за IP (за бажанням). За замовчуванням — роль.
+  <!-- Реалізація 2026-12-21 (рішення): Admin/Manager через endpoint-політику `RequireRole` на всіх трьох ендпоінтах; анонім → 401, WarehouseWorker → 403. -->
 * [ ] Додати SWAGGER-опис для `/health/*` (опціонально).
-* [ ] Додати тест `HealthChecksTests`: `GET /health` повертає `HealthStatusHealthy`; `GET /health/ready` працює коли база доступна; анонім → 401/403 (залежно від конфігурації авторизації).
+  <!-- Пропущено (рішення 2026-12-21): Swashbuckle не показує minimal-API ендпоінти без додаткової інтеграції; JSON-відповідь health-чеків самодостатня. -->
+* [x] Додати тест `HealthChecksTests`: `GET /health` повертає `HealthStatusHealthy`; `GET /health/ready` працює коли база доступна; анонім → 401/403 (залежно від конфігурації авторизації).
+  <!-- Реалізація 2026-12-21: 4 тести — Admin/Manager → 200 Healthy (entries «api»+«db»), анонім → 401, WarehouseWorker → 403 на всіх трьох ендпоінтах. Сценарій «БД недоступна → Unhealthy» свідомо пропущено (рішення): токен для запиту неможливо здобути без живої БД (логін падає), анонім відсікається авторизацією до виконання чеків. -->
 
 ---
 
@@ -97,12 +103,13 @@
 ## 🧪 План тестів
 
 ### Backend
-* [ ] `HealthChecksTests`:
+* [x] `HealthChecksTests`:
   * `GET /health` повертає `HealthStatusHealthy` (200);
   * `GET /health/ready` повертаєhealthy коли база доступна, unhealthy коли недоступна;
   * `GET /health/live` повертаєhealthy;
   * авторизація: анонім → 401/403 (якщо увімкнено), `Admin`/`Manager` → 200;
   * українські тексти помилок (якщо є кастомні повідомлення).
+  <!-- Реалізація 2026-12-21: реалізовано всі пункти, крім «unhealthy коли недоступна» — його свідомо пропущено (рішення: спільний фікчстр не дає токен без живої БД, анонім → 401 на авторизації). Кастомних повідомлень про помилку немає; опис «api»-чеку українською («API працює»). -->
 * [ ] `MetricsTests`:
   * `GET /metrics` повертає `text/plain` з не порожнім тілом;
   * авторизація: анонім → 401/403; `Admin`/`Manager` → 200.
