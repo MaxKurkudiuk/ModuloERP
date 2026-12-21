@@ -52,7 +52,9 @@ ModuloERP/
 │   └── Data/Migrations/     # Міграція InitialCrm
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
 ├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
-├── docker-compose.yml       # Контейнер PostgreSQL (erp_postgres_db)
+├── docker-compose.yml       # Контейнери: PostgreSQL (erp_postgres_db) + моніторинг: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── prometheus/prometheus.yml # Конфігурація збору Prometheus: /metrics API + postgres_exporter (Stage 29)
+├── grafana/provisioning/    # Grafana: автоматичне підключення джерела даних + дашборд «ERP Monitoring» (Stage 29)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
 ```
@@ -419,6 +421,24 @@ dotnet test ERP.IntegrationTests
 # Фронтенд
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
+
+### 7. Моніторинг: Prometheus + Grafana (Stage 29)
+
+```bash
+docker compose up -d   # erp_db + erp_prometheus + erp_grafana + erp_postgres_exporter
+```
+
+- **Prometheus** — `http://localhost:9090`: збирає `/metrics` API (анонімний ендпоінт) та PostgreSQL через `postgres_exporter` (внутрішній порт `9187`, без публікації на хост). Конфігурація збору: `prometheus/prometheus.yml`, інтервал 15 с.
+- **Grafana** — `http://localhost:3000`: вхід `admin` / `erp_grafana_dev` (dev-фолбек — перевизначте змінною середовища `GRAFANA_ADMIN_PASSWORD` або файлом `.env`; реєстрація вимкнена). Джерело даних Prometheus і дашборд «ERP Monitoring» (HTTP-трафік, runtime .NET, PostgreSQL) provisioning-яться автоматично з `grafana/provisioning/`.
+- Зараз API працює на хості — контейнер `erp_api` з'явиться у Кроці 4 Stage 29 — тому Prometheus скрапить `host.docker.internal:5001`. Для живих метрик API має слухати интерфейс, відмінний від localhost (User Secrets завантажуються лише в середовищі `Development`):
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project ERP.API --no-launch-profile --urls "http://0.0.0.0:5001"
+# PowerShell: спершу виконайте $env:ASPNETCORE_ENVIRONMENT = 'Development'
+```
+
+  У Кроці 4 ціль збору заміниться на контейнер `erp_api`.
+- Health-ендпоінти API (`/health`, `/health/ready`, `/health/live` — Admin/Manager) та `/metrics` (анонімний) задокументовані з прикладами в `ERP.API.http`.
 
 ## Довідник API
 

@@ -52,7 +52,9 @@ ModuloERP/
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
-├── docker-compose.yml       # PostgreSQL container (erp_postgres_db)
+├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── prometheus/prometheus.yml # Prometheus scrape config: API /metrics + postgres_exporter (Stage 29)
+├── grafana/provisioning/    # Auto-provisioned Grafana datasource + «ERP Monitoring» dashboard (Stage 29)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
 ```
@@ -417,6 +419,24 @@ dotnet test ERP.IntegrationTests
 # Frontend
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
+
+### 7. Monitoring: Prometheus + Grafana (Stage 29)
+
+```bash
+docker compose up -d   # erp_db + erp_prometheus + erp_grafana + erp_postgres_exporter
+```
+
+- **Prometheus** — `http://localhost:9090`: scrapes the API `/metrics` (anonymous endpoint) and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
+- **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
+- The API currently runs on the host — the `erp_api` container arrives in Stage 29 Крок 4 — so Prometheus scrapes `host.docker.internal:5001`. For live metrics the API must listen beyond localhost (User Secrets load only in the `Development` environment):
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project ERP.API --no-launch-profile --urls "http://0.0.0.0:5001"
+# PowerShell: set $env:ASPNETCORE_ENVIRONMENT = 'Development' first
+```
+
+  Крок 4 replaces the scrape target with the `erp_api` container.
+- The API health endpoints (`/health`, `/health/ready`, `/health/live` — Admin/Manager) and `/metrics` (anonymous) are documented with examples in `ERP.API.http`.
 
 ## API Reference
 
