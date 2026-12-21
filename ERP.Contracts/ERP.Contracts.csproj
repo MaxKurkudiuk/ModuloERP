@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Stage 30 (Крок 2): the contracts library intentionally has NO package or
+       project references — no EF Core, no MediatR, no MassTransit (the bus
+       library brings its own serialization). Contracts are immutable records
+       of primitives and own DTOs only. -->
+
+</Project>

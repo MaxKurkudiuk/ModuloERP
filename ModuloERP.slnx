@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="ERP.API/ERP.API.csproj" />
   <Project Path="ERP.Core/ERP.Core.csproj" />
+  <Project Path="ERP.Contracts/ERP.Contracts.csproj" />
   <Project Path="ERP.IntegrationTests/ERP.IntegrationTests.csproj" />
   <Project Path="ERP.Modules.Inventory/ERP.Modules.Inventory.csproj" />
   <Project Path="ERP.Modules.Sales/ERP.Modules.Sales.csproj" />
