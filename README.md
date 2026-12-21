@@ -53,7 +53,7 @@ ModuloERP/
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # ERP.API container image: multi-stage SDK → aspnet:10.0 (Stage 29)
-├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + RabbitMQ broker erp_rabbitmq (Stage 30)
 ├── .github/workflows/ci.yml # CI: build / test / docker-build on push + PR to master (Stage 29)
 ├── prometheus/prometheus.yml # Prometheus scrape config: erp_api /metrics + postgres_exporter (Stage 29)
 ├── grafana/provisioning/    # Auto-provisioned Grafana datasource + «ERP Monitoring» dashboard (Stage 29)
@@ -311,7 +311,7 @@ stubbed in tests with loopback `HttpListener` servers, never the real services:
 
 - .NET 10 SDK (includes `dotnet-ef` global tool: `dotnet tool install --global dotnet-ef`)
 - Node.js + Angular CLI 21 (`npm i -g @angular/cli`)
-- Docker Compose (PostgreSQL + the containerized API/frontend/monitoring stack)
+- Docker Compose (PostgreSQL + the containerized API/frontend/monitoring stack + RabbitMQ broker)
 
 ### 1. Start the database
 
@@ -425,16 +425,17 @@ dotnet test ERP.IntegrationTests
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
 
-### 7. Containerized stack & monitoring (Stage 29)
+### 7. Containerized stack & monitoring (Stage 29 + 30)
 
 ```bash
-docker compose up -d   # erp_db + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
 - **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with a host-run API (5001/7001). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
 - **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_api:8080`, so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
 - **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics` (anonymous endpoint) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
 - **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
+- **RabbitMQ** (Stage 30 Крок 1) — `http://localhost:15672` (Management UI): sign in as `erp` / `erp_dev_password` (dev fallback — override via the `RABBITMQ_PASSWORD` environment variable or a `.env` file; see `.env.example`). AMQP on host port `5672`. Nothing publishes or consumes yet — the MassTransit wiring lands in Крок 3. Broker-only data reset: `docker compose down rabbitmq`, `docker volume rm modularerp_rabbitmqdata`, `docker compose up -d rabbitmq`; `docker compose down -v` resets every volume (PostgreSQL, RabbitMQ, Grafana and Prometheus included).
 - The API health endpoints (`/health`, `/health/ready`, `/health/live` — Admin/Manager) and `/metrics` (anonymous) are documented with examples in `ERP.API.http`.
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)

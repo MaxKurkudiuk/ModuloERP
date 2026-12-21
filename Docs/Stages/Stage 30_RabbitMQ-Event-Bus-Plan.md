@@ -20,7 +20,8 @@
 
 ## 🏗 Крок 1. Інфраструктура RabbitMQ
 
-* [ ] Додати в `docker-compose.yml` сервіс `rabbitmq`:
+* [x] Додати в `docker-compose.yml` сервіс `rabbitmq`:
+  <!-- Виконано (2026-12-21): сервіс розташований після erp_db; образ rabbitmq:4-management-alpine, container erp_rabbitmq, RABBITMQ_DEFAULT_USER/PASS/VHOST за планом; замість голих портів — loopback-біnds 127.0.0.1:5672/15672 (конвенція Stage 29); healthcheck rabbitmq-diagnostics -q ping (10s/5s/10). depends_on у erp_api свідомо відкладено — API не під'єднується до брокера до Кроку 3. Перевірено: docker compose config OK; контейнер healthy за ~10 с; ping exit 0; AMQP 5672 з хоста — TCP OK. -->
   ```yaml
   rabbitmq:
     image: rabbitmq:4-management-alpine
@@ -40,8 +41,10 @@
       timeout: 5s
       retries: 10
   ```
-* [ ] Додати `rabbitmqdata` у `volumes:`; оновити `.gitignore`/`.env.example` (пароль не комітити; значення за замовчуванням у compose — лише для локальної розробки).
-* [ ] Додати `RabbitMq`-секцію в `appsettings.json` (без пароля) і User Secrets для пароля:
+* [x] Додати `rabbitmqdata` у `volumes:`; оновити `.gitignore`/`.env.example` (пароль не комітити; значення за замовчуванням у compose — лише для локальної розробки).
+  <!-- Виконано (2026-12-21): rabbitmqdata додано до volumes; .env раніше НЕ ігнорувався (існуючий пропуск — README зі Stage 29 уже радив перевизначати налаштування через .env) → додано в .gitignore; створено .env.example з трьома перевизначеннями compose (JWT_SECRET, GRAFANA_ADMIN_PASSWORD, RABBITMQ_PASSWORD) та dev-дефолтами. Пароль брокера — ${RABBITMQ_PASSWORD:-erp_dev_password} (той самий патерн dev-фолбеку, що й JWT_SECRET/GRAFANA_ADMIN_PASSWORD). До речі: .env уже був у обох .dockerignore (Stage 29). -->
+* [x] Додати `RabbitMq`-секцію в `appsettings.json` (без пароля) і User Secrets для пароля:
+  <!-- Виконано (2026-12-21): секцію додано після Outbox — усі поля за планом (Host localhost, Port 5672, VirtualHost /, Username erp, Password "" — порожній згідно з конвенцією репо (реальне значення лише у User Secrets), PrefetchCount 16, RetryLimit 5, Enabled true); user-secrets ERP.API встановлено RabbitMq:Password = erp_dev_password (синхронізовано з compose-дефолтом). Секція поки нічим не читається — споживач з'явиться в Кроці 3. -->
   ```json
   "RabbitMq": {
     "Host": "localhost",
@@ -54,8 +57,10 @@
     "Enabled": true
   }
   ```
-* [ ] Увімкнути management-плагін (входить в `-management` образ) і перевірити `http://localhost:15672`.
-* [ ] Описати в `README.md` запуск брокера і скидання volume (`docker compose down -v`).
+* [x] Увімкнути management-плагін (входить в `-management` образ) і перевірити `http://localhost:15672`.
+  <!-- Виконано (2026-12-21): плагін вбудований у rabbitmq:4-management-alpine; UI http://localhost:15672/ → HTTP 200; rabbitmqctl list_users → erp [administrator]; list_vhosts → /; volume modularerp_rabbitmqdata створено автоматично. -->
+* [x] Описати в `README.md` запуск брокера і скидання volume (`docker compose down -v`).
+  <!-- Виконано (2026-12-21): README.md + дзеркальний README.ua.md — мапа репозиторію (erp_rabbitmq), prerequisites, §7 (коментар до `docker compose up -d` тепер перераховує erp_rabbitmq + новий bullet RabbitMQ: Management UI, облікові дані erp/erp_dev_password, AMQP 5672, скидання volume лише брокера через docker volume rm modularerp_rabbitmqdata та повне down -v). -->
 
 ---
 
@@ -198,7 +203,7 @@
 * [ ] Оновити `README.md`: RabbitMQ у стеку, `ERP.Contracts`/`ERP.Messaging`, `Messaging:Mode`, DLQ-ендпоінти, команда запуску брокера.
 * [ ] Оновити `ERP.API.http`: приклади DLQ-ендпоінтів і статусу outbox.
 * [ ] Додати ADR `Docs/ADR/0001-rabbitmq-masstransit.md`: чому RabbitMQ, чому MassTransit, ліцензійні міркування, політика retry.
-* [ ] Оновити `ARCHITECTURE.md`: міжконтекстні події через RabbitMQ/MassTransit (bus outbox → Inbox, `Messaging:Mode`) замість прямих MediatR-обробників, проєкти `ERP.Contracts`/`ERP.Messaging`, черги та DLQ у схемі «System at a glance».
+* [ ] Оновити `ARCHITECTURE.md`: міжконтекстні події через RabbitMQ/MassTransit (bus outbox → Inbox, `Messaging:Mode`) замість прямих MediatR-обробників, проєкти `ERP.Contracts`/`ERP.Messaging`, черги та DLQ у схемі «System at a glance»; склад compose-стека та 12-factor-перелік секретів у «Deployment and CI» (broker, `RABBITMQ_PASSWORD`, `.env`).
 * [ ] Ручний E2E:
   1. `docker compose up -d` → PostgreSQL + RabbitMQ;
   2. створити замовлення через Swagger → у RabbitMQ Management з'явилась черга й повідомлення;

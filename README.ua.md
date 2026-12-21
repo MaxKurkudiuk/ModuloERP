@@ -53,7 +53,7 @@ ModuloERP/
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
 ├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # образ контейнера ERP.API: multi-stage SDK → aspnet:10.0 (Stage 29)
-├── docker-compose.yml       # Контейнери: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + моніторинг: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── docker-compose.yml       # Контейнери: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + моніторинг: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + брокер RabbitMQ erp_rabbitmq (Stage 30)
 ├── .github/workflows/ci.yml # CI: build / test / docker-build на push + PR до master (Stage 29)
 ├── prometheus/prometheus.yml # Конфігурація збору Prometheus: /metrics erp_api + postgres_exporter (Stage 29)
 ├── grafana/provisioning/    # Grafana: автоматичне підключення джерела даних + дашборд «ERP Monitoring» (Stage 29)
@@ -313,7 +313,7 @@ ModuloERP/
 
 - .NET 10 SDK (включає глобальний інструмент `dotnet-ef`: `dotnet tool install --global dotnet-ef`)
 - Node.js + Angular CLI 21 (`npm i -g @angular/cli`)
-- Docker Compose (PostgreSQL + контейнеризований стек API/фронтенду/моніторингу)
+- Docker Compose (PostgreSQL + контейнеризований стек API/фронтенду/моніторингу + брокер RabbitMQ)
 
 ### 1. Запуск бази даних
 
@@ -426,16 +426,17 @@ dotnet test ERP.IntegrationTests
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
 
-### 7. Контейнеризований стек і моніторинг (Stage 29)
+### 7. Контейнеризований стек і моніторинг (Stage 29 + 30)
 
 ```bash
-docker compose up -d   # erp_db + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
 - **erp_api** — `http://localhost:5010`: контейнер API (кореневий `Dockerfile`, multi-stage SDK → `aspnet:10.0`). Виділений хост-порт `5010` не конфліктує з host-запуском API (5001/7001). Секрети надходять із змінних середовища compose: `DatabaseSettings__Password` (literal, синхронізований з `erp_db`) і `JwtSettings__Secret` через `JWT_SECRET` (з dev-фолбеком). База має вже бути мігрована (крок 3) — контейнер очікує існуючу схему і ніколи не мігрує автоматично.
 - **erp_frontend** — `http://localhost:4300`: nginx, що віддає зібраний SPA (history-fallback Angular) із same-origin reverse-proxy `/api` → `erp_api:8080`, тож CORS ніколи не задіяний. Runtime-базу API ін'єктується у `config.js` із `ERP_API_URL=/api` на старті контейнера; host-запуск `npm start` лишає `4200`.
 - **Prometheus** — `http://localhost:9090`: скрапить `erp_api:8080/metrics` (анонімний ендпоінт) мережею compose та PostgreSQL через `postgres_exporter` (внутрішній порт `9187`, без публікації на хост). Конфігурація збору: `prometheus/prometheus.yml`, інтервал 15 с.
 - **Grafana** — `http://localhost:3000`: вхід `admin` / `erp_grafana_dev` (dev-фолбек — перевизначте змінною середовища `GRAFANA_ADMIN_PASSWORD` або файлом `.env`; реєстрація вимкнена). Джерело даних Prometheus і дашборд «ERP Monitoring» (HTTP-трафік, runtime .NET, PostgreSQL) provisioning-яться автоматично з `grafana/provisioning/`.
+- **RabbitMQ** (Stage 30 Крок 1) — `http://localhost:15672` (Management UI): вхід `erp` / `erp_dev_password` (dev-фолбек — перевизначте змінною `RABBITMQ_PASSWORD` або файлом `.env`; див. `.env.example`). AMQP на хост-порті `5672`. Ще ніщо не публікує й не споживає — під'єднання MassTransit з'явиться в Кроці 3. Скидання даних лише брокера: `docker compose down rabbitmq`, `docker volume rm modularerp_rabbitmqdata`, `docker compose up -d rabbitmq`; `docker compose down -v` скидає всі volume (PostgreSQL, RabbitMQ, Grafana і Prometheus включно).
 - Health-ендпоінти API (`/health`, `/health/ready`, `/health/live` — Admin/Manager) та `/metrics` (анонімний) задокументовані з прикладами в `ERP.API.http`.
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)

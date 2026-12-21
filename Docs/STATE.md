@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 29 — CI/CD & monitoring (Крок 1–4 complete 2026-12-21 — `/health*` under Admin/Manager, anonymous `/metrics`, Prometheus + Grafana + postgres_exporter stack, and Крок 4: multi-stage Dockerfiles for `erp_api`/`erp_frontend`, full compose dev stack (host ports 5010/4300), runtime `config.js` API-URL injection with nginx same-origin proxy, GitHub Actions CI; 350/350 backend, 633/633 frontend; Stage 28 merged into master via PR #18; branch pushed — PR #19 open, first CI run green (#50802541332, all three jobs success); next — merge into master)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1 infrastructure done 2026-12-21 — `rabbitmq` compose service (loopback 5672/15672, healthcheck `rabbitmq-diagnostics ping`, `rabbitmqdata` volume), `RabbitMq` appsettings section + user secret, `.env` git-ignored + `.env.example` created, README×2 documented; broker verified live: healthy ~10 s, Management UI 200, `erp [administrator]`, AMQP TCP OK; branch `features/stage-30_RabbitMQ-Event-Bus` from post-merge master; Stage 29 merged via PR #19 — next: review + commit Крок 1, then Крок 2 `ERP.Contracts`)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -59,8 +59,57 @@ final docs block committed 28.6 — see below; manual browser E2E passed 2026-12
 resulting fixes + the E2E stub script await commit as 28.7.x).
 Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Health Checks +
 Крок 2 Prometheus metrics + Крок 3 Prometheus/Grafana containers done 2026-12-21 —
-see below; branch `features/stage-29_CI-CD-monitoring` created from the merged master).
-The frontend-wide `erp-*` styling refactor is documented further down.
+see below; branch `features/stage-29_CI-CD-monitoring` created from the merged master;
+stage merged into master via PR #19 on 2026-12-21).
+Stage 30 plan: `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (Крок 1 RabbitMQ
+infrastructure done 2026-12-21 — see below; branch `features/stage-30_RabbitMQ-Event-Bus`
+created from master after the Stage 29 merge).
+The frontend-wide `erp-* styling refactor is documented further down.
+
+## Stage 30 — RabbitMQ + MassTransit event bus
+
+### Крок 1 — RabbitMQ infrastructure (2026-12-21, committed 30.1.1–30.1.2)
+
+- **Compose (`docker-compose.yml`):** `rabbitmq` service after `erp_db` —
+  `rabbitmq:4-management-alpine`, container `erp_rabbitmq`, `RABBITMQ_DEFAULT_USER=erp`,
+  `RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-erp_dev_password}` (same dev-fallback
+  pattern as `JWT_SECRET`/`GRAFANA_ADMIN_PASSWORD`), vhost `/`; loopback-only ports
+  `127.0.0.1:5672` (AMQP) and `127.0.0.1:15672` (Management UI) per the Stage 29
+  convention (the plan's snippet had bare ports); healthcheck
+  `rabbitmq-diagnostics -q ping` (10 s / 5 s / 10 retries); `rabbitmqdata` volume.
+  No `depends_on` from `erp_api` yet — nothing connects until MassTransit lands in
+  Крок 3 (deliberate; the API must not gain a broker dependency it cannot use).
+- **Config:** `RabbitMq` section in `appsettings.json` after `Outbox` (Host
+  localhost, Port 5672, VirtualHost `/`, Username erp, Password `""` per the repo's
+  empty-secret convention, PrefetchCount 16, RetryLimit 5, Enabled true); user
+  secret `RabbitMq:Password = erp_dev_password` set in ERP.API (synced with the
+  compose default). Nothing reads the section yet — the consumer appears in Крок 3.
+- **Secrets hygiene:** `.env` was NOT git-ignored before (a gap — the Stage 29
+  README already told users to override settings via a `.env` file); added to
+  `.gitignore`, plus a new `.env.example` documenting the three compose overrides
+  (`JWT_SECRET`, `GRAFANA_ADMIN_PASSWORD`, `RABBITMQ_PASSWORD`) with their dev
+  defaults. `.env` was already covered by both `.dockerignore`s (Stage 29).
+- **Docs:** README.md + README.ua.md — repo-map line (`erp_rabbitmq`),
+  prerequisites, §7 (`docker compose up -d` comment lists `erp_rabbitmq`; new
+  RabbitMQ bullet: Management UI `erp`/`erp_dev_password`, AMQP 5672, broker-only
+  volume reset via `docker volume rm modularerp_rabbitmqdata`, full reset
+  `docker compose down -v`).
+- **Verification (live):** `docker compose config` OK (interpolation resolves to
+  the dev default); `docker compose up -d rabbitmq` → healthy in ~10 s;
+  `rabbitmq-diagnostics -q ping` exit 0; Management UI `http://localhost:15672/`
+  → HTTP 200; `rabbitmqctl list_users` → `erp [administrator]`; `list_vhosts` →
+  `/`; AMQP TCP from the host OK; full stack `docker compose ps` → 7 services
+  running (`erp_postgres_db` + `erp_rabbitmq` healthy, the rest running).
+- **Post-review (verdict APPROVED, 🔴0/🟠0/🟡1/⚪4):** addressed — AGENTS.md stack
+  description now lists `erp_rabbitmq` (5672/15672, inert until Крок 3); the plan's
+  ARCHITECTURE.md checkbox widened to the «Deployment and CI» listings (broker,
+  `RABBITMQ_PASSWORD`, `.env`); §7 headings → «(Stage 29 + 30)»; the `down -v`
+  volume list includes RabbitMQ; UA wording fixed («Ще ніщо не публікує…»).
+  Carried to Крок 3 (review note): the `RabbitMq` appsettings section overlaps the
+  planned `MessagingOptions` — decide the binding shape so these keys never have
+  two sources of truth.
+- **Next step:** commit 30.1.1–30.1.2, then Крок 2 — `ERP.Contracts` project
+  (integration-event contracts, no EF/MediatR dependencies).
 
 ## Stage 29 — CI/CD & monitoring
 

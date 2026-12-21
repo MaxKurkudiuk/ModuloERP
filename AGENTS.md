@@ -39,6 +39,8 @@ from `DatabaseSettings:Password` and throws at startup if that key is missing. T
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
 Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
 containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
+since Stage 30 Крок 1 it also runs the RabbitMQ broker `erp_rabbitmq` (AMQP 5672,
+Management UI 15672 — inert until MassTransit lands in Крок 3);
 use `docker compose up -d erp_db` for the database alone.
 
 Apply all eight contexts (migrations are per context; the dev DB is never auto-migrated).
