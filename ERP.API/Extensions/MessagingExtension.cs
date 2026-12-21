@@ -27,6 +27,12 @@ namespace ERP.API.Extensions;
 /// Крок 6 switches publishers onto ERP.Contracts, publishing legacy payloads
 /// would drop side effects. The Stage 23 journal remains the only IOutbox.
 /// </para>
+/// <para>
+/// Крок 5: the module consumer assemblies are registered with the bus
+/// (AddConsumers) whenever it runs — they are consumers only, so the
+/// OutboxEnabled kill-switch does not gate them. Their idempotency is
+/// business-level (natural keys); MessageId-level inbox dedup lands in Крок 7.
+/// </para>
 /// </summary>
 public static class MessagingExtension
 {
@@ -57,6 +63,24 @@ public static class MessagingExtension
             busRegistrations.Add(x => x.AddEntityFrameworkOutbox<InventoryDbContext>(o => o.UsePostgres(false)));
             busRegistrations.Add(x => x.AddEntityFrameworkOutbox<FinanceDbContext>(o => o.UsePostgres(false)));
             busRegistrations.Add(x => x.AddEntityFrameworkOutbox<PurchasingDbContext>(o => o.UsePostgres(false)));
+        }
+
+        // Stage 30 (Крок 5): the module consumers ride the bus whenever it
+        // runs, independent of the outbox kill-switch (they only consume).
+        // Consumer classes are module-prefixed on purpose: the kebab-case
+        // formatter names an endpoint after the consumer type's simple name
+        // (minus the "Consumer" suffix), so same-named consumers of different
+        // modules would otherwise share one queue. MessageId-level dedup
+        // (MT inbox per endpoint) lands in Крок 7; Крок 5 idempotency is
+        // business-level (natural keys — see each consumer's doc).
+        if (busEnabled)
+        {
+            busRegistrations.Add(x => x.AddConsumers(
+                typeof(ERP.Modules.Inventory.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.Finance.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.Analytics.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.CRM.AssemblyMarker).Assembly,
+                typeof(ERP.Modules.Delivery.AssemblyMarker).Assembly));
         }
 
         builder.Services.AddErpMessaging(builder.Configuration, busRegistrations.ToArray());

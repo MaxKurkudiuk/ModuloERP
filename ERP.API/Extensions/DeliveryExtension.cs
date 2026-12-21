@@ -29,6 +29,9 @@ public static class DeliveryExtension
             ConfigureCarrier(client, sp.GetRequiredService<IOptions<DeliveryOptions>>().Value.Ukrposhta));
 
         builder.Services.AddScoped<IDeliveryService, DeliveryService>();
+        // Stage 30 (Крок 5): shipment status advance shared by the legacy
+        // MediatR handler and the integration consumer.
+        builder.Services.AddScoped<IShipmentStatusService, ShipmentStatusService>();
         builder.Services.AddValidatorsFromAssemblyContaining<AssemblyMarker>();
     }
 
