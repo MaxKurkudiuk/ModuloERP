@@ -1,4 +1,6 @@
-// Outbox admin models (Stage 25 Step 6). Mirror ERP.Core/DTOs/OutboxAdminDtos.cs.
+// Outbox admin models (Stage 25 Step 6). Mirror ERP.Core/DTOs/OutboxAdminDtos.cs
+// except for OutboxStatus.contexts (Stage 30 Крок 4 bus-outbox counters per
+// context) — additive on the wire, the UI does not consume it yet.
 // Status arrives as a string ("Processed" | "Failed" | "Pending") because the
 // backend derives it; dates are ISO strings.
 

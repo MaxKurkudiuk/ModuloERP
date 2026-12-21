@@ -173,13 +173,87 @@
      OutboxProcessor, MediatR-поллінг) і Messaging:OutboxEnabled (MassTransit EF outbox, цей крок);
      обидва живуть паралельно до переходу Кроку 6. -->
 
-* [ ] Для кожного DbContext, що публікує події (`SalesDbContext`, `InventoryDbContext`, `FinanceDbContext`, `CoreDbContext`), увімкнути EF Outbox MassTransit:
+* [x] Для кожного DbContext, що публікує події (`SalesDbContext`, `InventoryDbContext`, `FinanceDbContext`, `CoreDbContext`), увімкнути EF Outbox MassTransit:
   * таблиці `"OutboxMessage"`, `"OutboxState"`, `"InboxState"` у відповідній схемі;
   * згенерувати міграції `AddMassTransitOutbox` для кожного контексту.
+  <!-- Виконано (2026-12-21): `modelBuilder.AddTransactionalOutboxEntities()` в
+       OnModelCreating п'яти контекстів + міграції AddMassTransitOutbox (схеми
+       core/sales/inventory/finance/purchasing; PascalCase, FK+індекси — згенеровано
+       EF, перевірено в тест-контейнері через MigrateAsync). Purchasing додано до
+       списку плану: PurchaseOrderService публікує PurchaseOrderReceived
+       (discovery). Finance лишено попри відсутність поточного публікача —
+       споживачі Кроку 5 потребують його таблиць. Сутності входять у модель
+       безумовно (design-time міграції не залежать від Messaging:Mode). -->
 * [ ] Замінити `IOutbox.EnqueueAsync` (Stage 23) на `IPublishEndpoint.Publish` **усередині** тієї ж транзакції (bus outbox перехоплює та зберігає повідомлення до коміту).
-* [ ] Залишити `core."OutboxMessages"` як історичний/аварійний журнал на перехідний період; після Stage 34 — видалити разом із `OutboxProcessor` (окремим пунктом у Stage 38).
-* [ ] Перевірити, що відкат бізнес-транзакції не залишає повідомлень у outbox (інтеграційний тест).
-* [ ] Додати метрику/ендпоінт `GET /api/core/outbox/status` (наявний з Stage 23) з полями `pending`, `failed`, `lastProcessedAt` для кожного контексту.
+  <!-- ВІДКЛАДЕНО ДО Кроку 6 (2026-12-21) — три обставини, перевірені за вихідним
+       кодом MassTransit v8.5.13 (tag v8.5.13):
+       1) UseBusOutbox() реєструє ReplaceScoped<IScopedBusContextProvider<IBus>, …>,
+          а ReplaceScoped = services.Replace (видаляє ВСІ попередні дескриптори
+          сервісу) → на один bus лишається ОДИН контекст-перехоплювач;
+          per-context atomic publish через MT bus outbox неможний.
+       2) Таймінг: консьюмери з'являються у Кроці 5 (IConsumer<TIntegrationEvent>),
+          а поточні виклики публікують legacy-типи (ERP.Core/Events), яких на
+          брокері ніхто не вживає — перемикання IOutbox на bus у Кроці 4
+          втратило б бічні ефекти (журнал Stage 23 перестав би писатись, а
+          повідомлення в брокера не мало б споживачів).
+       3) Механіка: EntityFrameworkScopedBusContext.AddSend лише ТРЕКІТЬ
+          OutboxState/OutboxMessage в DbContext — збереження відбувається
+          тільки через SaveChangesAsync; post-commit публікація без нього
+          губить повідомлення при disposal scope.
+       Замість перемикання виконано безпечний фундамент: scaffolding
+       AddEntityFrameworkOutbox<T> + UsePostgres(false) для п'яти контекстів
+       (gated Messaging:OutboxEnabled=false за замовчуванням) — context
+       factory/options/InboxCleanupService (фундамент Кроку 5); UseBusOutbox
+       та місток публікації — Крок 6 разом з IEventPublisher та ERP.Contracts
+       (див. крос-референс у розділі Кроку 6). Механізм «перехоплення in-
+       transaction + відкат прибирає рядок» закріплено інтеграційним тестом
+       OutboxBusRollbackTests (див. пункт нижче). -->
+* [x] Залишити `core."OutboxMessages"` як історичний/аварійний журнал на перехідний період; після Stage 34 — видалити разом із `OutboxProcessor` (окремим пунктом у Stage 38).
+  <!-- Виконано (2026-12-21): нічого не видалено — Stage 23 Outbox лишається
+       ЄДИНИМ IOutbox в усіх режимах (InProcess і Broker), OutboxProcessor без
+       змін. Таблиці core."OutboxMessages" (журнал Stage 23) і core."OutboxMessage"
+       (MT-сутність) не конфліктують — різні імена. -->
+* [x] Перевірити, що відкат бізнес-транзакції не залишає повідомлень у outbox (інтеграційний тест).
+  <!-- Виконано (2026-12-21): OutboxBusRollbackTests — мінімальний bare host
+       (AddDbContext<SalesDbContext> на контейнері TestFixture + AddMassTransit
+       з UsingInMemory та ВЛАСНИМ UseBusOutbox, бо host-wiring відклав
+       перехоплення до Кроку 6): публікація усередині транзакції
+       SalesDbContext → рядок у sales."OutboxMessage" видимий усередині
+       транзакції (позитивний контроль — тест не може пройти марно) →
+       rollback → рядок зник. Брокер не потрібен: перехоплення — лише запис
+       у БД; доставка (якщо знадобиться) — Крок 7 (Testcontainers.RabbitMq). -->
+* [x] Додати метрику/ендпоінт `GET /api/core/outbox/status` (наявний з Stage 23) з полями `pending`, `failed`, `lastProcessedAt` для кожного контексту.
+  <!-- Виконано (2026-12-21): OutboxStatusDto.Contexts — масив
+       { context, pending, failed, lastProcessedAt } для core/sales/inventory/
+       finance/purchasing; агрегація — API-level BusOutboxStatusService
+       (ERP.Core не бачить контексти модулів), реєстрація в ConfigureMessaging
+       безумовно (таблиці існують завжди — міграції; нулі коли bus вимкнено).
+       Семантика (за вихідним кодом BusOutboxDeliveryService v8.5.13):
+       доставлені рядки ВИДАЛЯЮТЬся → pending = всі remaining рядки;
+       failed = рядки НИЖЧЕ курсора, що не були відправлені
+       (SequenceNumber <= OutboxState.LastSequenceNumber — на практиці
+       повідомлення з DestinationAddress == null, пропущені в змішаній
+       партії); КЛАСИЧНИЙ send fault/timeout робить break ДО оновлення
+       курсора → рядок лишається НАД ним і ретраїться (head-of-line
+       blocking), тобто у статусі = pending, не failed;
+       lastProcessedAt = max OutboxState.Delivered (зазвичай null — доставлені
+       outboxи очищаються). Форму закріплено HTTP-тестом
+       OutboxAdminTests.Status_IncludesPerContextBusOutboxCounters. -->
+
+<!-- Carry-over M2 (рев'ю Кроку 3) — частково закрито цим кроком:
+     MassTransit.EntityFrameworkCore 8.5.13 вимагає EF Relational ≥10.0.16
+     (NU1605 downgrade → error), тому піднято до 10.0.16 у ERP.Core
+     (EntityFrameworkCore, EntityFrameworkCore.Relational, Configuration.
+     Abstractions/Binder, Hosting.Abstractions, Logging.Abstractions),
+     ERP.Modules.Analytics (EntityFrameworkCore) та ERP.Messaging
+     (Configuration.Binder). Залишок 10.0.12 — build-time Design-пакети,
+     AspNetCore-пакети та Microsoft.Extensions.Options.ConfigurationExtensions
+     у ERP.Messaging (runtime; NU1605 не дає — upstream-resolve на Binder
+     10.0.16); явний повний пі Fin-стан —
+     окреме chore-рішення. Механізм AddErpMessaging: params
+     Action<IBusRegistrationConfigurator>[] — вкладені реєстрації в
+     ОДИН AddMassTransit (ліміт 8.5.13: другий виклик кидає
+     ConfigurationException). -->
 
 ---
 
@@ -203,6 +277,15 @@
   * `Broker` — лише `IPublishEndpoint.Publish`;
   * `Dual` — обидва, із захистом від подвійного ефекту (обробники мають бути ідемпотентними).
 * [ ] Перевести публікації по одному контексту: спочатку `Core` (`ItemChangedIntegrationEvent`), потім `Inventory`, `Sales`, `Finance`.
+  <!-- Cross-reference (Крок 4, 2026-12-21): сюди ж переходять два хвости Кроку 4:
+       (a) перенесення публікацій УСЕРЕДИНУ бізнес-транзакцій (зараз виклики
+       post-commit) і (b) архітектурне рішення per-context atomic publish на
+       один bus — MassTransit 8.5.13 колапсує UseBusOutbox в один
+       IScopedBusContextProvider (див. нотатку пункту 2 Кроку 4). Кандидати:
+       composite scoped bus context (dispatch за активною транзакцією
+       контексту), manual OutboxMessage-записи в контекст + існуючі
+       per-context delivery services, або інше. Рішення ухвалити ДО міграції
+       публікацій на контракти. -->
 * [ ] Після стабілізації в тестах і dev — перемкнути `Mode=Broker` і видалити MediatR-обробники міжконтекстних подій (залишити лише внутрішньомодульні).
 * [ ] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
 

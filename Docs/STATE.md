@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–3 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; tests 350/350 green, live bus verified with Mode=Broker; committed 30.1.1–30.1.2 + 30.2.1–30.2.4; branch `features/stage-30_RabbitMQ-Event-Bus`; next: review + commit Крок 3 (30.3.x), then Крок 4 outbox → bus)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–4 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Крок 6; tests 352/352 green; committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 5 inbox + consumers)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -62,7 +62,8 @@ Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Healt
 see below; branch `features/stage-29_CI-CD-monitoring` created from the merged master;
 stage merged into master via PR #19 on 2026-12-21).
 Stage 30 plan: `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (Крок 1 RabbitMQ
-infrastructure + Крок 2 `ERP.Contracts` done 2026-12-21 — see below; branch
+infrastructure + Крок 2 `ERP.Contracts` + Крок 3 `ERP.Messaging` + Крок 4 bus
+outbox scaffolding done 2026-12-21 — see below; branch
 `features/stage-30_RabbitMQ-Event-Bus` created from master after the Stage 29 merge).
 The frontend-wide `erp-* styling refactor is documented further down.
 
@@ -159,7 +160,7 @@ The frontend-wide `erp-* styling refactor is documented further down.
   `OrderLineSnapshot` — «fill at publish time»; roadmap catalog gained the
   `WarehouseChangedIntegrationEvent` row. Dockerfile COPY carry-over noted above.
 
-### Крок 3 — ERP.Messaging bus library (2026-12-21, implemented; commit pending review)
+### Крок 3 — ERP.Messaging bus library (2026-12-21, committed 30.3.1–30.3.3)
 
 - **New project `ERP.Messaging`** (net10.0, in `ModuloERP.slnx` after
   ERP.Contracts): MassTransit pinned to **8.5.13** — the last Apache-2.0 line:
@@ -217,9 +218,92 @@ The frontend-wide `erp-* styling refactor is documented further down.
   and no `rabbitmq` health check» (broker-path tests otherwise land in Крок 7's
   Testcontainers.RabbitMq); (b) consider explicitly pinning the EF package
   stack to 10.0.16 (unified via MassTransit.EntityFrameworkCore).
-- **Next step:** review + commit 30.3.x, then Крок 4 — outbox → bus outbox
-  (`IOutbox.EnqueueAsync` → `IPublishEndpoint` inside the same transaction, EF
-  outbox tables/migrations per publishing context, exchange naming).
+- **Post-review (verdict CHANGES REQUESTED → all addressed before commit):**
+  H1 false compose claim fixed (XML-doc + plan + STATE); M1 health note reworded
+  (built-in BusHealthCheck side effect documented); M2 EF unification fact
+  recorded (partially closed in Крок 4 — see below); N1 caller-cancellation
+  rethrow added; N2 port validation; N3 csproj comment for
+  MassTransit.EntityFrameworkCore; N4 typo; N5 cross-reference note in the
+  Крок 4 section (`Outbox:Enabled` vs `Messaging:OutboxEnabled`).
+- **Next step:** commit 30.3.x, then Крок 4 — outbox → bus outbox.
+
+### Крок 4 — Outbox → bus outbox (2026-12-21, committed 30.4.1–30.4.7)
+
+- **Ключові знахідки (MT 8.5.13, перевірені за вихідним кодом v8.5.13):**
+  (1) `UseBusOutbox()` реєструє `ReplaceScoped<IScopedBusContextProvider<IBus>, …>`
+  = `services.Replace` (видаляє ВСІ попередні дескриптори) → на один bus
+  лишається ОДИН контекст-перехоплювач, per-context atomic publish неможний;
+  (2) `EntityFrameworkScopedBusContext.AddSend` лише ТРЕКІТЬ `OutboxState`/
+  `OutboxMessage` — збереження тільки через `SaveChangesAsync`, post-commit
+  публікація без нього губить повідомлення при disposal scope;
+  (3) консьюмери з'являються у Кроці 5 (`IConsumer<TIntegrationEvent>`), а
+  поточні виклики публікують legacy-типи — перемикання `IOutbox` на bus у
+  Кроці 4 втратило б бічні ефекти. Наслідок: пункт 2 плану (EnqueueAsync →
+  IPublishEndpoint усередині транзакції) **відкладено до Кроку 6** (нотатка
+  у плані + крос-референс у розділі Кроку 6 з Kandidataми архітектури).
+- **Сутності + міграції:** `modelBuilder.AddTransactionalOutboxEntities()` в
+  OnModelCreating п'яти контекстів (Core/Sales/Inventory/Finance/Purchasing;
+  Purchasing додано — `PurchaseOrderService` публікує `PurchaseOrderReceived`;
+  Finance лишено — споживачі Кроку 5 потребують таблиць) + міграції
+  `AddMassTransitOutbox` для кожного (PascalCase, FK+індекси, схеми
+  контекстів). Застосовано до dev-БД (`erp_postgres_db`/`modulo_erp_db`) —
+  15 таблиць перевірено через information_schema.
+- **Host wiring:** `Program.cs` → `builder.ConfigureMessaging()` (новий
+  `ERP.API/Extensions/MessagingExtension.cs`): status-сервіс безумовно;
+  scaffolding `AddEntityFrameworkOutbox<T>` + `UsePostgres(false)` для п'яти
+  контекстів gated `Messaging:OutboxEnabled` (default false) — БЕЗ
+  `UseBusOutbox` (відкладено); `AddErpMessaging` accepting
+  `params Action<IBusRegistrationConfigurator>[]` (ліміт: один
+  `AddMassTransit` на контейнер). Stage 23 `Outbox` — єдиний `IOutbox` в
+  усіх режимах (реєстрацію повернуто в `CoreExtension`).
+- **Status endpoint:** `OutboxStatusDto.Contexts` — масив
+  `{ context, pending, failed, lastProcessedAt }` для п'яти контекстів;
+  `BusOutboxStatusService` (`ERP.API/Services/` — ERP.Core не бачить
+  контексти модулів). Семантика за `BusOutboxDeliveryService` (v8.5.13):
+  доставлені рядки видаляються → pending = всі remaining; failed =
+  `SequenceNumber <= OutboxState.LastSequenceNumber` (рядки НИЖЧЕ курсора,
+  що не відправлені — на практиці skip при `DestinationAddress == null`;
+  классичний send fault лишається НАД курсором і ретраїться → pending);
+  lastProcessedAt = max `Delivered` (зазвичай null — доставлені outboxи
+  очищаються).
+- **Тести:** `OutboxBusRollbackTests` — bare host (`UsingInMemory` + власний
+  `UseBusOutbox`; TestFixture.ConnectionString — публічний property):
+  публікація в транзакції `SalesDbContext` → рядок видимий усередині
+  транзакції (позитивний контроль) → rollback → зник; брокер не потрібен.
+  `OutboxAdminTests.Status_IncludesPerContextBusOutboxCounters` — HTTP-форма.
+  **352/352 green** (базові 350 + 2 нові).
+- **EF unification (M2 carry-over, частково закрито):**
+  `MassTransit.EntityFrameworkCore` 8.5.13 вимагає EF Relational ≥10.0.16
+  (NU1605) → піднято до 10.0.16: ERP.Core (EntityFrameworkCore,
+  EntityFrameworkCore.Relational, Configuration.Abstractions/Binder,
+  Hosting.Abstractions, Logging.Abstractions), ERP.Modules.Analytics
+  (EntityFrameworkCore), ERP.Messaging (Configuration.Binder). Залишок
+  10.0.12 — build-time Design + AspNetCore-пакети та
+  Options.ConfigurationExtensions у ERP.Messaging (NU1605 не дають).
+- **Пакети/граф:** `MassTransit.EntityFrameworkCore` перенесено з
+  ERP.Messaging (там не використовується) у ERP.API (прямий споживач
+  `AddEntityFrameworkOutbox`); модульні csprojи referencing-ують його
+  безпосередньо для сутностей; ERP.Messaging більше не ссилується на
+  ERP.Core (місток BusOutbox скасовано разом з відкладенням пункту 2).
+- **Carry-overs:** (a) Крок 6 — публікації всередину транзакцій + рішення
+  per-context atomic architecture (крос-референс у плані); (b) Крок 5 —
+  consumer inbox/outbox на цих таблицях + `AddConsumers` в один
+  `AddMassTransit`; (c) Крок 3 carry-over (a) — InProcess-мікротест досі
+  відкритий; (d) exchange-конвенція `erp.{context}.{event}` — залишається
+  за Кроком 6 (перший реальний публікацій через bus).
+- **Увага (stale dev-БД):** status-сервіс реєструється безумовно і запитує
+  5 нових таблиць → на dev-БД без застосованих `AddMassTransitOutbox`
+  міграцій `GET /api/core/outbox/status` дасть 42703/500 навіть в
+  InProcess-режимі (dev-БД не мігрується автоматично — AGENTS.md). Цю
+  сесію застосовано; колегам — перечитати міграційні команди з AGENTS.md.
+- **Post-review (verdict APPROVED, all findings addressed):** 🟡 `failed`
+  semantics corrected in the XML-doc and notes (send fault stays above the
+  cursor → pending; failed = rows skipped below it, e.g.
+  `DestinationAddress == null`); ⚪ stale comments fixed (MessagingExtensions
+  class-doc, MessagingOptions, outbox.models.ts), ERP.Core.csproj BOM
+  restored, M2 note completed (Options.ConfigurationExtensions),
+  stale-dev-DB caveat documented above.
+- **Next step:** Крок 5 — Inbox та ідемпотентність консьюмерів.
 
 ## Stage 29 — CI/CD & monitoring
 
