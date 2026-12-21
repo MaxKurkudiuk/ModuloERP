@@ -1,5 +1,6 @@
 using ERP.API.Extensions;
 using ERP.API.Middleware;
+using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,10 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Stage 29: HTTP metrics must wrap the exception mapper — the mapper changes
+// response codes, and prometheus-net has to observe the final status.
+app.UseHttpMetrics();
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 // Configure the HTTP request pipeline.
@@ -49,6 +54,10 @@ app.UseAuthorization();
 
 // Stage 29: /health, /health/ready and /health/live (Admin/Manager only).
 app.MapHealthChecksEndpoints();
+
+// Stage 29: /metrics for Prometheus scraping — anonymous by decision (the
+// scraper cannot authenticate and the metrics carry no secrets).
+app.MapMetrics();
 
 app.MapControllers();
 
