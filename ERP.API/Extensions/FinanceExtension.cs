@@ -20,6 +20,9 @@ public static class FinanceExtension
         builder.Services.AddScoped<ICurrencyRateService, CurrencyRateService>();
         builder.Services.AddScoped<INbuRateService, NbuRateService>();
         builder.Services.AddScoped<IFiscalService, FiscalService>();
+        // Stage 30 (Крок 5): invoice creation shared by the legacy MediatR
+        // handler and the integration consumer.
+        builder.Services.AddScoped<IInvoiceCreationService, InvoiceCreationService>();
 
         // Typed HttpClient for NBU API; base address overridable via appsettings/User Secrets
         // so tests can point to a stub handler.
