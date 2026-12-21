@@ -155,6 +155,38 @@ public class OutboxAdminTests(TestFixture fixture)
     }
 
     [Fact]
+    public async Task Status_IncludesPerContextBusOutboxCounters()
+    {
+        var client = _fixture.Client;
+        await ReadModelTestSupport.LoginAsAdminAsync(_fixture, client);
+
+        // Stage 30 Крок 4: the status endpoint gained a per-context list over
+        // the MassTransit bus outbox tables. The shared factory runs InProcess
+        // and nothing writes those tables in tests, so every context reports
+        // zeros — the assertion pins the shape and the context list.
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/core/outbox/status");
+
+        var contexts = status.GetProperty("contexts");
+        Assert.Equal(JsonValueKind.Array, contexts.ValueKind);
+        Assert.Equal(5, contexts.GetArrayLength());
+
+        var expected = new[] { "core", "sales", "inventory", "finance", "purchasing" };
+        var actual = contexts.EnumerateArray()
+            .Select(c => c.GetProperty("context").GetString())
+            .ToArray();
+        Assert.Equal(expected, actual);
+
+        foreach (var context in contexts.EnumerateArray())
+        {
+            Assert.True(context.GetProperty("pending").GetInt32() >= 0);
+            Assert.True(context.GetProperty("failed").GetInt32() >= 0);
+            // lastProcessedAt is null until a delivery service run leaves an
+            // OutboxState behind; both shapes must deserialize.
+            Assert.True(context.TryGetProperty("lastProcessedAt", out _));
+        }
+    }
+
+    [Fact]
     public async Task Retry_RequeuesFailedRowAndProcessorDeliversIt()
     {
         var client = _fixture.Client;

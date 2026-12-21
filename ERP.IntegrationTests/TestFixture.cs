@@ -42,6 +42,14 @@ public class TestFixture : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
 
     /// <summary>
+    /// Container connection string, for tests that build their own host instead
+    /// of the shared <see cref="Factory"/> (Stage 30 Крок 4: the bus outbox
+    /// rollback test needs a bus-configured context, which the default
+    /// InProcess factory does not register).
+    /// </summary>
+    public string ConnectionString => _db.GetConnectionString();
+
+    /// <summary>
     /// Stage 28: local carrier API stub. Tests must never reach the real
     /// Nova Poshta / Ukrposhta endpoints, so both BaseUrls point here.
     /// </summary>
