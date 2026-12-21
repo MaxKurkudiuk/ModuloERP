@@ -6,6 +6,10 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <!-- Runtime API config (public/config.js): a classic script, so it runs
+       before the deferred application bundle. The container image rewrites
+       the file at start from ERP_API_URL (Stage 29 Крок 4). -->
+  <script src="config.js"></script>
   <!-- Applies the stored theme before first paint (ThemeService owns the key). -->
   <script>
     try {

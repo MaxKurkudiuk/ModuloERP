@@ -1,0 +1,7 @@
+# Stage 29 (Крок 4): frontend build context — generated and installed files.
+node_modules
+dist
+.angular
+coverage
+.env
+*.md
