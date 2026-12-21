@@ -9,13 +9,12 @@ namespace ERP.Messaging;
 /// <summary>
 /// Composition root for the integration bus (Stage 30, Крок 3). One call from
 /// <c>Program.cs</c> wires MassTransit + RabbitMQ, the retry policy, the queue
-/// naming convention and the broker readiness check. Consumers are not
-/// registered here: MassTransit 8.5.13 allows a single <c>AddMassTransit</c>
-/// call per container (a second one throws <c>ConfigurationException</c>,
-/// verified against the v8.5.13 tag), so Крок 5 registers the module consumer
-/// assemblies inside this one call — the mechanism (a
-/// <c>params Assembly[] consumerAssemblies</c> parameter or a contributor
-/// pattern) is decided there.
+/// naming convention and the broker readiness check. MassTransit 8.5.13 allows
+/// a single <c>AddMassTransit</c> call per container (a second one throws
+/// <c>ConfigurationException</c>, verified against the v8.5.13 tag), so every
+/// later contribution composes inside this one call via the
+/// <c>busRegistrations</c> parameter (Крок 4: per-context EF outbox
+/// scaffolding; Крок 5: module consumer assemblies).
 /// </summary>
 public static class MessagingExtensions
 {
@@ -27,7 +26,8 @@ public static class MessagingExtensions
     private const string ServiceName = "erp-api";
 
     public static IServiceCollection AddErpMessaging(
-        this IServiceCollection services, IConfiguration configuration)
+        this IServiceCollection services, IConfiguration configuration,
+        params Action<IBusRegistrationConfigurator>[] busRegistrations)
     {
         // Options are bound even when the bus stays off: Крок 6's publisher
         // switch reads Messaging:Mode without the bus being registered.
@@ -59,6 +59,12 @@ public static class MessagingExtensions
             // helper): the prefix token keeps queue names namespaced per
             // service ({service}-{consumer}).
             x.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(ServiceName));
+
+            // Крок 4+ contributions (EF outbox per context, Крок 5 consumers)
+            // compose inside this single call — MassTransit allows only one
+            // AddMassTransit per container.
+            foreach (var register in busRegistrations)
+                register(x);
 
             x.UsingRabbitMq((ctx, cfg) =>
             {

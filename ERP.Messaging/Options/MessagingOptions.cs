@@ -19,8 +19,11 @@ public class MessagingOptions
     public MessagingMode Mode { get; set; } = MessagingMode.InProcess;
 
     /// <summary>
-    /// Enable the MassTransit EF outbox for the publishing contexts. Consumed
-    /// in Крок 4, when <c>IOutbox.EnqueueAsync</c> moves onto the bus outbox.
+    /// Enable the MassTransit EF outbox scaffolding for the publishing
+    /// contexts (registered per context in Крок 4). The switch of
+    /// <c>IOutbox.EnqueueAsync</c> onto the bus outbox is deferred to Крок 6
+    /// (MassTransit 8.5.13 collapses <c>UseBusOutbox</c> to one context per
+    /// bus; see the Крок 4 notes in the stage plan).
     /// </summary>
     public bool OutboxEnabled { get; set; }
 }
