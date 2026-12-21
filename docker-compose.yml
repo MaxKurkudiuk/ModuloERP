@@ -21,6 +21,32 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  # Stage 30 (Крок 1): RabbitMQ — the external event bus planned for the
+  # Stage 30–38 migration. Nothing connects to it yet (MassTransit wiring
+  # lands in Крок 3); the broker + volume exist now so the infrastructure is
+  # ready and observable (Management UI) ahead of the event-bus work.
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: erp_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: erp
+      # Dev fallback — override via RABBITMQ_PASSWORD (or a .env file) for
+      # anything other than local development. Keep in sync with the
+      # RabbitMq:Password user secret used by the host-run API.
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-erp_dev_password}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      # Loopback-only bindings (AMQP + Management UI) — dev-stack convention.
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # Stage 29 (Крок 4): containerized API. The dedicated host port keeps it
   # clear of a host-run API (5001/7001). The DB must already be migrated —
   # manual `dotnet ef database update` per repo convention; the container
@@ -110,3 +136,4 @@ volumes:
   pgdata:
   promdata:
   grafanadata:
+  rabbitmqdata:
