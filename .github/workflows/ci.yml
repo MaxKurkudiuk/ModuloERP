@@ -1,0 +1,98 @@
+# Stage 29 (Крок 4): CI — build, test and image builds on push/PR to master
+# (the repo's default branch; the plan text says "main"). The test job needs
+# no secrets: integration tests spin up their own PostgreSQL via
+# Testcontainers, and the compose dev fallbacks are deliberate non-secrets.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (.NET + Angular)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: dotnet build
+        run: dotnet build ModuloERP.slnx --nologo
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: erp-frontend/package-lock.json
+
+      - name: npm ci
+        working-directory: erp-frontend
+        run: npm ci
+
+      - name: ng build
+        working-directory: erp-frontend
+        run: npx ng build
+
+  test:
+    name: Test (backend + frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: dotnet test
+        run: dotnet test ERP.IntegrationTests --nologo
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: erp-frontend/package-lock.json
+
+      - name: npm ci
+        working-directory: erp-frontend
+        run: npm ci
+
+      - name: ng test
+        working-directory: erp-frontend
+        run: npx ng test --watch=false
+
+  docker-build:
+    name: Docker images (build only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build API image
+        run: docker build -t moduloerp-api:ci .
+
+      - name: Build frontend image
+        run: docker build -t moduloerp-frontend:ci erp-frontend
