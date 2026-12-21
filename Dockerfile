@@ -7,6 +7,8 @@ WORKDIR /src
 # Restore cache layer: project files first (the layout mirrors the repo
 # because projects reference each other by relative paths).
 COPY ERP.Core/ERP.Core.csproj ERP.Core/
+COPY ERP.Contracts/ERP.Contracts.csproj ERP.Contracts/
+COPY ERP.Messaging/ERP.Messaging.csproj ERP.Messaging/
 COPY ERP.API/ERP.API.csproj ERP.API/
 COPY ERP.Modules.Inventory/ERP.Modules.Inventory.csproj ERP.Modules.Inventory/
 COPY ERP.Modules.Sales/ERP.Modules.Sales.csproj ERP.Modules.Sales/

@@ -32,6 +32,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
+    <!-- Stage 30 (Крок 3): the integration bus composition root. -->
+    <ProjectReference Include="..\ERP.Messaging\ERP.Messaging.csproj" />
     <ProjectReference Include="..\ERP.Modules.Inventory\ERP.Modules.Inventory.csproj" />
     <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
     <ProjectReference Include="..\ERP.Modules.Analytics\ERP.Modules.Analytics.csproj" />

@@ -1,5 +1,6 @@
 using ERP.API.Extensions;
 using ERP.API.Middleware;
+using ERP.Messaging;
 using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,11 @@ builder.ConfigureCrm();
 builder.ConfigureDelivery();
 builder.ConfigureMediatR();
 builder.ConfigureHealthChecks();
+
+// Stage 30 (Крок 3): the integration bus. Registers MassTransit + RabbitMQ
+// only when Messaging:Mode != InProcess and RabbitMq:Enabled — the default
+// keeps the MediatR-only flow (and the integration tests) untouched.
+builder.Services.AddErpMessaging(builder.Configuration);
 
 // CORS for the Angular dev server. Without this, browsers block all
 // cross-origin API calls from http://localhost:4200 (different port = different origin).
