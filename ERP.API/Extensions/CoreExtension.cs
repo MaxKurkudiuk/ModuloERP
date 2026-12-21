@@ -1,3 +1,4 @@
+using ERP.Core.Messaging;
 using ERP.Core.Options;
 using ERP.Core.Services;
 
@@ -15,6 +16,15 @@ public static class CoreExtension
         builder.Services.Configure<OutboxOptions>(
             builder.Configuration.GetSection(OutboxOptions.SectionName));
         builder.Services.AddScoped<IOutbox, Outbox>();
+
+        // Stage 30 Крок 6 (decision D1): publish points hand integration
+        // contracts to IEventPublisher, which journals them like any Stage 23
+        // row — one format in every mode. The delivery side
+        // (IOutboxContractDispatcher) is registered by ConfigureMessaging per
+        // the effective Messaging:Mode, so no dispatcher registration lives
+        // here.
+        builder.Services.AddScoped<IEventPublisher, EventPublisher>();
+        builder.Services.AddSingleton<IIntegrationEventBridge, IntegrationEventBridge>();
 
         // Stage 23, Step 5: Admin listing/retry/cleanup over the same rows.
         builder.Services.AddScoped<IOutboxAdminService, OutboxAdminService>();

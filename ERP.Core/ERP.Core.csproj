@@ -22,4 +22,10 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Stage 30 Крок 6: integration contracts feed IEventPublisher and the
+         legacy bridge; ERP.Contracts stays dependency-free (no cycle). -->
+    <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
+  </ItemGroup>
+
 </Project>
