@@ -1,0 +1,16 @@
+# Stage 29 (Крок 4): API build context — everything the image does not need.
+# The frontend has its own Dockerfile/context under erp-frontend/.
+.env
+.git
+.gitnexus
+.opencode
+.vs
+.idea
+**/bin
+**/obj
+Docs
+erp-frontend
+scripts
+TestResults
+*.md
+*.user

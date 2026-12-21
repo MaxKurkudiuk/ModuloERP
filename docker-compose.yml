@@ -7,9 +7,57 @@ services:
       POSTGRES_PASSWORD: erp_secure_password123
       POSTGRES_DB: modulo_erp_db
     ports:
-      - "5432:5432"
+      # Loopback-only binding: dev stack — nothing here should be reachable
+      # from the LAN (the credentials are deliberate non-secrets, but
+      # exposing them is still needless).
+      - "127.0.0.1:5432:5432"
+    # Cold-start guard: erp_api / postgres_exporter wait for the DB to accept
+    # connections instead of racing the postgres init on a fresh volume.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp_admin -d modulo_erp_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  # Stage 29 (Крок 4): containerized API. The dedicated host port keeps it
+  # clear of a host-run API (5001/7001). The DB must already be migrated —
+  # manual `dotnet ef database update` per repo convention; the container
+  # expects the same schema the host workflow creates.
+  erp_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: erp_api
+    ports:
+      - "127.0.0.1:5010:8080"
+    environment:
+      # Connection template aimed at the erp_db service; the password is
+      # injected separately (DatabaseSettings__Password) — keep in sync with
+      # erp_db.POSTGRES_PASSWORD above (dev-only, deliberate non-secret).
+      ConnectionStrings__DefaultConnection: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
+      DatabaseSettings__Password: "erp_secure_password123"
+      # Dev fallback — override via JWT_SECRET (or .env) for anything else.
+      JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+    depends_on:
+      erp_db:
+        condition: service_healthy
+
+  # Stage 29 (Крок 4): containerized frontend — nginx serves the built SPA
+  # and reverse-proxies /api to erp_api (same-origin: no CORS involved).
+  # UI at http://localhost:4300 (host `npm start` keeps 4200).
+  erp_frontend:
+    build:
+      context: erp-frontend
+      dockerfile: Dockerfile
+    container_name: erp_frontend
+    ports:
+      - "127.0.0.1:4300:80"
+    environment:
+      ERP_API_URL: "/api"
+    depends_on:
+      - erp_api
 
   # Stage 29 (Крок 3): monitoring stack. Prometheus scrapes the API /metrics
   # and PostgreSQL (via postgres_exporter); Grafana serves the provisioned
@@ -19,13 +67,7 @@ services:
     image: prom/prometheus:v3.17.0
     container_name: erp_prometheus
     ports:
-      - "9090:9090"
-    extra_hosts:
-      # Linux portability: host.docker.internal does not resolve out of the
-      # box on plain Docker Engine (Docker Desktop resolves it anyway — this
-      # mapping is a harmless redundancy there). The erp_api container from
-      # Крок 4 replaces the host target and makes this line moot.
-      - "host.docker.internal:host-gateway"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
@@ -42,7 +84,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-erp_grafana_dev}
       GF_USERS_ALLOW_SIGN_UP: "false"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/provisioning/dashboards/erp-monitoring.json:/var/lib/grafana/dashboards/erp-monitoring.json:ro
@@ -61,7 +103,8 @@ services:
       # (both are deliberate non-secrets for the local stack).
       DATA_SOURCE_NAME: postgresql://erp_admin:erp_secure_password123@erp_db:5432/modulo_erp_db?sslmode=disable
     depends_on:
-      - erp_db
+      erp_db:
+        condition: service_healthy
 
 volumes:
   pgdata:
