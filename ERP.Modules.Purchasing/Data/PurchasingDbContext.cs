@@ -1,4 +1,5 @@
 using ERP.Modules.Purchasing.Entities;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Purchasing.Data;
@@ -19,5 +20,9 @@ public class PurchasingDbContext(DbContextOptions<PurchasingDbContext> options) 
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("purchasing");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PurchasingDbContext).Assembly);
+
+        // Stage 30 (Крок 4): MassTransit bus outbox entities in the purchasing
+        // schema — PurchaseOrderService publishes PurchaseOrderReceived.
+        modelBuilder.AddTransactionalOutboxEntities();
     }
 }
