@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–2 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`, solution build green; committed 30.1.1–30.1.2; branch `features/stage-30_RabbitMQ-Event-Bus`; next: review + commit Крок 2 (30.2.x), then Крок 3 `ERP.Messaging`)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–3 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; tests 350/350 green, live bus verified with Mode=Broker; committed 30.1.1–30.1.2 + 30.2.1–30.2.4; branch `features/stage-30_RabbitMQ-Event-Bus`; next: review + commit Крок 3 (30.3.x), then Крок 4 outbox → bus)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -158,6 +158,68 @@ The frontend-wide `erp-* styling refactor is documented further down.
   base-envelope timestamp list reworded (legacy events AND planned contracts);
   `OrderLineSnapshot` — «fill at publish time»; roadmap catalog gained the
   `WarehouseChangedIntegrationEvent` row. Dockerfile COPY carry-over noted above.
+
+### Крок 3 — ERP.Messaging bus library (2026-12-21, implemented; commit pending review)
+
+- **New project `ERP.Messaging`** (net10.0, in `ModuloERP.slnx` after
+  ERP.Contracts): MassTransit pinned to **8.5.13** — the last Apache-2.0 line:
+  9.x NuGet packages ship under the commercial Massient license
+  (massient.com/license, subscription fees; nuspec-verified), while 8.5.13 is
+  Apache-2.0 and already depends on EF Core Relational ≥ 10.0.16 — NuGet
+  unification lifts the whole ERP.API graph to EF 10.0.16 (project.assets.json-
+  verified; patch-level, tests green; explicit pinning of the EF stack is a
+  separate chore decision) — and RabbitMQ.Client 7.3.0 (same as 9.x). The repo has no
+  `Directory.Packages.props` (Крок 2 finding) → versions pinned in the csproj.
+  `ProjectReference` to `ERP.Contracts` per the Крок 2 note (first consumer);
+  the first `using` lands in Крок 4.
+- **`AddErpMessaging(IServiceCollection, IConfiguration)`** binds both option
+  sections and registers MassTransit + RabbitMQ only when `Messaging:Mode !=
+  InProcess` and `RabbitMq:Enabled` — the committed default (InProcess) leaves
+  the MediatR-only flow and the integration tests untouched. Bus config per the
+  plan snippet: kebab-case queue formatter with the `erp-api` service prefix
+  (`SetEndpointNameFormatter` — 8.5.13's `SetKebabCaseEndpointNameFormatter`
+  has no formatter overload), Host/PrefetchCount, exponential retry
+  (RabbitMq:RetryLimit), ConfigureEndpoints. `AddConsumers` deferred to Крок 5:
+  MassTransit 8.5.13 allows a single `AddMassTransit` call per container (a
+  second throws `ConfigurationException`, verified against the v8.5.13 tag), so
+  module consumer assemblies register inside that one call — the mechanism (a
+  `params Assembly[]` parameter or a contributor pattern) is decided there.
+- **Options split (Крок 1 review carry-over resolved):** `MessagingOptions`
+  (new `Messaging` appsettings section) = `Mode` (InProcess/Broker/Dual,
+  default InProcess) + `OutboxEnabled` (consumed in Крок 4); `RabbitMqOptions`
+  keeps the committed `RabbitMq` section. `RabbitMq:Enabled` is the kill
+  switch forcing InProcess regardless of Mode — one knob, one home.
+- **Broker readiness check:** MassTransit has no `UseHealthChecks` method, but
+  `AddMassTransit` auto-registers a built-in `BusHealthCheck` (bus/endpoint
+  state; at Mode=Broker `/health` gains that entry automatically) → the active
+  AMQP probe was chosen because the built-in check does not verify a fresh
+  broker connection (acceptance: broker stopped → `/health/ready` unhealthy):
+  `RabbitMqHealthCheck` (IHealthCheck) opens a short-lived AMQP connection
+  (5 s timeout, Ukrainian descriptions) via RabbitMQ.Client; registered only
+  with the bus enabled; the `/health/ready` predicate in HealthChecksExtension
+  gained the `rabbitmq` clause (InProcess deployments stay db-only).
+- **Wiring:** `Program.cs` calls `AddErpMessaging(builder.Configuration)`;
+  ERP.API references ERP.Messaging; the Dockerfile restore-cache COPY list
+  gained `ERP.Contracts` + `ERP.Messaging` csproj lines (Крок 2 carry-over
+  resolved — the first ProjectReference to Contracts landed here); appsettings
+  gained the `Messaging` section.
+- **Deferred with evidence (plan notes):** exchange convention
+  `erp.{context}.{event}` → Крок 4 (first publisher; topology API verified
+  against the compiler + Management UI); metrics → Крок 7 (stable
+  MassTransit.Prometheus 8.1.3 is tied to an older MT minor + prometheus-net 6;
+  no broker in tests until Testcontainers.RabbitMq).
+- **Verification:** `dotnet build ModuloERP.slnx` — 0 errors; `dotnet test
+  ERP.IntegrationTests` — **350/350 green** (InProcess default = zero behaviour
+  change); live bus check with `Messaging__Mode=Broker`: the host API logged
+  "Bus started: rabbitmq://localhost/" and `/health/ready` returned Healthy
+  with both `db` and `rabbitmq` entries healthy.
+- **Carry-overs:** (a) optional micro-test «InProcess default → no `IBus` in DI
+  and no `rabbitmq` health check» (broker-path tests otherwise land in Крок 7's
+  Testcontainers.RabbitMq); (b) consider explicitly pinning the EF package
+  stack to 10.0.16 (unified via MassTransit.EntityFrameworkCore).
+- **Next step:** review + commit 30.3.x, then Крок 4 — outbox → bus outbox
+  (`IOutbox.EnqueueAsync` → `IPublishEndpoint` inside the same transaction, EF
+  outbox tables/migrations per publishing context, exchange naming).
 
 ## Stage 29 — CI/CD & monitoring
 

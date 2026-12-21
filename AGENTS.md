@@ -13,6 +13,11 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   exception type).
 - `ERP.Core` — shared kernel: `CoreDbContext` (`core` schema: users + catalog
   `Items`), JWT, shared MediatR events/behaviors, DTOs, exceptions.
+- `ERP.Contracts` — integration-event contracts (Stage 30): immutable records of
+  primitives and own DTOs only, zero package/project references.
+- `ERP.Messaging` — MassTransit + RabbitMQ composition root (Stage 30 Крок 3):
+  `AddErpMessaging` registers the bus only when `Messaging:Mode != InProcess` and
+  `RabbitMq:Enabled`; MassTransit is pinned to the last Apache-2.0 line (8.5.x).
 - `ERP.Modules.Inventory` (`inventory`), `ERP.Modules.Sales` (`sales`),
   `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only, no DbContext).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a

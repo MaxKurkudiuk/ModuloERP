@@ -101,8 +101,25 @@
 
 ## 🔌 Крок 3. Бібліотека `ERP.Messaging`
 
-* [ ] Створити `ERP.Messaging` (class library) з пакетами `MassTransit.RabbitMQ`, `MassTransit.EntityFrameworkCore` (версія — у `Directory.Packages.props`).
-* [ ] Реалізувати `RabbitMqOptions` + `AddErpMessaging(this IServiceCollection, IConfiguration)`:
+* [x] Створити `ERP.Messaging` (class library) з пакетами `MassTransit.RabbitMQ`, `MassTransit.EntityFrameworkCore` (версія — у `Directory.Packages.props`).
+  <!-- Виконано (2026-12-21): версія 8.5.13, а НЕ 9.x — nuspec-ліцензії: 9.3.1 = Massient commercial
+       (massient.com/license, підписка/платіж), 8.5.13 = Apache-2.0 (license expression); водночас
+       MassTransit.EntityFrameworkCore 8.5.13 залежить від EF Core Relational ≥ 10.0.16 — NuGet
+       unification піднімає ВЕСЬ граф ERP.API до EF 10.0.16 (project.assets.json перевірено:
+       EntityFrameworkCore/Relational/Abstractions = 10.0.16, Design лишається 10.0.12); patch-рівень,
+       тести зелені; явний пінінг EF-стека на 10.0.16 — окреме chore-рішення (carry-over). RabbitMQ.Client
+       7.3.0 (той самий, що в 9.x). Directory.Packages.props у репо НЕ існує (знахідка
+       Кроку 2) → версії запінені в csproj. Додатково explicit: RabbitMQ.Client 7.3.0 (health-check),
+       Microsoft.Extensions.Diagnostics.HealthChecks 10.0.16, Configuration.Binder + Options.ConfigurationExtensions 10.0.12.
+       ProjectReference на ERP.Contracts — згідно з нотаткою Кроку 2 (перший споживач); перший using — Крок 4. -->
+* [x] Реалізувати `RabbitMqOptions` + `AddErpMessaging(this IServiceCollection, IConfiguration)`:
+  <!-- Виконано (2026-12-21): за snippetом (Host/PrefetchCount/UseMessageRetry.Exponential/ConfigureEndpoints);
+       відхилення: AddConsumers відкладено до Кроку 5 — у 8.5.13 AddMassTransit можливий ЛИШЕ ОДИН
+       раз на контейнер (другий виклик кидає ConfigurationException, верифіковано за тегом v8.5.13),
+       тож консьюмери модулів Кроку 5 реєструються ВСЕРЕДИНІ ЄДИНОГО виклику (механізм — params
+       Assembly[] або contributor-патерн — вирішується там); на Кроці 3 консьюмерів ще немає.
+       Дефолт Mode=InProcess + kill-switch RabbitMq:Enabled → автобус НЕ реєструється, MediatR-потік
+       і тести лишаються незмінними. -->
   ```csharp
   services.AddMassTransit(x =>
   {
@@ -123,13 +140,38 @@
       });
   });
   ```
-* [ ] Налаштувати конвенції імен: `erp.{context}.{event}` для exchange, `{service}.{consumer}` для черг (`KebabCaseEndpointNameFormatter`).
-* [ ] Додати `UseHealthChecks("/health/ready")`-інтеграцію MassTransit (перевірка з'єднання з брокером) і метрики.
-* [ ] Додати `MessagingOptions`: `Mode` (`InProcess`/`Broker`/`Dual`), `Enabled`, `RetryLimit`, `PrefetchCount`, `OutboxEnabled`.
+* [x] Налаштувати конвенції імен: `erp.{context}.{event}` для exchange, `{service}.{consumer}` для черг (`KebabCaseEndpointNameFormatter`).
+  <!-- Виконано частково (2026-12-21): черги — SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter("erp-api"))
+       (у 8.5.13 параметричний SetKebabCaseEndpointNameFormatter ВІДСУТНІЙ — лише безпараметровий; кастомний
+       formatter передається через SetEndpointNameFormatter, знайдено в XML-доках пакета); префікс = compose-сервіс
+       erp_api у kebab-формі, {service}-{consumer} через роздільник formatter-а (крапка плану = роздільник).
+       Exchange erp.{context}.{event} — ВІДКЛАДЕНО до Кроку 4: разом із першим публікшером API топології 8.5.13
+       верифікується компілятором + Management UI; на Кроці 3 ні консьюмерів, ні публікшерів (naming не тестувати). -->
+* [x] Додати `UseHealthChecks("/health/ready")`-інтеграцію MassTransit (перевірка з'єднання з брокером) і метрики.
+  <!-- Виконано частково (2026-12-21): health — метода UseHealthChecks у MassTransit НЕМАЄ, але
+       AddMassTransit авто-реєструє вбудований BusHealthCheck (стан bus/ендпоінтів; при Mode=Broker /health
+       додатково включає цей запис — side-ефект зафіксовано) → обрано АКТИВний AMQP-зонд, бо вбудований
+       check не перевіряє свіже з'єднання з брокером (критерій acceptance «зупинити RabbitMQ → /health/ready
+       unhealthy»). Власний RabbitMqHealthCheck (IHealthCheck) через RabbitMQ.Client 7.3.0:
+       коротке AMQP-з'єднання, timeout 5s, українські описи («RabbitMQ доступний/недоступний»); реєструється
+       ЛИШЕ коли автобус увімкнений; предикат /health/ready доповнено "rabbitmq" (HealthChecksExtension) —
+       InProcess-деплой лишається db-only. МЕТРИКИ ВІДКЛАДЕНО до Кроку 7: стабільний MassTransit.Prometheus =
+       8.1.3 (Apache, але прив'язаний до старішого MT minor + prometheus-net 6), а брокера в тестах ще немає
+       до Testcontainers.RabbitMq (Крок 7). -->
+* [x] Додати `MessagingOptions`: `Mode` (`InProcess`/`Broker`/`Dual`), `Enabled`, `RetryLimit`, `PrefetchCount`, `OutboxEnabled`.
+  <!-- Виконано з вирівнюванням (2026-12-21): MessagingOptions = Mode + OutboxEnabled ЛИШЕ; Enabled/RetryLimit/
+       PrefetchCount лишилися у секції RabbitMq (вже закомічена у Кроці 1) — carry-over рев'ю Кроку 1: одна
+       конфігурація на один knob, жодного джерела істини на двох. RabbitMq:Enabled = kill-switch, що мусить
+       InProcess незалежно від Mode. OutboxEnabled споживається у Кроці 4. Секція Messaging додана в appsettings
+       (Mode=InProcess default → zero змін поведінки). -->
 
 ---
 
 ## 📤 Крок 4. Outbox → bus outbox
+
+<!-- Cross-reference (рев'ю Кроку 3): НЕ плутати два різні «outbox» — Outbox:Enabled (Stage 23
+     OutboxProcessor, MediatR-поллінг) і Messaging:OutboxEnabled (MassTransit EF outbox, цей крок);
+     обидва живуть паралельно до переходу Кроку 6. -->
 
 * [ ] Для кожного DbContext, що публікує події (`SalesDbContext`, `InventoryDbContext`, `FinanceDbContext`, `CoreDbContext`), увімкнути EF Outbox MassTransit:
   * таблиці `"OutboxMessage"`, `"OutboxState"`, `"InboxState"` у відповідній схемі;
