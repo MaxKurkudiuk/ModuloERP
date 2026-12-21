@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–4 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Крок 6; tests 352/352 green; committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 5 inbox + consumers)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–4 committed + Крок 5 implemented 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Крок 6; tests 352/352 green; Крок 5 implemented 2026-12-21 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green, commit awaits approval; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 5 commit, then Крок 6 dual-publish)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -63,7 +63,8 @@ see below; branch `features/stage-29_CI-CD-monitoring` created from the merged m
 stage merged into master via PR #19 on 2026-12-21).
 Stage 30 plan: `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (Крок 1 RabbitMQ
 infrastructure + Крок 2 `ERP.Contracts` + Крок 3 `ERP.Messaging` + Крок 4 bus
-outbox scaffolding done 2026-12-21 — see below; branch
+outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency implemented
+2026-12-21 (commit pending) — see below; branch
 `features/stage-30_RabbitMQ-Event-Bus` created from master after the Stage 29 merge).
 The frontend-wide `erp-* styling refactor is documented further down.
 
@@ -304,6 +305,104 @@ The frontend-wide `erp-* styling refactor is documented further down.
   restored, M2 note completed (Options.ConfigurationExtensions),
   stale-dev-DB caveat documented above.
 - **Next step:** Крок 5 — Inbox та ідемпотентність консьюмерів.
+
+### Крок 5 — Inbox та ідемпотентність консьюмерів (2026-12-21, implemented; commit awaits approval)
+
+User-approved scope: the «13 — live-parity» option = **14 consumers** (the label
+was a miscount; the description governs): Finance 2 (invoice + fiscal receipt),
+Inventory 2 (PO receipt + cancellation return), Analytics 7, CRM 2, Delivery 1.
+Three deferrals approved: (1) Inventory stock-decrement consumer → Крок 6 tail +
+Stage 33 reservation saga (post-commit loses the in-tx atomicity; contract doc
+assigns the reservation to OrderSubmitted); (2) MT inbox endpoint-wiring
+(`UseEntityFrameworkOutbox<TDbContext>` per endpoint) → Крок 7 (generic observer
+conflicts with auto `ConfigureEndpoints`; business-level dedup is Крок 5's
+active layer); (3) `InvoicePaid`/`InvoiceVoided` consumers → Stage 31 (nobody
+publishes them; contract docs assign the Sales consumer to Stage 31). Finance
+OrderCancelled consumer excluded: the legacy handler is a deliberate no-op
+(invoice void = explicit user action — contract-doc wording is target-state,
+not parity).
+
+- **5 shared services** (handler logic moved; the handlers became thin delegates
+  so the legacy MediatR path and the broker path share ONE implementation —
+  handler removal lands in Крок 6 with Mode=Broker): Inventory
+  `IStockReceiptService` (+`StockReceiptLine`) / `IStockReturnService`
+  (+`StockReturnLine`); Finance `IInvoiceCreationService` (+`InvoiceCreationData`/
+  `InvoiceCreationLine`); CRM `IOrderEventService` (ApplyCommittedAsync /
+  ApplyStatusChangedAsync); Delivery `IShipmentStatusService`. Line records live
+  in the interface files (Inventory's `DTOs/` folder is for HTTP DTOs).
+  Registration: InventoryExtension ×2, FinanceExtension ×1, CrmExtension ×1,
+  DeliveryExtension ×1 (all AddScoped).
+- **StockReturnService — two additions over the legacy handler:** Reference
+  `ORD-{orderId}` dedup checked BEFORE the warehouse check, and lines merged per
+  ItemId with summed quantities — the unique `(Reference, ItemId)` index allows
+  one movement per item per document and the Sales validator does not forbid
+  duplicate ItemId lines. Missing warehouse → `KeyNotFoundException` propagates
+  (approved deviation: the legacy in-transaction path rolled the Sales
+  cancellation back with 404; a post-commit consumer cannot).
+  `StockReceiptService` mirrors the PO handler exactly (latent unique-violation
+  on duplicate PO lines = carry-over). Error policies mirror the handlers:
+  CRM/Analytics/Finance-invoice catch+log warning (reconcile / `/sync` repair);
+  Finance-fiscal/Delivery/Inventory rethrow → MT retry → DLQ.
+- **14 consumers** in module `Consumers/` folders, class names module-prefixed
+  (verified against `KebabCaseEndpointNameFormatter` v8.5.13: the endpoint name
+  comes from the simple type name minus "Consumer" → `Finance.OrderCommittedConsumer`
+  and `Crm.OrderCommittedConsumer` would share queue `erp-api-order-committed`):
+  InventoryPurchaseOrderReceived, InventoryOrderCancelled, FinanceOrderCommitted,
+  FinanceOrderStatusChanged (fiscal: no service — `Enum.TryParse<OrderStatus>`
+  guard + `IFiscalService.IssueReceiptAsync`, log line parity with the handler),
+  AnalyticsItemChanged / WarehouseChanged / StockLevelChanged /
+  PurchaseOrderReceived / OrderCommitted / OrderCancelled / OrderStatusChanged
+  (direct `IReadModelProjector` calls, no in-process queue — the broker already
+  provides the async hop + retry; movements drain where the handler drains:
+  always except OrderStatusChanged, which drains only on Cancelled),
+  CrmOrderCommitted, CrmOrderStatusChanged, DeliveryOrderStatusChanged.
+  XML-doc per consumer: event, side effects, idempotency key, error policy.
+- **Registration:** `ConfigureMessaging` adds `AddConsumers([5 module
+  AssemblyMarker assemblies])` gated on `busEnabled` only (NOT `OutboxEnabled` —
+  consumers-only, separate kill-switch); class doc gained the Крок 5 paragraph.
+- **Tests (19):** `ConsumerHarnessSupport` (`AddMassTransitTestHarness` +
+  `TextWriter.Null` + in-memory transport; harness API verified against the
+  v8.5.13 source: overload signature, `ITestHarness.Start()`/`Bus`,
+  `ContainerTestHarness` disposable via the root provider) + 5 files —
+  InventoryConsumerTests (6), FinanceConsumerTests (3), CrmConsumerTests (3),
+  DeliveryConsumerTests (2), AnalyticsConsumerTests (5) — on the TestFixture
+  container. Single delivery goes through the harness bus; idempotency replays
+  go through the shared services (the exact consumer code path — deterministic);
+  the fiscal consumer runs against a recording `IFiscalService` stub (never the
+  real ПРРО). The test csproj gained an explicit MassTransit 8.5.13
+  PackageReference (in 8.5.13 the harness types ship in the main MassTransit
+  package — no separate MassTransit.Testing package exists in the graph; the
+  package also arrives transitively via ERP.API → ERP.Messaging; pinned to the
+  same version as ERP.Messaging).
+- **Verification:** solution build 0 errors; focused consumer tests 19/19; full
+  backend suite **371/371** (baseline 352 + 19). Frontend untouched.
+- **Carry-overs:** (a) Inventory stock-decrement consumer → Крок 6 tail +
+  Stage 33; (b) MT inbox per endpoint → Крок 7; (c) InvoicePaid/Voided →
+  Stage 31; (d) duplicate-PO-line merge in StockReceiptService → when
+  Stage 33/34 touches Purchasing; (e) dedup-вікно legacy NULL-Reference
+  рухів: замовлення, скасовані ДО цього деплою, мають повернення стоку без
+  Reference — якщо Крок 6 коли-небудь реплеїв old cancellation-факти у
+  брокер-споживача, дедуп `ORD-{orderId}` їх не побачить (подвійне
+  повернення); рішення — backfill-міграція Reference для legacy-рухів або
+  свідомий skip реплею — ухвалити в Кроці 6 (крос-нотатка там); (f)
+  опційно: прокинути CancellationToken у сигнатури `IReadModelProjector`
+  (токен приймає лише `ProjectPendingMovementsAsync`; існуючий формат —
+  legacy-хендлери не передавали токен взагалі, не регресія) — при
+  наступному дотику до Analytics.
+- **Post-review (2 раунди, обидва APPROVED):** раунд 1 (🔴0/🟠0/🟡1/⚪1) — addressed — обидва
+  CRM-споживачі тепер rethrow-ять `OperationCanceledException` (parity з
+  legacy-делегатами; catch-all проковтнув би cancellation → message
+  ack-нувся непобробленим); формулювання csproj/STATE про пакет harness
+  виправлені (типи ITestHarness/AddMassTransitTestHarness входять у
+  основний MassTransit 8.5.13 — окремого MassTransit.Testing у графі немає).
+  Раунд 2 (🔴0/🟠0/🟡0/⚪1, свіжий незалежний прохід) — addressed: XML-doc
+  `IShipmentStatusService` виправлено (невідомий статус мовчки пропускається,
+  parity з легасі-хендлером — doc хибно стверджував «logged»). Mirror-точність
+  усіх 5 сервісів з git-оригіналами, мапінг контрактів, ідемпотентність/race,
+  транзакції, CancellationToken, DI, drain-паритет, тести та доку — перевірені
+  без зауважень.
+- **Next step:** commit 30.5.x (split awaits approval), then Крок 6
+  dual-publish.
 
 ## Stage 29 — CI/CD & monitoring
 

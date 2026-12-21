@@ -260,13 +260,78 @@
 ## 📥 Крок 5. Inbox та ідемпотентність consumer-ів
 
 * [ ] Для кожного сервісу/модуля, що споживає події, увімкнути EF Inbox (`o.UsePostgres()` + `InboxState`) у відповідному DbContext.
-* [ ] Перевести наявні `INotificationHandler<T>` на `IConsumer<TIntegrationEvent>`:
-  * Finance: `OrderCommittedIntegrationEvent` → створення інвойсу (зберегти унікальність `Invoices.OrderId`);
-  * Inventory: `OrderCommittedIntegrationEvent` → списання залишків + `StockMovement`, `OrderCancelledIntegrationEvent` → повернення;
-  * Analytics: `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent` → upsert проєкцій;
-  * Finance/Analytics: `InvoicePaidIntegrationEvent`, `InvoiceVoidedIntegrationEvent`.
+   <!-- ВІДКЛАДЕНО ДО Кроку 7 (2026-12-21): endpoint-wiring MT inbox
+        (UseEntityFrameworkOutbox<TDbContext> per context) конфліктує з
+        авто-ConfigureEndpoints (generic observer) — MessageId-дедуплікація
+        per endpoint — Крок 7 разом з retry/DLQ. Активний шар ідемпотентності
+        Кроку 5 — бізнес-рівень (природні ключі, див. пункти нижче). -->
+* [x] Перевести наявні `INotificationHandler<T>` на `IConsumer<TIntegrationEvent>`:
+   <!-- Виконано (2026-12-21): 14 consumer-ів live-parity (не 13 — уточнення
+        обсягу: описаний набір = 14). Хендлери НЕ видалено: логіку винесено
+        у 5 спільних сервісів (Inventory: IStockReceiptService/
+        IStockReturnService; Finance: IInvoiceCreationService; CRM:
+        IOrderEventService; Delivery: IShipmentStatusService), хендлери —
+        тонкі делеґати: legacy in-process шлях і брокер-шлях ділять ОДНУ
+        реалізацію; видалення хендлерів — Крок 6 (Mode=Broker). Імена
+        класів — з модульним префіксом (InventoryXxxConsumer і т.д.):
+        kebab-case форматуер 8.5.13 будує ім'я endpoint з simple type name
+        без суфікса "Consumer" → однакові імена різних модулів ділили б
+        ОДНУ чергу (перевірено за KebabCaseEndpointNameFormatter v8.5.13).
+        Analytics-споживачі викликають IReadModelProjector напряму (без
+        in-process черги: брокер уже дає async-hop і retry). Політика
+        помилок дзеркалить хендлери: CRM/Analytics/Finance-invoice —
+        catch+log warning (repair-шляхи reconcile та /sync); Finance-
+        fiscal/Delivery/Inventory — rethrow → retry MT → DLQ. -->
+  * [x] Finance: `OrderCommittedIntegrationEvent` → створення інвойсу (зберегти унікальність `Invoices.OrderId`);
+  * [ ] Inventory: `OrderCommittedIntegrationEvent` → списання залишків + `StockMovement`, `OrderCancelledIntegrationEvent` → повернення;
+    <!-- Частково (2026-12-21): OrderCancelled → повернення виконано
+         (InventoryOrderCancelledConsumer + IStockReturnService): НОВА
+         бізнес-дедуплікація Reference `ORD-{orderId}` (перевіряється ДО
+         перевірки складу) + merge рядків за ItemId із сумуванням —
+         унікальний індекс (Reference, ItemId) допускає один рух на item у
+         документі, а Sales-Validator НЕ забороняє duplicate ItemId у
+         замовленні. Склад відсутній → KeyNotFound → retry MT → DLQ
+         (approved deviation: legacy in-transaction шлях відкочував
+         транзакцію Sales із 404; post-commit consumer не може).
+         OrderCommitted → списання ВІДКЛАДЕНО: post-commit consumer
+         втрачає in-transaction атомарність (зараз списання відбувається
+         всередині транзакції Sales через OrderCreatedEvent-обробник
+         Inventory); контрактний документ Stage 30 присвячує reservation
+         OrderSubmittedIntegrationEvent — хвіст Кроку 6 + Stage 33
+         reservation saga. IStockReceiptService (PO-receipt) — точний
+         дзеркальний перенос хендлера (Reference `PO-{id}`); latent-ризики
+         (duplicate PO lines порушать (Reference, ItemId)) — carry-over:
+         merge за ItemId у receipt-сервісі, коли Stage 33/34 торкнеться
+         Purchasing. -->
+  * [x] Analytics: `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent` → upsert проєкцій;
+    <!-- Виконано (2026-12-21): повний live-parity набір 7 — до трьох
+         планових додано ItemChanged, WarehouseChanged,
+         PurchaseOrderReceived, OrderCancelled (усі публікуються
+         наявними публікацами Stage 22/20.4). Movements drain — де drain'ив
+         і хендлер: StockLevel/POReceived/OrderCommitted/OrderCancelled
+         завжди; OrderStatusChanged лише при Cancelled (Ordinal-порівняння
+         рядка). -->
+  * [ ] Finance/Analytics: `InvoicePaidIntegrationEvent`, `InvoiceVoidedIntegrationEvent`.
+    <!-- ВІДКЛАДЕНО ДО Stage 31 (2026-12-21): їх ніхто не публікує;
+         контрактний документ Stage 30 призначає Sales-споживача Stage 31.
+         Finance OrderCancelled-споживач також усунений: наявний хендлер —
+         свідомий no-op (invoice void = явна дія користувача), формулювання
+         плану «invoice void/refund» — target-state, не parity. -->
 * [ ] Додати явну перевірку `MessageId` у `InboxState` (MassTransit робить це автоматично) і бізнес-дедуплікацію за природними ключами.
-* [ ] Для кожного consumer-а задокументувати: які події, які-side effects, які ключі ідемпотентності.
+   <!-- Частково (2026-12-21): бізнес-дедуплікація виконана — ключі
+        задокументовані в XML-doc кожного consumer-а: Invoices.OrderId;
+        Reference PO-{id}/ORD-{orderId} + unique (Reference, ItemId) як
+        race guard; loyalty ledger (OrderId, Type); CustomerOrder.OrderId;
+        guard Shipment Created→InTransit; upsert read models by key.
+        MessageId-рівень (MT inbox per endpoint) — Крок 7 (див. нотатку
+        першого пункту). -->
+* [x] Для кожного consumer-а задокументувати: які події, які-side effects, які ключі ідемпотентності.
+   <!-- Виконано (2026-12-21): XML-doc кожного consumer-а
+        (ERP.Modules.*/Consumers/): подія, бічні ефекти (спільний сервіс),
+        ключ ідемпотентності, політика помилок. Перевірка: 19 нових
+        інтеграційних тестів (ERP.IntegrationTests/*ConsumerTests.cs)
+        через AddMassTransitTestHarness (in-memory транспорт +
+        TestFixture-контейнер); повний бекенд-сюіт 371/371. -->
 
 ---
 
@@ -286,6 +351,17 @@
        контексту), manual OutboxMessage-записи в контекст + існуючі
        per-context delivery services, або інше. Рішення ухвалити ДО міграції
        публікацій на контракти. -->
+  <!-- Cross-reference (Крок 5, 2026-12-21): сюди ж переходять два хвости
+       Кроку 5: (a) Inventory stock-decrement consumer (post-commit
+       втрачає in-transaction атомарність списання — Stage 33 reservation
+       saga замість legacy in-tx хендлера; див. нотатку підайтема
+       Inventory у Кроці 5) і (b) dedup-вікно legacy NULL-Reference рухів:
+       StockReturnService дедуплікує за Reference `ORD-{orderId}`, а рухи,
+       писані легасі-хендлером ДО деплою Кроку 5, Reference не мають —
+       реплей old cancellation-фактів через брокер-споживача дав би
+       подвійне повернення стоку. Рішення (backfill-міграція Reference
+       для legacy-рухів або свідомий skip реплею) ухвалити ДО перемикання
+       Mode=Broker / видалення MediatR-обробників. -->
 * [ ] Після стабілізації в тестах і dev — перемкнути `Mode=Broker` і видалити MediatR-обробники міжконтекстних подій (залишити лише внутрішньомодульні).
 * [ ] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
 
