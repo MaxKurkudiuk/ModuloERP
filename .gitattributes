@@ -4,6 +4,15 @@
 * text=auto
 
 ###############################################################################
+# Stage 29 (Крок 4): files that execute inside Linux containers must keep LF
+# even on Windows checkouts — core.autocrlf=true would otherwise embed CRLF
+# into the docker build context (busybox ash chokes on \r in shell scripts;
+# Dockerfiles with CRLF are fragile across builders).
+###############################################################################
+*.sh text eol=lf
+Dockerfile text eol=lf
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by

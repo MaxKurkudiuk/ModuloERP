@@ -513,3 +513,34 @@ Authorization: Bearer {{token}}
 ### Reissue a Failed receipt through the provider recorded on it
 POST {{ERP.API_HostAddress}}/api/fiscal/receipts/1/reissue
 Authorization: Bearer {{token}}
+
+### --- Health checks (Stage 29, Крок 1) ---
+# Admin/Manager only: anonymous -> 401, WarehouseWorker -> 403. Use the Admin
+# token from "Login Admin" above. /health runs every check (api + db),
+# /health/ready only the database check, /health/live checks nothing (process
+# liveness). All answer 200 with {"status":"Healthy",...} while the API and
+# PostgreSQL are up.
+
+### Overall status (api + database)
+GET {{ERP.API_HostAddress}}/health
+Authorization: Bearer {{token}}
+
+### Readiness (database reachable)
+GET {{ERP.API_HostAddress}}/health/ready
+Authorization: Bearer {{token}}
+
+### Liveness (process answers)
+GET {{ERP.API_HostAddress}}/health/live
+Authorization: Bearer {{token}}
+
+### --- Metrics (Stage 29, Крок 2) ---
+# Prometheus scraping endpoint — ANONYMOUS by decision: the scraper cannot
+# authenticate (the JWT is short-lived) and the metrics carry no secrets.
+# Answers text/plain in the Prometheus exposition format: HTTP request
+# families (http_requests_received_total, http_requests_in_progress,
+# http_request_duration_seconds), .NET runtime families
+# (process_cpu_seconds_total, system_runtime_dotnet_gc_*, memory, thread
+# pool), plus EF Core and Npgsql meters. No Authorization header needed.
+
+### Scrape metrics
+GET {{ERP.API_HostAddress}}/metrics

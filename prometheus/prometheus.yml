@@ -1,0 +1,24 @@
+# Stage 29 (Крок 3–4): Prometheus scrape configuration.
+#
+# Крок 4: the erp_api job scrapes the containerized API over the compose
+# network (the Крок 3 host target is gone — a host-run API is no longer a
+# scrape source; `docker compose up -d` and Prometheus picks the container
+# up automatically).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: erp_api
+    static_configs:
+      - targets:
+          - erp_api:8080
+        labels:
+          app: erp_api
+
+  - job_name: postgres
+    static_configs:
+      - targets:
+          - postgres_exporter:9187
+        labels:
+          app: postgres

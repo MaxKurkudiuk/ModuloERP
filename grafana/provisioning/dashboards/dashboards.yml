@@ -1,0 +1,15 @@
+# Stage 29 (Крок 3): dashboard provider — loads the JSON dashboards mounted
+# at /var/lib/grafana/dashboards (see docker-compose.yml). UI edits survive
+# restarts only while the container volume lives; the provisioned file stays
+# the source of truth in the repo.
+apiVersion: 1
+
+providers:
+  - name: ERP monitoring
+    folder: ERP
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

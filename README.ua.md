@@ -4,7 +4,7 @@
 
 Модульний моноліт ERP-системи, побудований на **.NET + PostgreSQL** (бекенд) і **Angular + Tailwind CSS** (фронтенд).
 
-> **Статус:** Етапи 1–28 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage, генерація PDF-рахунків (QuestPDF) та експорт руху товарів у .xlsx/.csv (EPPlus) з кнопками завантаження на фронтенді, інтеграція з перевізниками Nova Poshta / Ukrposhta (створення ТТН, синхронізація трекінгу, дзеркало доставки в замовленні) і фіскалізація ПРРО (чеки Checkbox / Вчасно.Каса, що виписуються на зафіксованому переході в `Paid`) зі сторінками `/delivery` і `/fiscal` на фронтенді — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
+> **Статус:** Етапи 1–29 з `Docs/Stages` реалізовано (фундамент бекенду, Core БД, JWT-автентифікація, Angular-оболонка + спільний UI-шар, бекенд і фронтенд Inventory, Auth UI, бекенд і фронтенд Sales, події MediatR, тестування/аудит, рефакторинг складу, каталог продуктів, журнал руху запасів, аналітика дашборда, профіль користувача + налаштування теми, редагування профілю + реєстрація з підтвердженням, модуль Finance з автоматичним виставленням рахунків, облік доходів/витрат, чистий прибуток і мультивалютні курси НБУ, модуль Purchasing з постачальниками, прайс-листами, замовленнями на закупівлю, надходженнями на склад і правилами автоматичного поповнення, модуль CRM з клієнтами, взаємодіями, рівнями/балами лояльності, правилами знижок, RFM-метриками та інтеграцією в оформлення продажу, CQRS read-моделі у схемі `analytics` з проєкціями, що оновлюються подіями, операції rebuild/reconcile/status і задокументованою eventual consistency, транзакційний outbox у `core` з атомарно зафіксованими повідомленнями, polling-публікатор MediatR, ідемпотентні споживачі та Admin-ендпоінти черги, інтерактивні графіки з підтримкою теми (Chart.js + ng2-charts) на дашборді, Admin-область UI для керування користувачами (`/admin/users`: активація, блокування, зміна ролей) і моніторингу outbox (`/admin/outbox`: лічильники, перегляд payload, retry/process-now/cleanup), UX створення замовлення в Sales з автодоповненням продуктів і чернетками в Local Storage, генерація PDF-рахунків (QuestPDF) та експорт руху товарів у .xlsx/.csv (EPPlus) з кнопками завантаження на фронтенді, інтеграція з перевізниками Nova Poshta / Ukrposhta (створення ТТН, синхронізація трекінгу, дзеркало доставки в замовленні) і фіскалізація ПРРО (чеки Checkbox / Вчасно.Каса, що виписуються на зафіксованому переході в `Paid`) зі сторінками `/delivery` і `/fiscal` на фронтенді; Етап 29 додає ендпоінти `/health*` (Admin/Manager), анонімний `/metrics` (prometheus-net), контейнеризовані `erp_api` + `erp_frontend` (nginx same-origin-прокси, runtime-ін'єкція `config.js`), стек моніторингу Prometheus + Grafana + postgres_exporter із provisioning-дашбордом «ERP Monitoring» і CI-workflow GitHub Actions — усе ще in-process, без зовнішнього брокера до міграції Етапів 30–38).
 
 ## Технологічний стек
 
@@ -52,7 +52,11 @@ ModuloERP/
 │   └── Data/Migrations/     # Міграція InitialCrm
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
 ├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
-├── docker-compose.yml       # Контейнер PostgreSQL (erp_postgres_db)
+├── Dockerfile               # образ контейнера ERP.API: multi-stage SDK → aspnet:10.0 (Stage 29)
+├── docker-compose.yml       # Контейнери: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + моніторинг: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── .github/workflows/ci.yml # CI: build / test / docker-build на push + PR до master (Stage 29)
+├── prometheus/prometheus.yml # Конфігурація збору Prometheus: /metrics erp_api + postgres_exporter (Stage 29)
+├── grafana/provisioning/    # Grafana: автоматичне підключення джерела даних + дашборд «ERP Monitoring» (Stage 29)
 ├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
 └── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
 ```
@@ -309,7 +313,7 @@ ModuloERP/
 
 - .NET 10 SDK (включає глобальний інструмент `dotnet-ef`: `dotnet tool install --global dotnet-ef`)
 - Node.js + Angular CLI 21 (`npm i -g @angular/cli`)
-- Docker Compose (для PostgreSQL)
+- Docker Compose (PostgreSQL + контейнеризований стек API/фронтенду/моніторингу)
 
 ### 1. Запуск бази даних
 
@@ -318,6 +322,8 @@ docker compose up -d
 ```
 
 Контейнер `erp_postgres_db`, БД `modulo_erp_db`, користувач `erp_admin`, хост-порт `5432`.
+Із Stage 29 Крок 4 та сама команда піднімає повний dev-стек (API на `5010`, фронтенд на
+`4300`, моніторинг — див. §7); для бази даних окремо — `docker compose up -d erp_db`.
 
 ### 2. Налаштування секретів (обов'язково)
 
@@ -409,7 +415,7 @@ npm install
 npm start   # ng serve → http://localhost:4200
 ```
 
-Сторінки входу/реєстрації (за `guestGuard`) + сторінки складу (за `authGuard`); header показує живого користувача з виходом. `ApiService` вказує на `https://localhost:7001/api`, а `authInterceptor` додає токен автоматично. `scripts/seed-test-users.ps1` засіває тестові акаунти (`admin/manager/worker@erp.local`); нові акаунти створюються як `PendingApproval` і мають бути активовані перед входом — адміністратор затверджує їх з `/admin/users` (`PATCH /api/users/{id}/activate`) або безпосередньо в базі (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
+Сторінки входу/реєстрації (за `guestGuard`) + сторінки складу (за `authGuard`); header показує живого користувача з виходом. `ApiService` читає runtime-базу API з `window.__ERP_API_URL__` (`public/config.js`) і має запасний варіант `https://localhost:7001/api`; `authInterceptor` додає токен автоматично. `scripts/seed-test-users.ps1` засіває тестові акаунти (`admin/manager/worker@erp.local`); нові акаунти створюються як `PendingApproval` і мають бути активовані перед входом — адміністратор затверджує їх з `/admin/users` (`PATCH /api/users/{id}/activate`) або безпосередньо в базі (`UPDATE core."Users" SET "Status" = 'Active' WHERE "Email" = ...`).
 
 ### 6. Запуск тестів
 
@@ -419,6 +425,22 @@ dotnet test ERP.IntegrationTests
 # Фронтенд
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
+
+### 7. Контейнеризований стек і моніторинг (Stage 29)
+
+```bash
+docker compose up -d   # erp_db + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+```
+
+- **erp_api** — `http://localhost:5010`: контейнер API (кореневий `Dockerfile`, multi-stage SDK → `aspnet:10.0`). Виділений хост-порт `5010` не конфліктує з host-запуском API (5001/7001). Секрети надходять із змінних середовища compose: `DatabaseSettings__Password` (literal, синхронізований з `erp_db`) і `JwtSettings__Secret` через `JWT_SECRET` (з dev-фолбеком). База має вже бути мігрована (крок 3) — контейнер очікує існуючу схему і ніколи не мігрує автоматично.
+- **erp_frontend** — `http://localhost:4300`: nginx, що віддає зібраний SPA (history-fallback Angular) із same-origin reverse-proxy `/api` → `erp_api:8080`, тож CORS ніколи не задіяний. Runtime-базу API ін'єктується у `config.js` із `ERP_API_URL=/api` на старті контейнера; host-запуск `npm start` лишає `4200`.
+- **Prometheus** — `http://localhost:9090`: скрапить `erp_api:8080/metrics` (анонімний ендпоінт) мережею compose та PostgreSQL через `postgres_exporter` (внутрішній порт `9187`, без публікації на хост). Конфігурація збору: `prometheus/prometheus.yml`, інтервал 15 с.
+- **Grafana** — `http://localhost:3000`: вхід `admin` / `erp_grafana_dev` (dev-фолбек — перевизначте змінною середовища `GRAFANA_ADMIN_PASSWORD` або файлом `.env`; реєстрація вимкнена). Джерело даних Prometheus і дашборд «ERP Monitoring» (HTTP-трафік, runtime .NET, PostgreSQL) provisioning-яться автоматично з `grafana/provisioning/`.
+- Health-ендпоінти API (`/health`, `/health/ready`, `/health/live` — Admin/Manager) та `/metrics` (анонімний) задокументовані з прикладами в `ERP.API.http`.
+
+### 8. CI: GitHub Actions (Stage 29 Крок 4)
+
+`.github/workflows/ci.yml` виконується на push і pull_request до `master` (дефолтна гілка репозиторію): `build` (`dotnet build` + `ng build`), `test` (`dotnet test` — інтеграційні тести піднімають власний PostgreSQL через Testcontainers — і `ng test`), та `docker-build` (обидва образи, лише збірка — без пушу в registry). Секрети GitHub не потрібні: тести автономні, а dev-фолбеки compose (пароль БД, `JWT_SECRET`, адмін Grafana) — свідомі не-секрети.
 
 ## Довідник API
 

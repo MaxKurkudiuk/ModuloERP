@@ -37,8 +37,11 @@ dotnet user-secrets set "JwtSettings:Secret" "<32+ random chars>" --project ERP.
 `ConfigureDbContext` reads the connection-string template, then overwrites its password
 from `DatabaseSettings:Password` and throws at startup if that key is missing. The README
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
+Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
+containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
+use `docker compose up -d erp_db` for the database alone.
 
-Apply all six contexts (migrations are per context; the dev DB is never auto-migrated).
+Apply all eight contexts (migrations are per context; the dev DB is never auto-migrated).
 CRM must run before Sales: `ReplaceCustomerInfoWithCrm` backfills `crm` tables.
 
 ```bash
@@ -48,6 +51,8 @@ dotnet ef database update --context CrmDbContext        --project ERP.Modules.CR
 dotnet ef database update --context SalesDbContext      --project ERP.Modules.Sales      --startup-project ERP.API
 dotnet ef database update --context FinanceDbContext    --project ERP.Modules.Finance    --startup-project ERP.API
 dotnet ef database update --context PurchasingDbContext --project ERP.Modules.Purchasing --startup-project ERP.API
+dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.Delivery   --startup-project ERP.API
+dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
 Add migrations with the same project mapping:
@@ -58,8 +63,12 @@ dotnet run --project ERP.API --launch-profile https   # https://localhost:7001, 
 cd erp-frontend && npm ci && npm start                # http://localhost:4200
 ```
 
-The frontend hard-codes `https://localhost:7001/api` in `ApiService`, and API CORS only
-allows `http://localhost:4200` — run the backend's `https` profile or the UI requests fail.
+`ApiService` reads the runtime API base from `window.__ERP_API_URL__` (`public/config.js`,
+rewritten at container start from `ERP_API_URL` — Stage 29 Крок 4) and falls back to the
+hard-coded `https://localhost:7001/api`; API CORS only allows `http://localhost:4200` —
+for the host dev workflow run the backend's `https` profile or the UI requests fail. The
+containerized UI (`:4300`) talks same-origin `/api` through its nginx proxy, so CORS never
+applies there.
 
 ## Verification
 
@@ -76,7 +85,8 @@ npx ng build
 ```
 
 Backend integration tests need Docker running. Frontend tests use Vitest through
-`ng test` (not Karma). There is no CI workflow or lint script in the repo.
+`ng test` (not Karma). `.github/workflows/ci.yml` (Stage 29 Крок 4) runs build/test/
+docker-build on push and pull requests to `master`; there is still no lint script.
 
 ## Data and API gotchas
 
@@ -154,6 +164,13 @@ Backend integration tests need Docker running. Frontend tests use Vitest through
 ## Session handoff
 - Check `Docs/STATE.md` at the start of a session if continuing an in-progress stage.
 - Before ending a session on a multi-step task, update `Docs/STATE.md` with completed items, modified files, and the next step.
+
+## Agent working style
+
+- Think deeply about architecture, concurrency, transactions, and edge cases, but write
+  thoughts in telegraphic notation (Symbol -> SideEffect -> Check).
+- Never paste or quote existing file code inside `<think>` blocks; reference only file:line.
+- Do not narrate tool calls before executing them.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

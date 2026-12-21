@@ -6,8 +6,13 @@ import { Observable } from 'rxjs';
   providedIn: 'root',
 })
 export class ApiService {
-  // Backend base URL (ERP.API http launch profile)
-  private readonly baseUrl = 'https://localhost:7001/api';
+  // Backend base URL. Runtime config first: the container image rewrites
+  // public/config.js from ERP_API_URL at start (Stage 29 Крок 4), and
+  // globalThis is window in the browser. Without the runtime global (host
+  // dev workflow, specs) the default mirrors the ERP.API http launch profile.
+  private readonly baseUrl: string =
+    (globalThis as { __ERP_API_URL__?: string }).__ERP_API_URL__ ??
+    'https://localhost:7001/api';
 
   constructor(private http: HttpClient) {}
 

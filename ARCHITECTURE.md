@@ -7,7 +7,9 @@ share a small kernel but own their data, while a thin shared API host exposes th
 This document is generated from the GitNexus knowledge graph for **ModuloERP** (indexed
 at HEAD on 2026-12-07): 779 files, 8,766 nodes, 19,073 edges, 508 clusters, and 395
 execution flows. Graph traces are supplemented with source inspection where static
-analysis stops at an interface or a MediatR publication boundary.
+analysis stops at an interface or a MediatR publication boundary. The Stage 29
+sections (observability, deployment and CI) were added manually on 2026-12-21 —
+the knowledge graph does not model Dockerfiles, compose services or workflows.
 
 ## System at a glance
 
@@ -30,6 +32,12 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
 PostgreSQL 17 — one database, seven source schemas + analytics
 ```
 
+In development the full stack runs containerized (`docker compose up -d`): the
+nginx-served SPA (`erp_frontend`, :4300) reverse-proxies `/api` same-origin to
+the API container (`erp_api:8080` in-network; host port :5010), and
+Prometheus/Grafana/postgres_exporter observe the API and the database.
+See «Deployment and CI» below.
+
 ## Functional areas
 
 GitNexus reports 508 Leiden clusters. They mostly separate implementation layers and
@@ -50,6 +58,7 @@ module/project boundaries below are the reliable architectural unit.
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
+| Containerization & CI | `Dockerfile`, `erp-frontend/Dockerfile`, `docker-compose.yml`, `prometheus/`, `grafana/`, `.github/workflows/` | Container images (API, frontend + nginx), the compose dev stack, monitoring configs, GitHub Actions CI |
 
 ### Project dependencies
 
@@ -540,6 +549,9 @@ flowchart TB
 
 - Standalone Angular components, `OnPush`, signals, `inject()`, Ukrainian UI text.
 - All HTTP goes through `ApiService`; `authInterceptor` attaches the bearer token.
+  The API base URL comes from the runtime `config.js` global
+  (`window.__ERP_API_URL__`, rewritten at container start from `ERP_API_URL`)
+  with the `https://localhost:7001/api` dev fallback (Stage 29).
 - Feature routes are lazy-loaded under the `authGuard`ed `AppLayout`; `/admin` also runs
   `adminGuard` (as does `/fiscal`) and its sidebar links («Користувачі», «Черга
   повідомлень», «Фіскалізація») render only for the Admin role; «Доставка» renders for
@@ -547,6 +559,47 @@ flowchart TB
 - Expected errors are rendered inline; unhandled errors flow through
   `GlobalErrorHandler` and the toast service.
 - UI/design-system and HTML-`id` rules are documented in `erp-frontend/AGENTS.md`.
+
+### Observability: health checks and metrics (Stage 29)
+
+- `/health`, `/health/ready`, `/health/live` require Admin/Manager (endpoint
+  policy) and answer JSON (`status` + per-check `entries`) through a custom
+  response writer — the .NET 10 framework default is plain text. The EF check
+  covers `CoreDbContext` only: all eight contexts share one connection string,
+  so one check proves database reachability.
+- `/metrics` is anonymous by design — Prometheus does not authenticate. It is
+  served by `prometheus-net.AspNetCore` 8.2.1; `app.UseHttpMetrics()` runs
+  before `ExceptionHandlingMiddleware` so recorded statuses match what clients
+  receive. (The plan's OpenTelemetry Prometheus exporter was rejected as
+  beta-only.)
+- The compose monitoring stack: Prometheus (:9090) scrapes `erp_api:8080` and
+  PostgreSQL via `postgres_exporter` (:9187, internal); Grafana (:3000,
+  sign-up disabled) auto-provisions the datasource and the «ERP Monitoring»
+  dashboard (HTTP traffic, .NET runtime, PostgreSQL).
+
+## Deployment and CI (Stage 29)
+
+- The dev stack is fully containerized: `docker compose up -d` brings up
+  `erp_db` (healthcheck-gated with `pg_isready`), `erp_api` (multi-stage
+  `sdk:10.0` → `aspnet:10.0`, published on the dedicated loopback port 5010 —
+  no clash with a host-run API on 5001/7001), `erp_frontend`
+  (`node:22-alpine` → `nginx:1.30-alpine`; SPA history fallback plus a
+  same-origin reverse proxy `/api` → `erp_api:8080`, so CORS never applies)
+  and the monitoring services. All published ports bind to 127.0.0.1 only.
+- Configuration is 12-factor: secrets arrive as environment variables
+  (`DatabaseSettings__Password` — a literal kept in sync with `erp_db`;
+  `JwtSettings__Secret` via `JWT_SECRET` and `GRAFANA_ADMIN_PASSWORD` —
+  env-overridable dev fallbacks) — none of them are real secrets. The frontend
+  API base is injected at container start into `config.js` from `ERP_API_URL`.
+- Migrations stay manual (repo convention): the containers expect an already
+  migrated database and never auto-migrate. `*.sh` and `Dockerfile` are pinned
+  to LF in `.gitattributes` — a Windows checkout would otherwise embed CRLF
+  into the build context and break the container entrypoint.
+- CI (`.github/workflows/ci.yml`, push + pull_request → `master`): `build`
+  (dotnet + ng), `test` (dotnet test on a Testcontainers PostgreSQL + ng
+  test), `docker-build` (both images, no registry push). No GitHub secrets —
+  the tests are self-contained. First real run green: PR #19, run
+  #50802541332 (2026-12-21, ~4 min).
 
 ## Development constraints
 
@@ -558,14 +611,17 @@ flowchart TB
   `Analytics:AutoBackfill=true`; otherwise the read endpoints serve empty projections.
   The integration-test container migrates itself, so a missing dev migration is not
   caught by tests (symptom: HTTP 500 `42703: column ... does not exist`).
-- The SPA hard-codes `https://localhost:7001/api`, and CORS allows only
-  `http://localhost:4200`; run the backend’s `https` launch profile.
+- The SPA reads its API base from the runtime `config.js` global
+  (`window.__ERP_API_URL__`) with the `https://localhost:7001/api` fallback;
+  for the host dev workflow CORS allows only `http://localhost:4200` — run the
+  backend’s `https` launch profile. The containerized UI (`:4300`) talks
+  same-origin `/api` through its nginx proxy, so CORS never applies there.
 - Integration tests share one PostgreSQL container and one API factory. Isolate rows by
   unique email/prefix and assert deltas rather than absolute counts.
 
 ## Graph notes
 
-- The current index reports 395 flows. An absent flow does **not** mean the code path does
+- The base index (2026-12-07) reported 395 flows. An absent flow does **not** mean the code path does
   not exist: the analyzer skips callees at its branching budget and does not rank every
   candidate entry point. Many of the reported flows are Angular filter/pagination traces;
   the flows above are the business-critical subset. Step counts come from the graph,
