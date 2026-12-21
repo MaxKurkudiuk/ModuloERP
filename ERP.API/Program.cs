@@ -19,6 +19,7 @@ builder.ConfigurePurchasing();
 builder.ConfigureCrm();
 builder.ConfigureDelivery();
 builder.ConfigureMediatR();
+builder.ConfigureHealthChecks();
 
 // CORS for the Angular dev server. Without this, browsers block all
 // cross-origin API calls from http://localhost:4200 (different port = different origin).
@@ -45,6 +46,9 @@ app.UseCors("Frontend");
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Stage 29: /health, /health/ready and /health/live (Admin/Manager only).
+app.MapHealthChecksEndpoints();
 
 app.MapControllers();
 
