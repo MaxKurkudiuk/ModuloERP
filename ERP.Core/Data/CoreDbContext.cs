@@ -1,4 +1,5 @@
 using ERP.Core.Entities;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Core.Data;
@@ -26,5 +27,10 @@ public class CoreDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("core");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CoreDbContext).Assembly);
+
+        // Stage 30 (Крок 4): MassTransit bus outbox entities (OutboxMessage,
+        // OutboxState, InboxState) in the core schema; the Stage 23 journal
+        // above stays as the historical/emergency log until Stage 34+.
+        modelBuilder.AddTransactionalOutboxEntities();
     }
 }
