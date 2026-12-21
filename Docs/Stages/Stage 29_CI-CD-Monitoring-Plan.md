@@ -142,10 +142,10 @@
   <!-- Виконано (Крок 4, 2026-12-21): усі чотири + `erp_frontend` + `postgres_exporter` піднято і верифіковано (docker compose ps — Up; E2E-ланцюжок: login через прокси → токен, /health → Healthy, wget зсередини мережі). -->
 * [x] Health Check API відповідає всередині мережі Docker;
   <!-- Виконано (Крок 4, 2026-12-21): `/health` у контейнері erp_api — Healthy з Admin-токеном (з хоста через 5010); внутрішня досяжність erp_api:8080 підтверджена wget з контейнера erp_frontend (metrics-серії, зокрема проксінутий запит login) та скрапінгом Prometheus (up=1). -->
-* Prometheus скрить метрики з API (перевірити через UI Prometheus або API `/api/v1/query`).
+* [x] Prometheus скрить метрики з API (перевірити через UI Prometheus або API `/api/v1/query`).
   <!-- Реалізація 2026-12-21 (Крок 3): `/api/v1/query` — `up` = 1 для обох jobs; усі 17 запитів панелей дашборда повертають серії (5xx — порожньо за замовчуванням). У Кроці 4 ціль erp_api переключено на контейнер `erp_api:8080` (up=1; host-ціль прибрано). -->
-* [ ] GitHub Actions workflow проходить у форсі (push/PR) — збірка, тести, збірка образу.
-  <!-- Частково (2026-12-21): workflow створено (29.4.3); перший реальний прог — після пушу гілки. Усі кроки верифіковано локально: `dotnet build ModuloERP.slnx` (0 errors), `dotnet test` (350/350), `ng test` (633/633), `ng build`, обидва `docker build` через compose. -->
+* [x] GitHub Actions workflow проходить у форсі (push/PR) — збірка, тести, збірка образу.
+  <!-- Виконано (2026-12-21): перший реальний прог — run #50802541332 (pull_request, PR #19, head d21a106 = 29.4.4) — conclusion success: Test 3хв49с (dotnet test 350/350 через Testcontainers + ng test 633/633), Build 1хв08с, docker-build 1хв01с, разом ~4 хв. actionlint: 0 diagnostics. Локально верифіковано раніше: dotnet build (0 errors), обидва docker build через compose. -->
 
 ### Frontend
 * [x] Не вимагає змін фронтенду (моніторинг — бекенд/інфраструктура).
@@ -163,10 +163,10 @@
   <!-- Виконано (кроки 1–2, 2026-12-21): секції «Health checks (Stage 29, Крок 1)» і «Metrics (Stage 29, Крок 2)». -->
 * [x] Додати `prometheus/prometheus.yml` і конфіги Grafana до репозиторію.
   <!-- Виконано (Крок 3, 2026-12-21): `prometheus/prometheus.yml` + `grafana/provisioning/` (datasource + dashboard). У Кроці 4 ціль erp_api переключено на `erp_api:8080`. -->
-* [ ] Ручний E2E:
-  <!-- Частково (2026-12-21): пп. 1–5 верифіковано на живому стеку (compose up — усі шість контейнерів Up; /health Healthy з Admin-токеном через 5010; Prometheus up=1 для erp_api:8080 + postgres; Grafana :3000 з provisioning-дашбордом; dotnet test 350/350 + ng test 633/633 зелені). П. 6 (push → workflow) — після пушу гілки. -->
+* [x] Ручний E2E:
+  <!-- Виконано (2026-12-21): пп. 1–5 верифіковано на живому стеку (compose up — усі шість контейнерів Up; /health Healthy з Admin-токеном через 5010; Prometheus up=1 для erp_api:8080 + postgres; Grafana :3000 з provisioning-дашбордом; dotnet test 350/350 + ng test 633/633 зелені); п. 6 — run #50802541332 (PR #19) success. -->
   1. Запустити `docker-compose up` → БД, API, Prometheus, Grafana піднімаються;
-  2. Відкрити `http://localhost:5001/health` → статус healthy;
+  2. Відкрити `http://localhost:5010/health` (контейнеризований API; host-run — `5001`) → статус healthy;
   3. Відкрити `http://localhost:9090` → Prometheus доступний, скрить метрики API;
   4. Відкрити `http://localhost:3000` → Grafana доступний, дашборди .NET/PostgreSQL відображаються;
   5. Запустити `dotnet test` і `ng test` — зелені;
@@ -198,8 +198,8 @@
   <!-- Виконано (Крок 4, 2026-12-21) + erp_frontend та postgres_exporter. -->
 * [x] Grafana підключений до Prometheus з дашбордами .NET/PostgreSQL за замовчуванням;
   <!-- Виконано (Крок 3, 2026-12-21): datasource + дашборд «ERP Monitoring» (12 панелей: HTTP, .NET Runtime, PostgreSQL), provisioning через API, 17/17 запитів панелей — серії. -->
-* [ ] GitHub Actions CI workflow (`build`, `test`, `docker-build`) створений і проходить;
-  <!-- Частково (2026-12-21): створено (29.4.3); «проходить» — після першого пушу/PR гілки. Локально верифіковано всі кроки (build/test/docker-build). -->
+* [x] GitHub Actions CI workflow (`build`, `test`, `docker-build`) створений і проходить;
+  <!-- Виконано (2026-12-21): створено (29.4.3) і зелений на першому ж прогоні — run #50802541332 (PR #19): build/test/docker-build усі success. -->
 * [x] `Dockerfile` для API і фронтенду створений;
   <!-- Виконано (Крок 4, 2026-12-21): обидва multi-stage, зібрані локально через compose і верифіковані Е2E. -->
 * [x] Доступ до `/health` і `/metrics` обмежений роллю `Admin`/`Manager`;

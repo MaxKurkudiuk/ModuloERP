@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 29 — CI/CD & monitoring (Крок 1–4 complete 2026-12-21 — `/health*` under Admin/Manager, anonymous `/metrics`, Prometheus + Grafana + postgres_exporter stack, and Крок 4: multi-stage Dockerfiles for `erp_api`/`erp_frontend`, full compose dev stack (host ports 5010/4300), runtime `config.js` API-URL injection with nginx same-origin proxy, GitHub Actions CI; 350/350 backend, 633/633 frontend; Stage 28 merged into master via PR #18; next — push the branch (user-driven), first CI run + PR/merge close the stage)
+## Current work: Stage 29 — CI/CD & monitoring (Крок 1–4 complete 2026-12-21 — `/health*` under Admin/Manager, anonymous `/metrics`, Prometheus + Grafana + postgres_exporter stack, and Крок 4: multi-stage Dockerfiles for `erp_api`/`erp_frontend`, full compose dev stack (host ports 5010/4300), runtime `config.js` API-URL injection with nginx same-origin proxy, GitHub Actions CI; 350/350 backend, 633/633 frontend; Stage 28 merged into master via PR #18; branch pushed — PR #19 open, first CI run green (#50802541332, all three jobs success); next — merge into master)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -164,7 +164,7 @@ the plan; health stays role-gated and needs no metric bridge for the dashboards)
   frontend, `erp_api` container — at which point the Prometheus target switches from
   `host.docker.internal:5001` to the container name).
 
-### Крок 4 — CI/CD: GitHub Actions + Dockerfiles + container stack (2026-12-21, committed 29.4.1–29.4.4)
+### Крок 4 — CI/CD: GitHub Actions + Dockerfiles + container stack (2026-12-21, committed 29.4.1–29.4.5)
 
 User decisions: frontend scope — «best practice regardless of scope, but sensible
 here» → full frontend containerization with runtime config injection (12-factor)
@@ -233,10 +233,17 @@ with `erp_db` — deliberate non-secrets, consistent with the Grafana decision).
   («six» → «eight» contexts + the missing Delivery/Analytics migration
   commands). Skipped with note: non-root `USER` in the aspnet runtime image
   (dev-only stack — revisit if the image ever leaves localhost).
-- **Next step:** Stage 29 implementation complete. Remaining: push the branch
-  (user-driven; 14 commits ahead of origin after this step) → first CI run green →
-  PR/merge. Optional carry-overs: the `ForwardToPrometheus()` health bridge (skipped
-  in Крок 3) and real GitHub secrets if/when deployment appears.
+- **Post-push + first CI run (2026-12-21):** branch pushed (14 commits), PR #19
+  opened against master; the workflow's first real run — **#50802541332**
+  (event pull_request, head `d21a106`) — **success**: Test 3m49s (dotnet test
+  350/350 via Testcontainers + ng test 633/633), Build 1m08s, docker-build
+  1m01s (~4 min total). actionlint: 0 diagnostics. The plan's push-blocked
+  checkboxes (workflow passes, manual E2E item 6, CI criterion) closed with
+  these evidence notes in 29.4.5.
+- **Next step:** merge PR #19 into master (user-driven); the post-merge push
+  trigger gives a confirmation run on master. Optional carry-overs: the
+  `ForwardToPrometheus()` health bridge (skipped in Крок 3) and real GitHub
+  secrets if/when deployment appears.
 
 ## Stage 28 — Delivery & fiscalization
 
