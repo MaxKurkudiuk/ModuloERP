@@ -66,8 +66,8 @@
   <!-- Реалізація 2026-12-21: OTel-конфігурації немає (інший стек) — `app.UseHttpMetrics()` у Program.cs ПЕРЕД `ExceptionHandlingMiddleware` (мапер змінює код-відповіді, prometheus-net мусить бачити фінальні); runtime-метрики — через дефолтні інтеграції prometheus-net; жодної секції в appsettings.json не потрібно. -->
 * [x] Ендпоінт `/metrics` у форматі Prometheus: `app.MapPrometheusScrapingEndpoint()`.
   <!-- Реалізація 2026-12-21: `app.MapMetrics()` (еквівалент із prometheus-net.AspNetCore); перевірено на живому API: 200, `text/plain; version=0.0.4`, HTTP-familys (`http_requests_received_total`, `http_requests_in_progress`, `http_request_duration_seconds`), runtime (`process_cpu_seconds_total`, `system_runtime_dotnet_gc_*`, пам'ять, thread pool), бонус — EF Core та Npgsql meters. -->
-* [ ] Додати конфігурацію Prometheus у `docker-compose.yml` (скрінг `http://erp_api:8080/metrics` або аналогічно).
-  <!-- Відкладено до Кроку 3 (рішення 2026-12-21): контейнера `erp_api` ще немає (з'явиться у Кроці 4), а `prometheus.yml` створюється саме в Кроці 3 — конфігурація зараз була б мертвою. -->
+* [x] Додати конфігурацію Prometheus у `docker-compose.yml` (скрінг `http://erp_api:8080/metrics` або аналогічно).
+  <!-- Закрито у Кроці 3 (2026-12-21): `prometheus/prometheus.yml` створено — job `erp_api` скрапить `host.docker.internal:5001` (API на хості до Кроку 4), job `postgres` — `postgres_exporter:9187`; у Кроці 4 ціль замінюється на контейнер `erp_api`. -->
 * [x] Додати тест `MetricsTests`: `GET /metrics` повертає `text/plain` з метриками (не порожнє тіло).
   <!-- Реалізація 2026-12-21: 1 тест — анонімний 200 + `text/plain` + не порожнє тіло + HTTP-families (тест спершу генерує запит, тож families певні незалежно від порядку тестів). Runtime-families не стверджуються в тесті (публікуються на своєму інтервалі — ризик флаку); наявність перевірено емпірично на живому API. -->
 * [x] Перевірити, що `/metrics` обмежений роллю `Admin`/`Manager` (або за бажанням).
@@ -77,17 +77,23 @@
 
 ## 🐳 Крок 3. Docker-контейнери Prometheus і Grafana
 
-* [ ] Розширити `docker-compose.yml`:
+* [x] Розширити `docker-compose.yml`:
   * `prometheus` — образ `prom/prometheus`, порт `9090`, конфігурація `prometheus.yml` зі скрінгом `erp_api` і `erp_db` (через `postgres_exporter` або безпосередньо);
   * `grafana` — образ `grafana/grafana`, порт `3000`, підключення до Prometheus як джерела даних, адмін-пароль через змінну середовища.
-* [ ] Створити `prometheus/prometheus.yml` з джерелами метрик (API `/metrics`, PostgreSQL).
-* [ ] Створити `grafana/provisioning/datasources/prometheus.yml` — автоматичне підключення Prometheus.
-* [ ] Створити `grafana/provisioning/dashboards/` з дашбордами за замовчуванням:
+  <!-- Реалізація 2026-12-21: `prom/prometheus:v3.17.0` (9090, том `promdata`, конфіг :ro), `grafana/grafana:13.4.0` (3000, том `grafanadata`, provisioning + JSON дашборда :ro, sign-up вимкнено), плюс `prometheuscommunity/postgres-exporter:v0.21.1` (рішення: додано — PostgreSQL не віддає /metrics сам; лише внутрішній порт 9187, без публікації). `erp_db` без змін; версії запінені точними тегами за конвенцією репо. Пост-рев'ю (verdict APPROVED, 🔴0/🟠0/🟡0/⚪2): `extra_hosts: host.docker.internal:host-gateway` у сервісі prometheus — портативність Linux-цілі скрапінгу (на Docker Desktop перевірено: ціль лишилась up=1; у Кроці 4 стає непотрібною); DSN експортера — коментар-посилання на спільні dev-креденшли. -->
+* [x] Створити `prometheus/prometheus.yml` з джерелами метрик (API `/metrics`, PostgreSQL).
+  <!-- Реалізація 2026-12-21: інтервал 15 с; job `erp_api` → `host.docker.internal:5001` (рішення: API на хості до Кроку 4 — коментар у файлі пояснює перехід на контейнер та вимогу `--urls "http://0.0.0.0:5001"`), job `postgres` → `postgres_exporter:9187`. Верифіковано: `up` = 1 для обох jobs. -->
+* [x] Створити `grafana/provisioning/datasources/prometheus.yml` — автоматичне підключення Prometheus.
+  <!-- Реалізація 2026-12-21: datasource `Prometheus` (uid `prometheus`, default, `timeInterval: 15s`) — provisioning перевірено через Grafana API. -->
+* [x] Створити `grafana/provisioning/dashboards/` з дашбордами за замовчуванням:
   * HTTP запити (кількість, час відповіді, помилки);
   * Runtime метрики .NET (пам'ять, CPU, GC);
   * PostgreSQL підключення та розміри (якщо доступно).
-* [ ] Оновити `.env` або змінні середовища для паролів Grafana/Prometheus.
-* [ ] Додати інструкцію у `README.md` як запустити стек (`docker-compose up`) і отримати доступ до Grafana.
+  <!-- Реалізація 2026-12-21: один дашборд «ERP Monitoring» (uid `erp-monitoring`, 12 панелей у 3 секціях). HTTP: запити/с за статусом, p50/p95, 5xx/с, in-progress. Runtime: CPU, пам'ять (working set + GC heap), GC колекції/с, thread pool. PostgreSQL: stat `pg_up`, транзакції/с, з'єднання (backends + пул Npgsql з боку API), розмір БД (`pg_database_size_bytes` — доступно, додано). Імена метрик верифіковано живими запитами до написання expr: exporter видає `pg_stat_database_xact_commit`/`_rollback` БЕЗ суфікса `_total`; prometheus-net додає до `method`/`code` ще `controller`/`action`/`endpoint` на контролерних ендпоінтах. Усі panel-запити повертають серії (5xx — порожньо: помилок немає). -->
+* [x] Оновити `.env` або змінні середовища для паролів Grafana/Prometheus.
+  <!-- Реалізація 2026-12-21 (рішення): `GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-erp_grafana_dev}` — змінна середовища з dev-фолбеком; окремий `.env` не створювався (фолбек працює одразу, `.gitignore` не чіпався). Prometheus пароля не потребує (dev-стек, UI відкритий у межах localhost-порту). -->
+* [x] Додати інструкцію у `README.md` як запустити стек (`docker-compose up`) і отримати доступ до Grafana.
+  <!-- Реалізація 2026-12-21: секція «7. Monitoring: Prometheus + Grafana (Stage 29)» в `README.md` + дзеркало в `README.ua.md` (за прецедентом Stage 28) + tree-анотації; станція Е2E-API (`ASPNETCORE_ENVIRONMENT=Development` + `--urls "http://0.0.0.0:5001"`) описана в інструкції та в коментарі `prometheus.yml`. -->
 
 ---
 
@@ -123,10 +129,14 @@
 * [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
 
 ### DevOps / Infrastructure
-* [ ] `docker-compose.yml` валідний (`docker-compose config` проходить);
+* [x] `docker-compose.yml` валідний (`docker-compose config` проходить);
+  <!-- Реалізація 2026-12-21 (Крок 3): `docker compose config --quiet` — 0 помилок. -->
 * `docker-compose up` піднімає `erp_db`, `erp_api`, `prometheus`, `grafana`;
+  <!-- Частково (Крок 3, 2026-12-21): erp_db + prometheus + grafana (+ postgres_exporter) піднято і верифіковано; `erp_api` з'явиться у Кроці 4. -->
 * Health Check API відповідає всередині мережі Docker;
+  <!-- Відкладено до Кроку 4: API ще не в мережі Docker — Prometheus дістає його через `host.docker.internal:5001` (up=1); повна перевірка після контейнеризації API. -->
 * Prometheus скрить метрики з API (перевірити через UI Prometheus або API `/api/v1/query`).
+  <!-- Реалізація 2026-12-21 (Крок 3): `/api/v1/query` — `up` = 1 для обох jobs; усі 17 запитів панелей дашборда повертають серії (5xx — порожньо за замовчуванням). -->
 * [ ] GitHub Actions workflow проходить у форсі (push/PR) — збірка, тести, збірка образу.
 
 ### Frontend

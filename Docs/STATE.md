@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 29 — CI/CD & monitoring (Крок 1 Health Checks + Крок 2 Prometheus metrics complete 2026-12-21 — `/health*` under Admin/Manager with JSON responses, anonymous `/metrics` via prometheus-net 8.2.1, 350/350 backend; Stage 28 merged into master via PR #18; next Крок 3 — Prometheus + Grafana containers)
+## Current work: Stage 29 — CI/CD & monitoring (Крок 1–3 complete 2026-12-21 — `/health*` under Admin/Manager with JSON responses, anonymous `/metrics` via prometheus-net 8.2.1, Prometheus + Grafana + postgres_exporter containers with a provisioned «ERP Monitoring» dashboard, 350/350 backend; Stage 28 merged into master via PR #18; next Крок 4 — CI/CD: GitHub Actions + Dockerfiles + API container)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -58,8 +58,8 @@ order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on
 final docs block committed 28.6 — see below; manual browser E2E passed 2026-12-20, the
 resulting fixes + the E2E stub script await commit as 28.7.x).
 Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Health Checks +
-Крок 2 Prometheus metrics done 2026-12-21 — see below; branch
-`features/stage-29_CI-CD-monitoring` created from the merged master).
+Крок 2 Prometheus metrics + Крок 3 Prometheus/Grafana containers done 2026-12-21 —
+see below; branch `features/stage-29_CI-CD-monitoring` created from the merged master).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 29 — CI/CD & monitoring
@@ -99,6 +99,70 @@ scraper cannot authenticate with the short-lived JWT and the metrics carry no se
 - **Verification:** focused MetricsTests run green (the `~MetricsTests` filter also matched CrmMetricsTests — 16/16); full backend suite **350/350** (baseline 349 + 1, zero regressions). Frontend untouched.
 - **Docs:** stage-plan Крок 2 checkboxes ticked with evidence notes (docker-compose item left open as deferred); `ERP.API.http` gained a «Metrics (Stage 29, Крок 2)» section.
 - **Next step:** Крок 3 (Prometheus + Grafana containers, provisioning, dashboards). Optional carry-over: `prometheus-net.AspNetCore.HealthChecks` (`ForwardToPrometheus()` → `aspnetcore_healthcheck_status`) would tie the Крок 1 health checks into the dashboards — not requested by the plan, decide there.
+
+### Крок 3 — Prometheus + Grafana containers (2026-12-21, committed 29.3.1–29.3.3)
+
+User decisions (all recommended options): the `erp_api` scrape job points at
+`host.docker.internal:5001` until the container arrives in Крок 4 (a host-run API must
+be started bound beyond localhost — `--urls "http://0.0.0.0:5001"` — and with the
+`Development` environment, since User Secrets load only there); `postgres_exporter` is
+added (PostgreSQL does not expose `/metrics` itself — the plan allows «через
+postgres_exporter»; internal port only); the Grafana admin password is the
+`GRAFANA_ADMIN_PASSWORD` environment variable with the dev fallback `erp_grafana_dev`
+(no `.env` file created — the fallback works out of the box, `.gitignore` untouched).
+The Крок 2 carry-over `ForwardToPrometheus()` bridge was **skipped** (not requested by
+the plan; health stays role-gated and needs no metric bridge for the dashboards).
+
+- **Compose (`docker-compose.yml`):** `prom/prometheus:v3.17.0` (9090, `promdata`
+  volume, config mounted `:ro`), `grafana/grafana:13.4.0` (3000, `grafanadata` volume,
+  provisioning tree + the single dashboard JSON mounted `:ro`, sign-up disabled),
+  `prometheuscommunity/postgres-exporter:v0.21.1` (internal 9187 only — no host
+  publication; `DATA_SOURCE_NAME` → `erp_db` over the compose network). `erp_db`
+  untouched; image versions pinned to exact tags per repo convention;
+  `docker compose config` passes. Post-review additions (verdict APPROVED,
+  🔴0/🟠0/🟡0/⚪2): `extra_hosts: host.docker.internal:host-gateway` on the
+  prometheus service — Linux portability for the host scrape target (plain Docker
+  Engine does not resolve `host.docker.internal`); verified harmless on Docker
+  Desktop (the target stayed up=1 after the change) and moot once Крок 4's
+  container replaces it. The exporter DSN gained a keep-in-sync comment for the
+  shared dev credentials (review L1).
+- **`prometheus/prometheus.yml`:** 15 s interval; `erp_api` job →
+  `host.docker.internal:5001` (file comment explains the Крок 4 switch to the
+  container and the host-binding requirement), `postgres` job →
+  `postgres_exporter:9187`.
+- **Grafana provisioning:** datasource `Prometheus` (uid `prometheus`, default,
+  `timeInterval: 15s`); file provider loads `/var/lib/grafana/dashboards`; one
+  «ERP Monitoring» dashboard (uid `erp-monitoring`, 12 panels in 3 rows): HTTP
+  (requests/s by status, p50/p95 latency, 5xx/s, in-progress), .NET Runtime (CPU,
+  memory — working set + GC heap, GC collections/s, thread pool), PostgreSQL
+  (`pg_up` stat, transactions/s, connections — backends + the API-side Npgsql pool,
+  per-database size). Metric names were verified with live queries **before** wiring
+  the exprs: the exporter exposes `pg_stat_database_xact_commit`/`_rollback`
+  **without** a `_total` suffix, plus `pg_database_size_bytes` and
+  `pg_stat_database_numbackends` (both with a `datname` label — the size panel was
+  added because sizes are available, per the plan's «якщо доступно»);
+  prometheus-net adds `controller`/`action`/`endpoint` labels on controller
+  endpoints on top of `method`/`code`.
+- **E2E verification (live stack):** `docker compose up -d` brings up all four
+  containers (erp_db already running — untouched); the API was started with
+  `ASPNETCORE_ENVIRONMENT=Development` + `--no-launch-profile --urls
+  "http://0.0.0.0:5001"` — the first attempt without the environment variable died at
+  `ConfigureDbContext` («Database password is not configured»: User Secrets load only
+  in Development); Prometheus `/api/v1/query`: `up` = 1 for both jobs; all 17
+  dashboard panel queries return series (the 5xx panel is empty by design — no 5xx
+  traffic); Grafana API: datasource + dashboard provisioned, admin login with the
+  fallback password works. The stack was left running afterwards.
+- **Docs:** `README.md`/`README.ua.md` — tree annotations + new section
+  «7. Monitoring: Prometheus + Grafana (Stage 29)» (compose up, URLs, credentials,
+  the host-API scrape caveat with the exact command); stage plan — Крок 3 checkboxes
+  ticked with evidence, the Крок 2 deferred compose item closed (the scrape config now
+  exists), DevOps items annotated («up піднімає erp_api» and «health у мережі Docker»
+  stay open until Крок 4; compose validity + Prometheus scraping ticked).
+- **Verification:** backend suite **350/350** (infra/docs-only step — no code changed;
+  frontend untouched).
+- **Next step:** Крок 4 (CI/CD: GitHub Actions workflow, Dockerfiles for API +
+  frontend, `erp_api` container — at which point the Prometheus target switches from
+  `host.docker.internal:5001` to the container name).
 
 ## Stage 28 — Delivery & fiscalization
 
