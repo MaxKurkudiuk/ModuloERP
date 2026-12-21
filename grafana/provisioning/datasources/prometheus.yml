@@ -1,0 +1,14 @@
+# Stage 29 (Крок 3): Grafana datasource provisioning — Prometheus is wired
+# automatically at container start; the explicit uid lets the provisioned
+# dashboards reference it without UI work.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s

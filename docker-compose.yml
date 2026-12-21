@@ -11,5 +11,59 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  # Stage 29 (Крок 3): monitoring stack. Prometheus scrapes the API /metrics
+  # and PostgreSQL (via postgres_exporter); Grafana serves the provisioned
+  # dashboards (admin login required — sign-up disabled). Dev-only stack:
+  # the default credentials below are not secrets.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: erp_prometheus
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      # Linux portability: host.docker.internal does not resolve out of the
+      # box on plain Docker Engine (Docker Desktop resolves it anyway — this
+      # mapping is a harmless redundancy there). The erp_api container from
+      # Крок 4 replaces the host target and makes this line moot.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    depends_on:
+      - postgres_exporter
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: erp_grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Dev fallback — override via the GRAFANA_ADMIN_PASSWORD environment
+      # variable (or a .env file) for anything other than local development.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-erp_grafana_dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/provisioning/dashboards/erp-monitoring.json:/var/lib/grafana/dashboards/erp-monitoring.json:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  # Stage 29 (Крок 3): PostgreSQL does not expose /metrics itself — this
+  # exporter is the scrape source for the postgres job. Internal port only
+  # (no host publication); Prometheus reaches it over the compose network.
+  postgres_exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: erp_postgres_exporter
+    environment:
+      # Dev credentials — keep in sync with erp_db.POSTGRES_PASSWORD above
+      # (both are deliberate non-secrets for the local stack).
+      DATA_SOURCE_NAME: postgresql://erp_admin:erp_secure_password123@erp_db:5432/modulo_erp_db?sslmode=disable
+    depends_on:
+      - erp_db
+
 volumes:
   pgdata:
+  promdata:
+  grafanadata:

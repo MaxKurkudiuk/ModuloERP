@@ -1,0 +1,27 @@
+# Stage 29 (Крок 3): Prometheus scrape configuration.
+#
+# The erp_api container arrives in Stage 29 Крок 4 — until then the erp_api
+# job scrapes the API on the host. A host-run API must listen on all
+# interfaces for the container to reach it:
+#   dotnet run --project ERP.API --urls "http://0.0.0.0:5001"
+# (the default launch profile binds to localhost only, which is unreachable
+# from inside the container). In Крок 4 the target switches to the erp_api
+# container (e.g. erp_api:8080).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: erp_api
+    static_configs:
+      - targets:
+          - host.docker.internal:5001
+        labels:
+          app: erp_api
+
+  - job_name: postgres
+    static_configs:
+      - targets:
+          - postgres_exporter:9187
+        labels:
+          app: postgres
