@@ -51,21 +51,27 @@
 
 ## 📊 Крок 2. Метрики .NET та Prometheus
 
-* [ ] Додати пакети у `ERP.API.csproj`:
+* [x] Додати пакети у `ERP.API.csproj`:
   * `OpenTelemetry.Extensions.Hosting`;
   * `OpenTelemetry.Exporter.Prometheus.AspNetCore`;
   * `OpenTelemetry.Instrumentation.AspNetCore` (запити HTTP);
   * `OpenTelemetry.Instrumentation.Runtime` (Runtime метрики: CPU, пам'ять, GC);
   * опціонально `OpenTelemetry.Instrumentation.EntityFrameworkCore` (якщо доступно).
-* [ ] Налаштувати OpenTelemetry у `Program.cs` / `appsettings.json`:
+  <!-- Реалізація 2026-12-21 (рішення): замість OTel-стеку обрано `prometheus-net` + `prometheus-net.AspNetCore` 8.2.1 — стабільні й підтримувані; плановий `OpenTelemetry.Exporter.Prometheus.AspNetCore` не має жодного стабільного релізу (до 1.22.0-beta.1, upstream-підтримка припинена). Жоден OTel-пакет не додано: стандартні інтеграції Meters/EventCounter у prometheus-net уже покривають CPU/пам'ять/GC, а метрики EF Core та Npgsql приходять безкоштовно з .NET Meters. -->
+* [x] Налаштувати OpenTelemetry у `Program.cs` / `appsettings.json`:
   * `builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
     .AddAspNetCoreInstrumentation()
     .AddRuntimeInstrumentation()
     .AddPrometheusExporter());`
-* [ ] Ендпоінт `/metrics` у форматі Prometheus: `app.MapPrometheusScrapingEndpoint()`.
+  <!-- Реалізація 2026-12-21: OTel-конфігурації немає (інший стек) — `app.UseHttpMetrics()` у Program.cs ПЕРЕД `ExceptionHandlingMiddleware` (мапер змінює код-відповіді, prometheus-net мусить бачити фінальні); runtime-метрики — через дефолтні інтеграції prometheus-net; жодної секції в appsettings.json не потрібно. -->
+* [x] Ендпоінт `/metrics` у форматі Prometheus: `app.MapPrometheusScrapingEndpoint()`.
+  <!-- Реалізація 2026-12-21: `app.MapMetrics()` (еквівалент із prometheus-net.AspNetCore); перевірено на живому API: 200, `text/plain; version=0.0.4`, HTTP-familys (`http_requests_received_total`, `http_requests_in_progress`, `http_request_duration_seconds`), runtime (`process_cpu_seconds_total`, `system_runtime_dotnet_gc_*`, пам'ять, thread pool), бонус — EF Core та Npgsql meters. -->
 * [ ] Додати конфігурацію Prometheus у `docker-compose.yml` (скрінг `http://erp_api:8080/metrics` або аналогічно).
-* [ ] Додати тест `MetricsTests`: `GET /metrics` повертає `text/plain` з метриками (не порожнє тіло).
-* [ ] Перевірити, що `/metrics` обмежений роллю `Admin`/`Manager` (або за бажанням).
+  <!-- Відкладено до Кроку 3 (рішення 2026-12-21): контейнера `erp_api` ще немає (з'явиться у Кроці 4), а `prometheus.yml` створюється саме в Кроці 3 — конфігурація зараз була б мертвою. -->
+* [x] Додати тест `MetricsTests`: `GET /metrics` повертає `text/plain` з метриками (не порожнє тіло).
+  <!-- Реалізація 2026-12-21: 1 тест — анонімний 200 + `text/plain` + не порожнє тіло + HTTP-families (тест спершу генерує запит, тож families певні незалежно від порядку тестів). Runtime-families не стверджуються в тесті (публікуються на своєму інтервалі — ризик флаку); наявність перевірено емпірично на живому API. -->
+* [x] Перевірити, що `/metrics` обмежений роллю `Admin`/`Manager` (або за бажанням).
+  <!-- Реалізація 2026-12-21 (рішення): АНОНІМНО — «або за бажанням» за планом; Prometheus не автентифікується (JWT короткочасний), а в метриках немає секретів. `/health` лишається під роллю (Крок 1). -->
 
 ---
 
@@ -110,9 +116,10 @@
   * авторизація: анонім → 401/403 (якщо увімкнено), `Admin`/`Manager` → 200;
   * українські тексти помилок (якщо є кастомні повідомлення).
   <!-- Реалізація 2026-12-21: реалізовано всі пункти, крім «unhealthy коли недоступна» — його свідомо пропущено (рішення: спільний фікчстр не дає токен без живої БД, анонім → 401 на авторизації). Кастомних повідомлень про помилку немає; опис «api»-чеку українською («API працює»). -->
-* [ ] `MetricsTests`:
+* [x] `MetricsTests`:
   * `GET /metrics` повертає `text/plain` з не порожнім тілом;
   * авторизація: анонім → 401/403; `Admin`/`Manager` → 200.
+  <!-- Реалізація 2026-12-21: реалізовано контракт text/plain + не порожнє тіло + HTTP-families. Підрозділ «анонім → 401/403» ЗАПЕРЕЧЕНИЙ рішенням Кроку 2: /metrics анонімний (Prometheus не автентифікується) → анонім отримує 200; ролі нестосовні. Runtime-families свідомо не стверджуються в тесті (публікація на інтервалі — ризик флаку), наявність верифіковано на живому API. -->
 * [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
 
 ### DevOps / Infrastructure

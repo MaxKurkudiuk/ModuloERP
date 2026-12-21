@@ -532,3 +532,15 @@ Authorization: Bearer {{token}}
 ### Liveness (process answers)
 GET {{ERP.API_HostAddress}}/health/live
 Authorization: Bearer {{token}}
+
+### --- Metrics (Stage 29, Крок 2) ---
+# Prometheus scraping endpoint — ANONYMOUS by decision: the scraper cannot
+# authenticate (the JWT is short-lived) and the metrics carry no secrets.
+# Answers text/plain in the Prometheus exposition format: HTTP request
+# families (http_requests_received_total, http_requests_in_progress,
+# http_request_duration_seconds), .NET runtime families
+# (process_cpu_seconds_total, system_runtime_dotnet_gc_*, memory, thread
+# pool), plus EF Core and Npgsql meters. No Authorization header needed.
+
+### Scrape metrics
+GET {{ERP.API_HostAddress}}/metrics

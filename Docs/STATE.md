@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 29 — CI/CD & monitoring (Крок 1 Health Checks complete 2026-12-21 — `/health`, `/health/ready`, `/health/live` with Admin/Manager access and JSON responses, 349/349 backend; Stage 28 merged into master via PR #18; next Крок 2 — .NET metrics + Prometheus)
+## Current work: Stage 29 — CI/CD & monitoring (Крок 1 Health Checks + Крок 2 Prometheus metrics complete 2026-12-21 — `/health*` under Admin/Manager with JSON responses, anonymous `/metrics` via prometheus-net 8.2.1, 350/350 backend; Stage 28 merged into master via PR #18; next Крок 3 — Prometheus + Grafana containers)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -57,9 +57,9 @@ order tracking fields + `SalesDbContext` migration; committed 28.1.1–28.1.5 on
 `features/stage-28_delivery-fiscalization`. Крок 2–5 implemented and committed 2026-12-18,
 final docs block committed 28.6 — see below; manual browser E2E passed 2026-12-20, the
 resulting fixes + the E2E stub script await commit as 28.7.x).
-Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Health Checks done
-2026-12-21 — see below; branch `features/stage-29_CI-CD-monitoring` created from the merged
-master).
+Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Health Checks +
+Крок 2 Prometheus metrics done 2026-12-21 — see below; branch
+`features/stage-29_CI-CD-monitoring` created from the merged master).
 The frontend-wide `erp-*` styling refactor is documented further down.
 
 ## Stage 29 — CI/CD & monitoring
@@ -81,6 +81,24 @@ before any check runs.
 - **Verification:** focused HealthChecksTests 4/4; full backend suite **349/349** (baseline 345 + 4, zero regressions). Frontend untouched (backend-only step; the 631/631 baseline holds).
 - **Docs:** stage-plan Крок 1 checkboxes ticked with evidence notes — the Swagger item is left open on purpose (Swashbuckle does not surface minimal-API endpoints without extra integration; the JSON response is self-describing); `ERP.API.http` gained a «Health checks (Stage 29, Крок 1)» section.
 - **Next step:** Крок 2 (.NET metrics via OpenTelemetry + the `/metrics` Prometheus endpoint). Carry-over finding: role-gating will clash with unauthenticated Prometheus scrapes — decide the access model there (IP allowlist or an open `/metrics`).
+
+### Крок 2 — .NET metrics and the Prometheus /metrics endpoint (2026-12-21, committed 29.2.1–29.2.3)
+
+User decisions: **prometheus-net instead of the plan's OpenTelemetry stack** — the plan's
+`OpenTelemetry.Exporter.Prometheus.AspNetCore` has no stable release (only up to
+1.22.0-beta.1; upstream support discontinued), while `prometheus-net` +
+`prometheus-net.AspNetCore` 8.2.1 are stable, verified and the de facto .NET standard;
+and **`/metrics` is anonymous** (the plan allows «або за бажанням») — a Prometheus
+scraper cannot authenticate with the short-lived JWT and the metrics carry no secrets;
+`/health` stays role-gated per Крок 1.
+
+- **Implementation (`ERP.API`):** packages `prometheus-net` + `prometheus-net.AspNetCore` 8.2.1 (no OTel packages — the plan's instrumentation list became unnecessary); `Program.cs`: `app.UseHttpMetrics()` **before** `ExceptionHandlingMiddleware` (the mapper changes response codes and prometheus-net must observe the final status — its documented requirement) + `app.MapMetrics()` next to the health mappings. No extension file and no appsettings section — prometheus-net needs no service registration; the deviation from the plan's package list is documented in the csproj comment and the stage plan.
+- **Runtime coverage (verified against the running API, 252-line sample):** the default Meters/EventCounter integrations publish everything the plan asked for — CPU (`process_cpu_seconds_total`, `system_runtime_dotnet_process_cpu_time`), memory (`system_runtime_dotnet_process_memory_working_set`, `process_working_set_bytes`, `dotnet_total_memory_bytes`), GC (`system_runtime_dotnet_gc_*`), plus thread pool/JIT/timers; HTTP families `http_requests_received_total`, `http_requests_in_progress`, `http_request_duration_seconds`. Bonus: EF Core (`microsoft_entityframeworkcore_queries/savechanges/...`) and Npgsql (`npgsql_db_client_connection_count`) meters come free from .NET Meters — the plan's optional EF instrumentation is effectively covered without a package.
+- **Tests (`MetricsTests`, 1):** anonymous → 200 + `text/plain` + non-empty body + the three HTTP families (the test first generates a request, so the families are present regardless of test order). Runtime families are deliberately not asserted — they publish on their own interval (flake risk); their presence was verified empirically against the running API.
+- **Deferred to Крок 3:** the plan's `docker-compose.yml` scrape bullet — the `erp_api` container does not exist yet (Крок 4) and `prometheus.yml` is created in Крок 3; a compose entry now would be dead config.
+- **Verification:** focused MetricsTests run green (the `~MetricsTests` filter also matched CrmMetricsTests — 16/16); full backend suite **350/350** (baseline 349 + 1, zero regressions). Frontend untouched.
+- **Docs:** stage-plan Крок 2 checkboxes ticked with evidence notes (docker-compose item left open as deferred); `ERP.API.http` gained a «Metrics (Stage 29, Крок 2)» section.
+- **Next step:** Крок 3 (Prometheus + Grafana containers, provisioning, dashboards). Optional carry-over: `prometheus-net.AspNetCore.HealthChecks` (`ForwardToPrometheus()` → `aspnetcore_healthcheck_status`) would tie the Крок 1 health checks into the dashboards — not requested by the plan, decide there.
 
 ## Stage 28 — Delivery & fiscalization
 
