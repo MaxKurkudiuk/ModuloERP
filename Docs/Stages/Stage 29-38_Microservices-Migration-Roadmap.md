@@ -108,6 +108,7 @@ Outbox + Inbox, `/health/live|ready`, метрики, трасування.
 | `StockReservedIntegrationEvent` / `StockReservationFailedIntegrationEvent` | Inventory | Sales (saga) | Результат резервування |
 | `StockLevelChangedIntegrationEvent` | Inventory | Analytics, Purchasing | Залишки для read models і reorder |
 | `StockMovementRecordedIntegrationEvent` | Inventory | Analytics | Журнал рухів у проєкції |
+| `WarehouseChangedIntegrationEvent` | Inventory | Analytics | Зміни складів: read models і денормалізовані назви у стокових проєкціях (додано у Stage 30 Крок 2 — контракт уже залежний для Analytics-проєкцій) |
 | `InvoiceIssuedIntegrationEvent` | Finance | Sales, Analytics | Рахунок виставлено |
 | `InvoicePaidIntegrationEvent` / `InvoiceVoidedIntegrationEvent` | Finance | Sales, Analytics, CRM | Оплата/сторно → `Order.PaymentStatus` |
 | `PaymentStatusChangedIntegrationEvent` | Sales | Analytics, CRM | Підтвердження зміни статусу оплати |

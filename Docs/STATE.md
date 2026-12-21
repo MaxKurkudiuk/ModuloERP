@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1 infrastructure done 2026-12-21 — `rabbitmq` compose service (loopback 5672/15672, healthcheck `rabbitmq-diagnostics ping`, `rabbitmqdata` volume), `RabbitMq` appsettings section + user secret, `.env` git-ignored + `.env.example` created, README×2 documented; broker verified live: healthy ~10 s, Management UI 200, `erp [administrator]`, AMQP TCP OK; branch `features/stage-30_RabbitMQ-Event-Bus` from post-merge master; Stage 29 merged via PR #19 — next: review + commit Крок 1, then Крок 2 `ERP.Contracts`)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–2 done 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`, solution build green; committed 30.1.1–30.1.2; branch `features/stage-30_RabbitMQ-Event-Bus`; next: review + commit Крок 2 (30.2.x), then Крок 3 `ERP.Messaging`)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -62,8 +62,8 @@ Stage 29 plan: `Docs/Stages/Stage 29_CI-CD-Monitoring-Plan.md` (Крок 1 Healt
 see below; branch `features/stage-29_CI-CD-monitoring` created from the merged master;
 stage merged into master via PR #19 on 2026-12-21).
 Stage 30 plan: `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (Крок 1 RabbitMQ
-infrastructure done 2026-12-21 — see below; branch `features/stage-30_RabbitMQ-Event-Bus`
-created from master after the Stage 29 merge).
+infrastructure + Крок 2 `ERP.Contracts` done 2026-12-21 — see below; branch
+`features/stage-30_RabbitMQ-Event-Bus` created from master after the Stage 29 merge).
 The frontend-wide `erp-* styling refactor is documented further down.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
@@ -110,6 +110,54 @@ The frontend-wide `erp-* styling refactor is documented further down.
   two sources of truth.
 - **Next step:** commit 30.1.1–30.1.2, then Крок 2 — `ERP.Contracts` project
   (integration-event contracts, no EF/MediatR dependencies).
+
+### Крок 2 — ERP.Contracts project (2026-12-21, committed 30.2.1–30.2.4)
+
+- **New project `ERP.Contracts`** (net10.0, in `ModuloERP.slnx` after ERP.Core):
+  zero PackageReference/ProjectReference — no EF/MediatR/MassTransit per the plan
+  rule (not even System.Text.Json — the bus library brings serialization in
+  Крок 3). `dotnet build ModuloERP.slnx` — 0 errors (the 3 pre-existing
+  IntegrationTests warnings untouched).
+- **Base envelope `Common/IntegrationEvent`** per the plan snippet (MessageId,
+  OccurredAt, CorrelationId?, CausationId?). Decision: legacy domain timestamps
+  (CancelledAt/PaidAt/IssuedAt/ChangedAt/ReceivedAt/RegisteredAt/CreatedAt) map
+  onto the base OccurredAt — one fact time, no publisher/consumer drift; noted
+  for Stage 31 (its PaidAt/VoidedAt sketch maps the same way, documented in the
+  InvoicePaid/Voided XML docs). Versioning rule fixed in the base class XML docs.
+- **16 contracts + OrderLineSnapshot DTO + 2 enums in 6 context namespaces** (Common/Core/
+  Inventory/Sales/Finance/Purchasing — no Analytics folder: per the roadmap
+  catalog Analytics only consumes). All 9 legacy `ERP.Core/Events` events mapped:
+  ItemChanged, StockLevelChanged, WarehouseChanged (included despite the roadmap
+  catalog omission — the Analytics projections depend on it), OrderCreated →
+  OrderSubmitted, OrderCommitted (full payload; legacy CustomerInfo kept with an
+  XML-doc note), OrderCancelledEvent + OrderCancelledCommittedEvent merged into
+  one post-commit OrderCancelledIntegrationEvent (both consumer sets covered),
+  OrderStatusChangedCommitted → OrderStatusChanged, PurchaseOrderReceived.
+  New-from-catalog: StockReserved/StockReservationFailed (saga — Stage 33),
+  PaymentStatusChanged, CustomerRegistered, StockMovementRecorded (StockMovement
+  projection fields; Type as string), InvoiceIssued (Invoice subset), InvoicePaid/
+  InvoiceVoided (payloads per the Stage 31 plan). DTOs: OrderLineSnapshot
+  (superset of OrderStockItem/OrderInvoiceItem — one snapshot for three Sales
+  events), PurchaseOrderReceivedItem (legacy mirror); enums ItemChangeType/
+  WarehouseChangeType mirror the legacy ones. Statuses/types travel as strings
+  (legacy convention — no module enum leaks across the boundary).
+- **ProjectReferences deferred on purpose** to the first consumers (Крок 3
+  `ERP.Messaging`; Кроки 4–6 publishing/consuming modules) — nothing imports the
+  contracts yet; cycles are impossible by construction (Contracts references
+  nothing).
+- **Next step:** commit 30.2.1–30.2.4, then Крок 3 — `ERP.Messaging`. Carry-over
+  for Крок 3/4 (review note): the root `Dockerfile` restore-cache COPY list must
+  gain `ERP.Contracts/ERP.Contracts.csproj` when the first ProjectReference to
+  Contracts appears — otherwise `dotnet restore ERP.API` inside the image build
+  breaks on the missing project file.
+- **Post-review (verdict APPROVED, 🔴0/🟠0/🟡3/⚪4):** addressed — Current work
+  count 15→16; `OrderCommitted` doc: OccurredAt = commit moment, legacy CreatedAt
+  intentionally absent (creation moment lives in `OrderSubmitted`); consumer lists
+  in InvoicePaid/Voided, PurchaseOrderReceived, StockReserved/Failed XML docs
+  aligned with the roadmap catalog (indirect chain via PaymentStatusChanged named);
+  base-envelope timestamp list reworded (legacy events AND planned contracts);
+  `OrderLineSnapshot` — «fill at publish time»; roadmap catalog gained the
+  `WarehouseChangedIntegrationEvent` row. Dockerfile COPY carry-over noted above.
 
 ## Stage 29 — CI/CD & monitoring
 

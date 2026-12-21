@@ -66,8 +66,10 @@
 
 ## 📦 Крок 2. Проєкт контрактів `ERP.Contracts`
 
-* [ ] Створити class library `ERP.Contracts` (net10.0, без EF Core / MediatR / MassTransit-залежностей, лише `System.Text.Json` за потреби).
-* [ ] Додати структуру за контекстами:
+* [x] Створити class library `ERP.Contracts` (net10.0, без EF Core / MediatR / MassTransit-залежностей, лише `System.Text.Json` за потреби).
+  <!-- Виконано (2026-12-21): створено net10.0 (ImplicitUsings/Nullable — як в ERP.Core); нуль PackageReference/ProjectReference — навіть System.Text.Json не знадобився (record-и серіалізує те, що внесе MassTransit у Кроці 3). Збірка ModuloERP.slnx — 0 errors. -->
+* [x] Додати структуру за контекстами:
+  <!-- Виконано (2026-12-21): папки Common/Core/Inventory/Sales/Finance/Purchasing + namespaces за папками. Analytics-папку свідомо опущено: за каталогом роадмапи Analytics лише споживає події (проєкції), не публікує; git і так не тримає порожніх каталогів. -->
   ```text
   ERP.Contracts/
     Common/IntegrationEvent.cs   // базовий record: MessageId, OccurredAt, CorrelationId?, CausationId?
@@ -77,7 +79,8 @@
     Finance/{InvoiceIssuedIntegrationEvent, InvoicePaidIntegrationEvent, ...}
     Analytics/...
   ```
-* [ ] Визначити базовий контракт:
+* [x] Визначити базовий контракт:
+  <!-- Виконано (2026-12-21): Common/IntegrationEvent.cs — abstract record за фрагментом коду з плану (MessageId/OccurredAt/CorrelationId?/CausationId?). Рішення: доменні мітки часу legacy-подій (CancelledAt/PaidAt/IssuedAt/ChangedAt/ReceivedAt/RegisteredAt/CreatedAt) мапляться на базовий OccurredAt — один момент факту, жодних дубльованих timestamp-полів (ризик розбіжності publisher-ів). Для Stage 31: її sketch PaidAt/VoidedAt → OccurredAt (зауважено в XML-docs InvoicePaid/Voided). -->
   ```csharp
   public abstract record IntegrationEvent
   {
@@ -87,9 +90,12 @@
       public string? CausationId { get; init; }
   }
   ```
-* [ ] Перенести/продублювати наявні події як integration-контракти (immutable `record`, лише примітиви та власні DTO, жодних EF-сутностей).
-* [ ] Зафіксувати правило версіонування: зворотносумісні зміни — додавання полів; несумісні — новий тип `...V2IntegrationEvent` і паралельна робота publisher/consumer.
-* [ ] Додати `ERP.Contracts` у `ModuloERP.slnx` і як `ProjectReference` до `ERP.Core`/модулів, яким потрібні контракти (без циклів).
+* [x] Перенести/продублювати наявні події як integration-контракти (immutable `record`, лише примітиви та власні DTO, жодних EF-сутностей).
+  <!-- Виконано (2026-12-21): 16 контрактів + OrderLineSnapshot DTO + 2 enums (ItemChangeType, WarehouseChangeType) + базовий IntegrationEvent. Усі 9 legacy-подій ERP.Core/Events mapped: ItemChanged, StockLevelChanged, WarehouseChanged (уключено попри пропуск у каталозі роадмапи — на ньому тримаються Analytics-проєкції), OrderCreated→OrderSubmitted, OrderCommitted (повний payload, legacy CustomerInfo залишено з XML-doc), OrderCancelledEvent+OrderCancelledCommittedEvent→один OrderCancelledIntegrationEvent (post-commit факт; обидва споживачі покриті), OrderStatusChangedCommitted→OrderStatusChanged, PurchaseOrderReceived. Нові з каталогу роадмапи: StockReserved/StockReservationFailed (сага — Stage 33), PaymentStatusChanged, CustomerRegistered, StockMovementRecorded (поля-проєкції StockMovement; Type — string), InvoiceIssued (subset Invoice), InvoicePaid/InvoiceVoided (payload за Stage 31-планом). DTO: OrderLineSnapshot (superset OrderStockItem/OrderInvoiceItem — один снапшот для трьох Sales-подій), PurchaseOrderReceivedItem (дзеркало legacy); enums ItemChangeType/WarehouseChangeType відтворюють legacy. Статуси/типи — string за конвенцією legacy-подій (чужий enum не витікає). -->
+* [x] Зафіксувати правило версіонування: зворотносумісні зміни — додавання полів; несумісні — новий тип `...V2IntegrationEvent` і паралельна робота publisher/consumer.
+  <!-- Виконано (2026-12-21): правило зафіксовано в XML-doc коментарі базового IntegrationEvent.cs (додавання полів = сумісні зміни; новий V2-тип + паралельна робота = несумісні). -->
+* [x] Додати `ERP.Contracts` у `ModuloERP.slnx` і як `ProjectReference` до `ERP.Core`/модулів, яким потрібні контракти (без циклів).
+  <!-- Виконано (2026-12-21): у slnx додано (після ERP.Core) — solution build зелений. ProjectReference свідомо відкладено до перших споживачів: Крок 3 (ERP.Messaging) і Кроки 4–6 (модулі-публікери/консьюмери); зараз контракти ще не імпортує жоден проєкт, тож референси були б мертвими навантаженням. Цикли неможливі конструктивно: ERP.Contracts не має жодних посилань. -->
 
 ---
 
