@@ -198,6 +198,7 @@
 * [ ] Оновити `README.md`: RabbitMQ у стеку, `ERP.Contracts`/`ERP.Messaging`, `Messaging:Mode`, DLQ-ендпоінти, команда запуску брокера.
 * [ ] Оновити `ERP.API.http`: приклади DLQ-ендпоінтів і статусу outbox.
 * [ ] Додати ADR `Docs/ADR/0001-rabbitmq-masstransit.md`: чому RabbitMQ, чому MassTransit, ліцензійні міркування, політика retry.
+* [ ] Оновити `ARCHITECTURE.md`: міжконтекстні події через RabbitMQ/MassTransit (bus outbox → Inbox, `Messaging:Mode`) замість прямих MediatR-обробників, проєкти `ERP.Contracts`/`ERP.Messaging`, черги та DLQ у схемі «System at a glance».
 * [ ] Ручний E2E:
   1. `docker compose up -d` → PostgreSQL + RabbitMQ;
   2. створити замовлення через Swagger → у RabbitMQ Management з'явилась черга й повідомлення;

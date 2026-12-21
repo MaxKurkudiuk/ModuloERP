@@ -231,6 +231,7 @@ deploy/
 * [ ] Оновити `README.md`: передумови (kubectl, helm, kind), команди встановлення, доступи (Ingress, Grafana), troubleshooting.
 * [ ] Додати `Docs/Runbooks/kubernetes-deploy.md`: реліз, відкат, ротація секретів, перевірка черг.
 * [ ] ADR `Docs/ADR/0012-kubernetes-platform.md`: Helm vs Kustomize, оператори, політика релізів.
+* [ ] Оновити `ARCHITECTURE.md`: секція «Deployment and CI» — розгортання в Kubernetes (Helm, оператори PostgreSQL/RabbitMQ, Ingress/TLS, HPA/KEDA); compose лишається для локальної розробки.
 * [ ] Ручний E2E:
   1. створити kind-кластер → `helm install` → усі pod-и `Ready`;
   2. відкрити `https://erp.local` → логін → створити замовлення → інвойс;

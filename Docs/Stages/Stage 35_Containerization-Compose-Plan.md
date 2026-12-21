@@ -203,6 +203,7 @@ ENTRYPOINT ["dotnet", "ERP.Services.Inventory.dll"]
 * [ ] Оновити `README.md`: архітектурна схема compose, таблиця портів, `.env`, команди `docker compose --profile ... up`, міграції, smoke.
 * [ ] Оновити `ERP.API.http`: базовий URL `http://localhost:7001/api` (gateway).
 * [ ] ADR `Docs/ADR/0011-containerization.md`: базові образи, runtime-конфіг фронтенду, міграційна стратегія.
+* [ ] Оновити `ARCHITECTURE.md`: секція «Deployment and CI» — production-compose топологія (сервіси, gateway, мігратор, профілі), runtime-конфіг фронтенду, стратегія міграцій.
 * [ ] Ручний E2E: підняти стек з нуля, пройти smoke, перезапустити окремий сервіс — стек лишається працездатним.
 * [ ] `dotnet build`, `dotnet test`, `ng build`, `ng test` — зелені.
 

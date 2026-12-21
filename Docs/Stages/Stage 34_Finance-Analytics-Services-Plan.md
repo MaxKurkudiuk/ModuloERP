@@ -117,6 +117,7 @@
 * [ ] Оновити `README.md`: повна карта сервісів і БД, JWKS, прапорці cutover, як запустити всі процеси.
 * [ ] Оновити `ERP.API.http`: усі маршрути через gateway, приклади авторизації, курси, аналітика.
 * [ ] ADR `Docs/ADR/0008-finance-service.md`, `0009-analytics-read-models.md`, `0010-core-identity.md`.
+* [ ] Оновити `ARCHITECTURE.md`: повна карта сервісів і БД (Finance, Analytics, Core/Identity), авторизація через JWKS, моноліт як fallback; схема «System at a glance» — цільовий стан.
 * [ ] Ручний E2E:
   1. зареєструватися → адмін активує → логін через Core-сервіс;
   2. створити замовлення → інвойс у Finance; оплатити → `PaymentStatus` у Sales;

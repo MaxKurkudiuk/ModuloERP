@@ -132,6 +132,7 @@
 * [ ] Оновити `README.md`: архітектурна схема з gateway + Inventory, порти сервісів, команда запуску трьох процесів, прапорці cutover/rollback.
 * [ ] Оновити `ERP.API.http`: базовий URL gateway, приклади Inventory-ендпоінтів через `/api/v1`.
 * [ ] ADR `Docs/ADR/0005-yarp-gateway.md` і `0006-inventory-extraction.md` (чому Inventory перший, як копіювались дані, критерії відкату).
+* [ ] Оновити `ARCHITECTURE.md`: `ERP.Gateway` (YARP) як точка входу, перший винесений сервіс `ERP.Services.Inventory` з власною БД `erp_inventory`, маршрутизація `/api/v1/*`, прапорці cutover/rollback.
 * [ ] Ручний E2E:
   1. логін через gateway → токен;
   2. створити склад і скоригувати залишок → дані в `erp_inventory`;

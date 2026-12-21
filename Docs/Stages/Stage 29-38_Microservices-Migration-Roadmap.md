@@ -140,6 +140,7 @@ Outbox + Inbox, `/health/live|ready`, метрики, трасування.
 * [ ] Кожен publisher пише через Outbox, кожен consumer має Inbox; повторна доставка не змінює стан.
 * [ ] Міграції БД запускаються окремим кроком (job/init container), а не на старті всіх реплік.
 * [ ] Конфігурація — лише через environment variables / ConfigMap / Secret; жодних паролів у репозиторії.
+* [ ] На кожному етапі оновлювати `ARCHITECTURE.md` під фактичний стан (сервіси, схеми БД, події, топологія, observability), а не лише README та ADR.
 * [ ] Кожен етап завершується зеленими `dotnet build`, `dotnet test`, `ng build`, `ng test` (або задокументованою причиною, чому фронтенд не змінювався).
 * [ ] Rollback-план описаний до початку cutover, а не після.
 

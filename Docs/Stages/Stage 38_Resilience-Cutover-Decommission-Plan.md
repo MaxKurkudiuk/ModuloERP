@@ -141,6 +141,7 @@
 * [ ] `Docs/Architecture/` — актуальні context map, event catalog, ADR (усі етапи 30–38).
 * [ ] `Docs/Runbooks/` — deploy, rollback, DLQ, saga stuck, DR, chaos drills, ротація ключів.
 * [ ] Видалити застарілі плани/посилання на моноліт; оновити `ERP_Development_Plan.md` (модульний моноліт → мікросервіси).
+* [ ] Оновити `ARCHITECTURE.md` до фінального стану: мікросервісна архітектура без `ERP.API`-моноліту, повна схема сервісів/БД/подій через gateway, посилання на ADR і runbook-и; оновити header-нотатку про граф GitNexus.
 * [ ] Фінальний E2E:
   1. чистий кластер → `helm install` → smoke;
   2. реєстрація → активація → логін → замовлення → склад → інвойс → оплата → dashboard;

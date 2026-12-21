@@ -140,6 +140,7 @@
 * [ ] Оновити `README.md`: як відкрити Grafana/Tempo/Loki, як знайти `TraceId`, де runbook-и.
 * [ ] Створити `Docs/Runbooks/`: `observability.md`, `alerts.md`, `jwt-rotation.md`, `security-checklist.md`.
 * [ ] ADR `Docs/ADR/0013-observability.md`, `0014-security-model.md`.
+* [ ] Оновити `ARCHITECTURE.md`: секція «Observability» — OTel-трасування, централізовані логи (Loki), Alertmanager/SLO; модель безпеки (ротація JWKS, політики) — у відповідні розділи.
 * [ ] Ручний E2E:
   1. створити замовлення → знайти один `TraceId` у Grafana Tempo (gateway → Sales → Inventory);
   2. згенерувати 500-помилку → алерт `HighErrorRate` у Alertmanager;
