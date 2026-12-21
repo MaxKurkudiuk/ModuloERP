@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 29 — CI/CD & monitoring (Крок 1–3 complete 2026-12-21 — `/health*` under Admin/Manager with JSON responses, anonymous `/metrics` via prometheus-net 8.2.1, Prometheus + Grafana + postgres_exporter containers with a provisioned «ERP Monitoring» dashboard, 350/350 backend; Stage 28 merged into master via PR #18; next Крок 4 — CI/CD: GitHub Actions + Dockerfiles + API container)
+## Current work: Stage 29 — CI/CD & monitoring (Крок 1–4 complete 2026-12-21 — `/health*` under Admin/Manager, anonymous `/metrics`, Prometheus + Grafana + postgres_exporter stack, and Крок 4: multi-stage Dockerfiles for `erp_api`/`erp_frontend`, full compose dev stack (host ports 5010/4300), runtime `config.js` API-URL injection with nginx same-origin proxy, GitHub Actions CI; 350/350 backend, 633/633 frontend; Stage 28 merged into master via PR #18; next — push the branch (user-driven), first CI run + PR/merge close the stage)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -163,6 +163,80 @@ the plan; health stays role-gated and needs no metric bridge for the dashboards)
 - **Next step:** Крок 4 (CI/CD: GitHub Actions workflow, Dockerfiles for API +
   frontend, `erp_api` container — at which point the Prometheus target switches from
   `host.docker.internal:5001` to the container name).
+
+### Крок 4 — CI/CD: GitHub Actions + Dockerfiles + container stack (2026-12-21, committed 29.4.1–29.4.4)
+
+User decisions: frontend scope — «best practice regardless of scope, but sensible
+here» → full frontend containerization with runtime config injection (12-factor)
+instead of the hard-coded base URL; `erp_api` published on the dedicated host port
+`5010:8080` (no clash with a host-run API on 5001/7001); secrets via compose env
+with dev fallbacks (`JWT_SECRET:-<dev literal>`, DB password a literal kept in sync
+with `erp_db` — deliberate non-secrets, consistent with the Grafana decision).
+
+- **API image (root `Dockerfile` + `.dockerignore`):** multi-stage `sdk:10.0`
+  (restore-cache layer over the 9 csproj files → publish) → `aspnet:10.0` runtime,
+  `EXPOSE 8080`; `.dockerignore` trims bin/obj/.git/.gitnexus/.opencode/Docs/scripts/
+  erp-frontend/TestResults/*.md.
+- **Frontend image (`erp-frontend/Dockerfile` + `.dockerignore` + `nginx.conf` +
+  `docker-entrypoint.d/10-erp-api-config.sh`):** `node:22-alpine` (npm ci +
+  `ng build`) → `nginx:1.30-alpine` serving `dist/erp-frontend/browser`; nginx =
+  SPA history fallback + same-origin reverse proxy `/api` → `erp_api:8080`
+  (Docker DNS `resolver 127.0.0.11` + variable pattern — survives API container
+  recreation; CORS never involved); the entrypoint rewrites `config.js` from
+  `ERP_API_URL` before nginx starts.
+- **Runtime API config:** new `public/config.js` (committed dev default
+  `https://localhost:7001/api`), loaded as a classic script in `index.html` ahead
+  of the deferred bundle; `ApiService.baseUrl` reads `globalThis.__ERP_API_URL__`
+  with the dev default as fallback; new `api.service.spec.ts` (2 tests: default +
+  runtime override). Host dev workflow (`ng serve`, specs) unchanged.
+- **Compose (`docker-compose.yml`):** `erp_api` (root context, `5010:8080`,
+  `ConnectionStrings__DefaultConnection` → `Host=erp_db`, `DatabaseSettings__Password`
+  literal, `JwtSettings__Secret: ${JWT_SECRET:-…}`, depends_on erp_db) +
+  `erp_frontend` (`erp-frontend` context, `4300:80`, `ERP_API_URL=/api`, depends_on
+  erp_api). Prometheus: `extra_hosts` removed (moot after the target switch);
+  `prometheus.yml` job `erp_api` → `erp_api:8080`. Migrations stay manual per repo
+  convention — the container expects an already-migrated DB and never auto-migrates.
+- **CI (`.github/workflows/ci.yml`):** three jobs on ubuntu-latest — `build`
+  (`dotnet build` + `ng build`), `test` (`dotnet test` via Testcontainers +
+  `ng test`), `docker-build` (both images, build only, no registry push); triggers
+  push + pull_request to `master` (the repo default branch; the plan says «main»);
+  NuGet/npm caches, concurrency-cancel. No GitHub secrets required — tests are
+  self-contained and the compose dev fallbacks are deliberate non-secrets.
+- **E2E verification (live stack):** `docker compose up -d --build` — all six
+  containers Up; `:5010/metrics` ready; Prometheus active targets `erp_api:8080` +
+  `postgres_exporter:9187` both up (the stale `host.docker.internal:5001` sample
+  expired with the recreated Prometheus); `:4300/` and deep link `/sales` → 200
+  with `app-root`; `config.js` body = `/api`; login through the nginx proxy → 428-char
+  token; `/health` on 5010 → Healthy with an Admin token; internal `wget` from
+  erp_frontend → `erp_api:8080/metrics` returns series (including the proxied
+  login request's metrics).
+- **Docs:** AGENTS.md (compose runs the full stack + `up -d erp_db` for the DB
+  alone; ApiService runtime config; CI workflow exists); README.md/README.ua.md
+  (status line Stages 1–29, tree annotations, prerequisites + §1 note, ApiService
+  sentence, §7 rewritten «Containerized stack & monitoring», new §8 CI); stage plan
+  — Крок 4 checklist + the final «Документація та фінальна верифікація» and
+  «Критерії готовності» sections closed with evidence (open by design: first CI run
+  after push, E2E item 6).
+- **Verification:** backend **350/350** (no C# code changed in this step); frontend
+  **633/633** (631 baseline + 2 new ApiService specs) + `ng build` green;
+  `docker compose config` passes; both images built locally via compose.
+- **Post-review (verdict APPROVED, 🔴0/🟠0/🟡2/⚪6):** addressed — `setup-dotnet`
+  v3→v6 in ci.yml (the v3 line runs on the deprecated node16 runtime; v6.1.0 is
+  the current major); `erp_db` healthcheck (`pg_isready`) + `service_healthy`
+  conditions for `erp_api`/`postgres_exporter` (cold-volume start race — workers
+  recover on their own, but the first requests could fail); loopback-only port
+  binding (`127.0.0.1:` prefix on 5432/5010/4300/9090/3000 — dev-stack LAN
+  hygiene); trailing-slash normalization for `ERP_API_URL` in the frontend
+  entrypoint (`//` would 404 the SPA joins); `no-store` for `index.html` in
+  nginx (a stale entry point references dead hashed bundles after a rebuild);
+  `.env` added to both `.dockerignore`s; pre-existing AGENTS.md drift fixed
+  («six» → «eight» contexts + the missing Delivery/Analytics migration
+  commands). Skipped with note: non-root `USER` in the aspnet runtime image
+  (dev-only stack — revisit if the image ever leaves localhost).
+- **Next step:** Stage 29 implementation complete. Remaining: push the branch
+  (user-driven; 14 commits ahead of origin after this step) → first CI run green →
+  PR/merge. Optional carry-overs: the `ForwardToPrometheus()` health bridge (skipped
+  in Крок 3) and real GitHub secrets if/when deployment appears.
 
 ## Stage 28 — Delivery & fiscalization
 

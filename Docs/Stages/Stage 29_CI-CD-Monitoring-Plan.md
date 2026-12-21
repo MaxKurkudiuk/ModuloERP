@@ -99,16 +99,22 @@
 
 ## 🔄 Крок 4. CI/CD конфігурація (GitHub Actions)
 
-* [ ] Створити `.github/workflows/ci.yml`:
+* [x] Створити `.github/workflows/ci.yml`:
   * `build` — збірка `dotnet build` і `ng build`;
   * `test` — запуск `dotnet test` і `ng test`;
   * `docker-build` — збірка образу API (Dockerfile) і фронтенду (nginx або аналог);
   * виконувати на `push` та `pull_request` до `main`.
-* [ ] Створити `Dockerfile` для `ERP.API` (базовий образ `mcr.microsoft.com/dotnet/aspnet:10.0`, збірка і публікація).
-* [ ] Створити `Dockerfile` для фронтенду (nginx з зібраним `dist/`).
-* [ ] Додати `docker-compose.ci.yml` або оновити головний `docker-compose.yml` для запуску API + фронтенду + БД у контейнерах.
+  <!-- Реалізація 2026-12-21: три job-и (build / test / docker-build) на ubuntu-latest — .NET 10 SDK + Node 22 LTS, кеші NuGet/npm, concurrency-cancel. Тригери — push + pull_request до `master` (дефолтна гілка репозиторію; у плані «main» — назва дефолтної, origin/HEAD → master). docker-build — лише збірка образів без пушу в registry. Команди верифіковано локально: `dotnet build ModuloERP.slnx` — 0 errors; обидва образи зібрані й запущені через compose. Перший реальний прог workflow — після пушу гілки. -->
+* [x] Створити `Dockerfile` для `ERP.API` (базовий образ `mcr.microsoft.com/dotnet/aspnet:10.0`, збірка і публікація).
+  <!-- Реалізація 2026-12-21: multi-stage (`sdk:10.0` restore/publish → `aspnet:10.0` runtime, EXPOSE 8080); restore-шар кешується на 9 csproj; кореневий `.dockerignore` (bin/obj/.git/Docs/erp-frontend/scripts...). Образ зібрано і запущено в compose. -->
+* [x] Створити `Dockerfile` для фронтенду (nginx з зібраним `dist/`).
+  <!-- Реалізація 2026-12-21: multi-stage (`node:22-alpine`: npm ci + ng build → `nginx:1.30-alpine` з `dist/erp-frontend/browser`); `nginx.conf` — SPA history-fallback + same-origin reverse-proxy `/api` → `erp_api:8080` (resolver+variable — стійкий до реконтейнерів; CORS не задіяний); entrypoint-скрипт переписує `config.js` з `ERP_API_URL`; окремий `erp-frontend/.dockerignore`. -->
+* [x] Додати `docker-compose.ci.yml` або оновити головний `docker-compose.yml` для запуску API + фронтенду + БД у контейнерах.
+  <!-- Реалізація 2026-12-21 (рішення): оновлено головний `docker-compose.yml` (не окремий ci.yml — DevOps-пункт «up піднімає erp_db, erp_api, prometheus, grafana» стосується головного). Нові сервіси: `erp_api` (root Dockerfile, порт 5010:8080 — виділений, без конфлікту з host-запуском; `ConnectionStrings__DefaultConnection` → Host=erp_db; `DatabaseSettings__Password` — literal у синхроні з erp_db; `JwtSettings__Secret` через `${JWT_SECRET:-<dev-фолбек>}`) і `erp_frontend` (4300:80, `ERP_API_URL=/api`). Миграції — manual за конвенцією репо (контейнер очікує мігровану БД). Ціль Prometheus переключено на `erp_api:8080`, `extra_hosts` прибрано як мертва. Е2E: login через nginx-прокси → токен; `/health` у контейнері → Healthy; внутрішній wget з erp_frontend → erp_api:8080/metrics — серії. -->
 * [ ] (Опціонально) workflow `cd.yml` для розгортання на dev/проміжне середовище після успішної збірки.
+  <!-- Пропущено (рішення 2026-12-21): «опціонально» за планом; розгортання — поза межами Stage 29 (розділ «Поза межами»). -->
 * [ ] Додати Secrets у GitHub репозиторії для паролів БД, API-ключів, паролю Grafana.
+  <!-- N/A зараз (рішення 2026-12-21): CI self-contained — Testcontainers піднімають власний PostgreSQL (секрети непотрібні), compose-фолбеки (GRAFANA_ADMIN_PASSWORD, JWT_SECRET, dev-пароль БД) — свідомі не-секрети; ключі перевізника/ПРРО опціональні для старту (Stage 28). Справжні секрети для розгортання з'являться — тоді `gh secret set`. -->
 
 ---
 
@@ -126,38 +132,47 @@
   * `GET /metrics` повертає `text/plain` з не порожнім тілом;
   * авторизація: анонім → 401/403; `Admin`/`Manager` → 200.
   <!-- Реалізація 2026-12-21: реалізовано контракт text/plain + не порожнє тіло + HTTP-families. Підрозділ «анонім → 401/403» ЗАПЕРЕЧЕНИЙ рішенням Кроку 2: /metrics анонімний (Prometheus не автентифікується) → анонім отримує 200; ролі нестосовні. Runtime-families свідомо не стверджуються в тесті (публікація на інтервалі — ризик флаку), наявність верифіковано на живому API. -->
-* [ ] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
+* [x] Усі тести — в колекції `integration`, дельта-підхід, без абсолютних COUNT.
+  <!-- Реалізація 2026-12-21: HealthChecksTests + MetricsTests — в спільній колекції `integration` (як і решта suite), без абсолютних COUNT. -->
 
 ### DevOps / Infrastructure
 * [x] `docker-compose.yml` валідний (`docker-compose config` проходить);
   <!-- Реалізація 2026-12-21 (Крок 3): `docker compose config --quiet` — 0 помилок. -->
-* `docker-compose up` піднімає `erp_db`, `erp_api`, `prometheus`, `grafana`;
-  <!-- Частково (Крок 3, 2026-12-21): erp_db + prometheus + grafana (+ postgres_exporter) піднято і верифіковано; `erp_api` з'явиться у Кроці 4. -->
-* Health Check API відповідає всередині мережі Docker;
-  <!-- Відкладено до Кроку 4: API ще не в мережі Docker — Prometheus дістає його через `host.docker.internal:5001` (up=1); повна перевірка після контейнеризації API. -->
+* [x] `docker-compose up` піднімає `erp_db`, `erp_api`, `prometheus`, `grafana`;
+  <!-- Виконано (Крок 4, 2026-12-21): усі чотири + `erp_frontend` + `postgres_exporter` піднято і верифіковано (docker compose ps — Up; E2E-ланцюжок: login через прокси → токен, /health → Healthy, wget зсередини мережі). -->
+* [x] Health Check API відповідає всередині мережі Docker;
+  <!-- Виконано (Крок 4, 2026-12-21): `/health` у контейнері erp_api — Healthy з Admin-токеном (з хоста через 5010); внутрішня досяжність erp_api:8080 підтверджена wget з контейнера erp_frontend (metrics-серії, зокрема проксінутий запит login) та скрапінгом Prometheus (up=1). -->
 * Prometheus скрить метрики з API (перевірити через UI Prometheus або API `/api/v1/query`).
-  <!-- Реалізація 2026-12-21 (Крок 3): `/api/v1/query` — `up` = 1 для обох jobs; усі 17 запитів панелей дашборда повертають серії (5xx — порожньо за замовчуванням). -->
+  <!-- Реалізація 2026-12-21 (Крок 3): `/api/v1/query` — `up` = 1 для обох jobs; усі 17 запитів панелей дашборда повертають серії (5xx — порожньо за замовчуванням). У Кроці 4 ціль erp_api переключено на контейнер `erp_api:8080` (up=1; host-ціль прибрано). -->
 * [ ] GitHub Actions workflow проходить у форсі (push/PR) — збірка, тести, збірка образу.
+  <!-- Частково (2026-12-21): workflow створено (29.4.3); перший реальний прог — після пушу гілки. Усі кроки верифіковано локально: `dotnet build ModuloERP.slnx` (0 errors), `dotnet test` (350/350), `ng test` (633/633), `ng build`, обидва `docker build` через compose. -->
 
 ### Frontend
-* [ ] Не вимагає змін фронтенду (моніторинг — бекенд/інфраструктура).
-* [ ] `ng test`, `ng build` — без змін (базовий залишається зеленим).
+* [x] Не вимагає змін фронтенду (моніторинг — бекенд/інфраструктура).
+  <!-- Виконано з уточненням (2026-12-21): Крок 3 (моніторинг) фронтенд не чіпав; Крок 4 (контейнеризація) додав runtime-конфіг API URL — `public/config.js` + читання глобалу в `ApiService` + 2 спеки (агентське рішення «best practice»: 12-factor конфіг замість хардкоду; nginx same-origin-прокси прибирає CORS). -->
+* [x] `ng test`, `ng build` — без змін (базовий залишається зеленим).
+  <!-- Виконано (2026-12-21): 633/633 (631 база + 2 нові спеки ApiService) + `ng build` зелений. -->
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Stages 1–29, Health Checks ендпоінти (`/health`, `/health/ready`, `/health/live`), метрики (`/metrics`), `docker-compose.yml` з Prometheus/Grafana, GitHub Actions CI/CD, інструкція запуску моніторингу.
-* [ ] Оновити `ERP.API.http`: приклади `GET /health`, `GET /health/ready`, `GET /health/live`, `GET /metrics`.
-* [ ] Додати `prometheus/prometheus.yml` і конфіги Grafana до репозиторію.
+* [x] Оновити `README.md`: Stages 1–29, Health Checks ендпоінти (`/health`, `/health/ready`, `/health/live`), метрики (`/metrics`), `docker-compose.yml` з Prometheus/Grafana, GitHub Actions CI/CD, інструкція запуску моніторингу.
+  <!-- Виконано (2026-12-21, README.md + README.ua.md): status-рядок «Етапи 1–29»; tree-анотації (Dockerfile, .github/workflows/ci.yml, compose-стек); передумови + примітка §1 (повний стек / `up -d erp_db`); runtime-конфіг ApiService; §7 «Containerized stack & monitoring» (erp_api :5010, erp_frontend :4300, Prometheus/Grafana); новий §8 «CI: GitHub Actions». -->
+* [x] Оновити `ERP.API.http`: приклади `GET /health`, `GET /health/ready`, `GET /health/live`, `GET /metrics`.
+  <!-- Виконано (кроки 1–2, 2026-12-21): секції «Health checks (Stage 29, Крок 1)» і «Metrics (Stage 29, Крок 2)». -->
+* [x] Додати `prometheus/prometheus.yml` і конфіги Grafana до репозиторію.
+  <!-- Виконано (Крок 3, 2026-12-21): `prometheus/prometheus.yml` + `grafana/provisioning/` (datasource + dashboard). У Кроці 4 ціль erp_api переключено на `erp_api:8080`. -->
 * [ ] Ручний E2E:
+  <!-- Частково (2026-12-21): пп. 1–5 верифіковано на живому стеку (compose up — усі шість контейнерів Up; /health Healthy з Admin-токеном через 5010; Prometheus up=1 для erp_api:8080 + postgres; Grafana :3000 з provisioning-дашбордом; dotnet test 350/350 + ng test 633/633 зелені). П. 6 (push → workflow) — після пушу гілки. -->
   1. Запустити `docker-compose up` → БД, API, Prometheus, Grafana піднімаються;
   2. Відкрити `http://localhost:5001/health` → статус healthy;
   3. Відкрити `http://localhost:9090` → Prometheus доступний, скрить метрики API;
   4. Відкрити `http://localhost:3000` → Grafana доступний, дашборди .NET/PostgreSQL відображаються;
   5. Запустити `dotnet test` і `ng test` — зелені;
   6. Запушити зміну у гілку → GitHub Actions workflow проходить.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 28.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; зафіксувати фактичний baseline після Stage 28.
+  <!-- Виконано (2026-12-21): backend 350/350 (після Stage 28 — 344; +6 у Кроках 1–2), frontend 633/633 (631 + 2 спеки ApiService Кроку 4), `ng build` зелений. -->
 
 ---
 
@@ -175,12 +190,21 @@
 
 ## ✅ Критерії готовності
 
-* [ ] Health Checks `/health`, `/health/ready`, `/health/live` працюють, перевіряють API і базу даних;
-* [ ] Ендпоінт `/metrics` повертає метрики .NET у форматі Prometheus;
-* [ ] `docker-compose.yml` містить контейнери `erp_db`, `erp_api`, `prometheus`, `grafana`;
-* [ ] Grafana підключений до Prometheus з дашбордами .NET/PostgreSQL за замовчуванням;
+* [x] Health Checks `/health`, `/health/ready`, `/health/live` працюють, перевіряють API і базу даних;
+  <!-- Виконано (Крок 1, 2026-12-21): JSON-відповіді, Admin/Manager, EF-чек CoreDbContext. -->
+* [x] Ендпоінт `/metrics` повертає метрики .NET у форматі Prometheus;
+  <!-- Виконано (Крок 2, 2026-12-21): prometheus-net.AspNetCore 8.2.1, text/plain, анонімний. -->
+* [x] `docker-compose.yml` містить контейнери `erp_db`, `erp_api`, `prometheus`, `grafana`;
+  <!-- Виконано (Крок 4, 2026-12-21) + erp_frontend та postgres_exporter. -->
+* [x] Grafana підключений до Prometheus з дашбордами .NET/PostgreSQL за замовчуванням;
+  <!-- Виконано (Крок 3, 2026-12-21): datasource + дашборд «ERP Monitoring» (12 панелей: HTTP, .NET Runtime, PostgreSQL), provisioning через API, 17/17 запитів панелей — серії. -->
 * [ ] GitHub Actions CI workflow (`build`, `test`, `docker-build`) створений і проходить;
-* [ ] `Dockerfile` для API і фронтенду створений;
-* [ ] Доступ до `/health` і `/metrics` обмежений роллю `Admin`/`Manager`;
-* [ ] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять;
-* [ ] `README.md` і `ERP.API.http` оновлено.
+  <!-- Частково (2026-12-21): створено (29.4.3); «проходить» — після першого пушу/PR гілки. Локально верифіковано всі кроки (build/test/docker-build). -->
+* [x] `Dockerfile` для API і фронтенду створений;
+  <!-- Виконано (Крок 4, 2026-12-21): обидва multi-stage, зібрані локально через compose і верифіковані Е2E. -->
+* [x] Доступ до `/health` і `/metrics` обмежений роллю `Admin`/`Manager`;
+  <!-- Виконано з уточненням (2026-12-21): /health* — Admin/Manager (Крок 1); /metrics — свідомо анонімний (рішення Кроку 2: Prometheus не автентифікується; production-ізоляція через reverse-proxy/мережу — поза межами Stage 29). Критерій у первісному формулюванні заперечений рішенням Кроку 2. -->
+* [x] Усі backend і frontend тести зелені; `dotnet test`, `ng test`, `ng build` проходять;
+  <!-- Виконано (2026-12-21): 350/350 + 633/633 + build зелений. -->
+* [x] `README.md` і `ERP.API.http` оновлено.
+  <!-- Виконано (кроки 1–4, 2026-12-21): README.md/README.ua.md (§7 стек+моніторинг, §8 CI, status 1–29) + ERP.API.http (health + metrics). -->
