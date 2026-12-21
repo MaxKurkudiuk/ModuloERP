@@ -155,6 +155,13 @@ Backend integration tests need Docker running. Frontend tests use Vitest through
 - Check `Docs/STATE.md` at the start of a session if continuing an in-progress stage.
 - Before ending a session on a multi-step task, update `Docs/STATE.md` with completed items, modified files, and the next step.
 
+## Agent working style
+
+- Think deeply about architecture, concurrency, transactions, and edge cases, but write
+  thoughts in telegraphic notation (Symbol -> SideEffect -> Check).
+- Never paste or quote existing file code inside `<think>` blocks; reference only file:line.
+- Do not narrate tool calls before executing them.
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
