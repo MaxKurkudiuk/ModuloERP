@@ -322,9 +322,11 @@ public class SalesService(
 
             // Stage 23 + 30 Крок 6: publish the post-commit cancellation fact
             // through IEventPublisher. WarehouseId/Items ride the contract for
-            // the Крок 5 stock consumer; the bridge drops them for the legacy
-            // mapping (the in-transaction OrderCancelledEvent above already
-            // carries them for the rollback-coupled compensation).
+            // the Крок 5 stock consumer; since Stage 31 Крок 3 the bridge also
+            // maps them onto the legacy OrderCancelledCommittedEvent (the
+            // Inventory fact cascade and the Analytics status projection read
+            // them). The in-transaction OrderCancelledEvent above already
+            // carries them for the rollback-coupled compensation.
             if (status == OrderStatus.Cancelled)
             {
                 try
