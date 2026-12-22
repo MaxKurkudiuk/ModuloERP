@@ -2,6 +2,7 @@ using ERP.API.Services;
 using ERP.Core.Data;
 using ERP.Core.Messaging;
 using ERP.Messaging;
+using ERP.Messaging.Admin;
 using ERP.Messaging.Dispatchers;
 using ERP.Messaging.Options;
 using ERP.Modules.Finance.Data;
@@ -35,7 +36,9 @@ namespace ERP.API.Extensions;
 /// Крок 5: the module consumer assemblies are registered with the bus
 /// (AddConsumers) whenever it runs — they are consumers only, so the
 /// OutboxEnabled kill-switch does not gate them. Their idempotency is
-/// business-level (natural keys); MessageId-level inbox dedup lands in Крок 7.
+/// business-level (natural keys); MessageId-level inbox dedup (MT inbox per
+/// endpoint) is deferred to Stage 33+ — the Крок 7 consume tests pin exactly
+/// the business-level contract.
 /// </para>
 /// </summary>
 public static class MessagingExtension
@@ -53,6 +56,15 @@ public static class MessagingExtension
         // Mode, so the service is registered unconditionally (zeros when the
         // bus is off).
         builder.Services.AddScoped<IBusOutboxStatusService, BusOutboxStatusService>();
+
+        // Stage 30 Крок 7: admin queue/DLQ monitoring + replay/discard. Like
+        // the outbox status service above, registered unconditionally - the
+        // service talks to the broker on demand and surfaces connectivity
+        // failures as MessagingUnavailableException (the controller maps
+        // those to a 503), so an InProcess/kill-switch deployment gets an
+        // honest "broker unreachable" instead of a missing-service 500.
+        // Singleton: stateless, shares one HttpClient for the Management API.
+        builder.Services.AddSingleton<IMessagingAdminService, MessagingAdminService>();
 
         List<Action<IBusRegistrationConfigurator>> busRegistrations = [];
         if (busEnabled && messaging.OutboxEnabled)
@@ -75,8 +87,8 @@ public static class MessagingExtension
         // formatter names an endpoint after the consumer type's simple name
         // (minus the "Consumer" suffix), so same-named consumers of different
         // modules would otherwise share one queue. MessageId-level dedup
-        // (MT inbox per endpoint) lands in Крок 7; Крок 5 idempotency is
-        // business-level (natural keys — see each consumer's doc).
+        // (MT inbox per endpoint) is deferred to Stage 33+; Крок 5
+        // idempotency is business-level (natural keys — see each consumer's doc).
         if (busEnabled)
         {
             busRegistrations.Add(x => x.AddConsumers(
