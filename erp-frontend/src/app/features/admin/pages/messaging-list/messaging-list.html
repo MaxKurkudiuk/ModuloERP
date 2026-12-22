@@ -1,0 +1,239 @@
+<div id="page-messaging" class="erp-page">
+  <div class="erp-page-header">
+    <div>
+      <h2 id="heading-messaging" class="erp-page-title">Черги RabbitMQ</h2>
+      <p class="erp-muted">
+        Depth та споживачі черг інтеграційної шини; повідомлення з черг помилок
+        (DLQ) можна переглянути, повторити або видалити.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <app-ui-button id="btn-refresh-messaging" variant="secondary" (click)="refresh()">
+        Оновити
+      </app-ui-button>
+    </div>
+  </div>
+
+  @if (queueLoadError()) {
+    <p id="error-messaging" class="erp-alert erp-alert--error">{{ queueLoadError() }}</p>
+  }
+
+  @if (isLoadingQueues()) {
+    <div id="loading-messaging" class="space-y-2">
+      <div class="erp-skeleton h-4 w-1/3"></div>
+      <div class="erp-skeleton h-4 w-2/3"></div>
+      <div class="erp-skeleton h-4 w-1/2"></div>
+    </div>
+  } @else {
+    <div class="erp-table-wrap">
+      <table id="table-messaging-queues" class="erp-table">
+        <thead class="erp-thead">
+          <tr>
+            <th class="erp-th">Черга</th>
+            <th class="erp-th erp-th--center">Тип</th>
+            <th class="erp-th erp-th--right">Ready</th>
+            <th class="erp-th erp-th--right">Unacked</th>
+            <th class="erp-th erp-th--right">Споживачі</th>
+            <th class="erp-th">Дії</th>
+          </tr>
+        </thead>
+        <tbody class="erp-tbody">
+          @for (queue of queues(); track queue.name) {
+            <tr class="erp-tr">
+              <td class="erp-td">{{ queue.name }}</td>
+              <td class="erp-td erp-td--center">
+                <span
+                  class="erp-badge"
+                  [class]="queue.isErrorQueue ? 'erp-badge--danger' : 'erp-badge--neutral'"
+                >
+                  {{ queue.isErrorQueue ? 'DLQ' : 'Робоча' }}
+                </span>
+              </td>
+              <td class="erp-td erp-td--right">{{ queue.ready }}</td>
+              <td class="erp-td erp-td--right">{{ queue.unacked }}</td>
+              <td class="erp-td erp-td--right">{{ queue.consumers }}</td>
+              <td class="erp-td">
+                @if (queue.isErrorQueue) {
+                  <button
+                    [id]="'btn-messaging-dlq-' + queue.name"
+                    type="button"
+                    (click)="openQueue(queue)"
+                    class="erp-link"
+                  >
+                    Повідомлення
+                  </button>
+                } @else {
+                  <span class="erp-faint">—</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td id="empty-messaging-queues" colspan="6" class="erp-empty">
+                Немає даних для відображення
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (selectedQueue()) {
+    <div id="section-messaging-dlq" class="erp-card">
+      <div class="erp-page-header">
+        <div>
+          <h3 class="erp-section-title">Повідомлення черги {{ selectedQueue() }}</h3>
+          <p class="erp-muted">
+            Перегляд нетоксичний: утримані повідомлення повертаються в чергу.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <app-ui-button
+            id="btn-messaging-close-dlq"
+            variant="quiet"
+            (click)="closeDlq()"
+          >
+            Закрити
+          </app-ui-button>
+        </div>
+      </div>
+
+      @if (dlqError()) {
+        <p id="error-messaging-dlq" class="erp-alert erp-alert--error">{{ dlqError() }}</p>
+      }
+
+      @if (isLoadingDlq()) {
+        <div id="loading-messaging-dlq" class="space-y-2">
+          <div class="erp-skeleton h-4 w-1/3"></div>
+          <div class="erp-skeleton h-4 w-2/3"></div>
+        </div>
+      } @else {
+        <div class="erp-table-wrap">
+          <table id="table-messaging-dlq" class="erp-table">
+            <thead class="erp-thead">
+              <tr>
+                <th class="erp-th">Id повідомлення</th>
+                <th class="erp-th">Тип</th>
+                <th class="erp-th">Черга</th>
+                <th class="erp-th">Додано</th>
+                <th class="erp-th">Payload</th>
+                <th class="erp-th">Дії</th>
+              </tr>
+            </thead>
+            <tbody class="erp-tbody">
+              @for (message of dlqMessages(); track message.messageId ?? $index) {
+                <tr class="erp-tr">
+                  <td class="erp-td">{{ orDash(message.messageId) }}</td>
+                  <td class="erp-td">{{ orDash(message.messageType) }}</td>
+                  <td class="erp-td">{{ message.queue }}</td>
+                  <td class="erp-td">{{ dateTime(message.enqueuedAt) }}</td>
+                  <td class="erp-td">
+                    @if (message.payloadPreview) {
+                      <button
+                        type="button"
+                        aria-label="Переглянути payload"
+                        (click)="openPayload(message)"
+                        class="erp-link messaging-preview"
+                        [title]="message.payloadPreview"
+                      >
+                        {{ message.payloadPreview }}
+                      </button>
+                    } @else {
+                      <span class="erp-faint">—</span>
+                    }
+                  </td>
+                  <td class="erp-td">
+                    @if (message.messageId) {
+                      <button
+                        [id]="'btn-messaging-replay-' + message.messageId"
+                        type="button"
+                        [disabled]="replayingId() !== null"
+                        (click)="replay(message)"
+                        class="erp-link erp-link--success disabled:opacity-60"
+                      >
+                        Повторити
+                      </button>
+                      <button
+                        [id]="'btn-messaging-discard-' + message.messageId"
+                        type="button"
+                        [disabled]="replayingId() !== null || isDiscarding()"
+                        (click)="askDiscard(message)"
+                        class="erp-link erp-link--danger ml-3 disabled:opacity-60"
+                      >
+                        Видалити
+                      </button>
+                    } @else {
+                      <span class="erp-faint">—</span>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td id="empty-messaging-dlq" colspan="6" class="erp-empty">
+                    Немає даних для відображення
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<app-ui-modal
+  id="modal-messaging-payload"
+  [(isOpen)]="showPayloadModal"
+  title="Payload повідомлення"
+>
+  <div class="space-y-3">
+    <p class="erp-muted">
+      {{ orDash(payloadTarget()?.messageType) }} ·
+      {{ orDash(payloadTarget()?.messageId) }}
+    </p>
+    <pre id="messaging-payload-json" class="messaging-payload">{{ payloadJson() }}</pre>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-close-messaging-payload"
+        variant="secondary"
+        (click)="showPayloadModal.set(false)"
+      >
+        Закрити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
+
+<app-ui-modal
+  id="modal-messaging-discard"
+  [(isOpen)]="showDiscardModal"
+  title="Видалити повідомлення з DLQ?"
+>
+  <div class="space-y-4">
+    <p class="erp-text">
+      {{ orDash(discardTarget()?.messageType) }} ({{ orDash(discardTarget()?.messageId) }})
+      з черги {{ orDash(discardTarget()?.queue) }}. Повідомлення буде видалено з
+      черги помилок без повторної обробки — дія незворотна.
+    </p>
+    <div class="erp-modal-footer">
+      <app-ui-button
+        id="btn-cancel-messaging-discard"
+        variant="secondary"
+        (click)="showDiscardModal.set(false)"
+      >
+        Скасувати
+      </app-ui-button>
+      <app-ui-button
+        id="btn-confirm-messaging-discard"
+        variant="danger"
+        [isLoading]="isDiscarding()"
+        [disabled]="isDiscarding()"
+        (click)="confirmDiscard()"
+      >
+        Видалити
+      </app-ui-button>
+    </div>
+  </div>
+</app-ui-modal>
