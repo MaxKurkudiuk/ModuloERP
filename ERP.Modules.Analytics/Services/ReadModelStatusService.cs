@@ -1,26 +1,23 @@
-using ERP.Core.Data;
+using ERP.Core.Messaging;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.Analytics.DTOs;
-using ERP.Modules.Inventory.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Analytics.Services;
 
 /// <summary>
 /// Read-model diagnostics (Stage 22, Step 6): row counts, checkpoint state and
-/// the unprojected movement lag for every projection. This is the only read
-/// service that touches a source context - the lag is defined against the
-/// append-only <c>inventory.StockMovements</c> journal. Stage 23 adds the outbox
-/// backlog, because the projections are driven by the events queued there.
+/// the journal delivery backlog. Since Stage 31 Крок 3 this service touches no
+/// source schema — the backlog comes from <see cref="IIntegrationEventJournal"/>
+/// (the Stage 23 journal the projections are driven by), and a growing queue
+/// there explains a lagging read model.
 /// </summary>
 public sealed class ReadModelStatusService(
     AnalyticsDbContext db,
-    InventoryDbContext inventoryDb,
-    CoreDbContext coreDb)
+    IIntegrationEventJournal journal)
 {
     private readonly AnalyticsDbContext _db = db;
-    private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly IIntegrationEventJournal _journal = journal;
 
     public async Task<ReadModelStatusDto> GetStatusAsync(
         CancellationToken cancellationToken = default)
@@ -29,18 +26,13 @@ public sealed class ReadModelStatusService(
             .AsNoTracking()
             .ToDictionaryAsync(c => c.Name, cancellationToken);
 
-        var maxSourceMovementId = await _inventoryDb.StockMovements
-            .MaxAsync(m => (int?)m.Id, cancellationToken) ?? 0;
+        var backlog = await _journal.GetBacklogStatsAsync(cancellationToken);
 
         var outbox = new OutboxBacklogDto
         {
-            Pending = await _coreDb.OutboxMessages
-                .CountAsync(m => m.ProcessedAt == null && m.Retries < m.MaxRetries, cancellationToken),
-            Failed = await _coreDb.OutboxMessages
-                .CountAsync(m => m.ProcessedAt == null && m.Retries >= m.MaxRetries, cancellationToken),
-            LastProcessedAt = await _coreDb.OutboxMessages
-                .Where(m => m.ProcessedAt != null)
-                .MaxAsync(m => m.ProcessedAt, cancellationToken),
+            Pending = backlog.Pending,
+            Failed = backlog.Failed,
+            LastProcessedAt = backlog.LastProcessedAt,
         };
 
         var counts = new Dictionary<string, int>
@@ -66,9 +58,6 @@ public sealed class ReadModelStatusService(
                     && string.IsNullOrWhiteSpace(checkpoint.LastError),
                 LastSuccessAt = checkpoint?.LastSuccessAt,
                 LastError = checkpoint?.LastError,
-                Lag = name == ProjectionNames.StockMovements
-                    ? Math.Max(0, maxSourceMovementId - (checkpoint?.LastSourceId ?? 0))
-                    : null,
             });
         }
 

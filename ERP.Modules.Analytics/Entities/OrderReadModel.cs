@@ -1,11 +1,11 @@
-using ERP.Modules.Sales.Entities;
-
 namespace ERP.Modules.Analytics.Entities;
 
 /// <summary>
 /// Dashboard/analytics projection of a Sales order (Stage 22). Deliberately
 /// does not replace <c>GET /api/orders</c>: Sales keeps read-your-writes, and
-/// this row is refreshed after commit by the projection handlers.
+/// this row is refreshed after commit by the projection handlers. Since
+/// Stage 31 Крок 3 the status is the Analytics-owned enum mirror (same
+/// member names — the stored strings are unchanged).
 /// </summary>
 public class OrderReadModel
 {

@@ -9,10 +9,12 @@ namespace ERP.Modules.Analytics.EventHandlers;
 
 /// <summary>
 /// Projects the item read model when the catalog publishes
-/// <see cref="ItemChangedEvent"/> (Stage 22, Step 4). Item deletion does not
-/// exist yet, so the read row is only ever upserted. The event is published
-/// after the catalog write commits; a projection failure is logged and never
-/// turns the request into an HTTP 500.
+/// <see cref="ItemChangedEvent"/> (Stage 22, Step 4). Since Stage 31 Крок 3
+/// the handler maps the event payload onto a normalized projection record —
+/// the projector reads no source schema. Item deletion does not exist yet,
+/// so the read row is only ever upserted. The event is published after the
+/// catalog write commits; a projection failure is logged and never turns the
+/// request into an HTTP 500.
 /// </summary>
 public class ItemChangedEventHandler(
     IReadModelProjector projector,
@@ -25,13 +27,16 @@ public class ItemChangedEventHandler(
     {
         try
         {
+            var data = new ItemProjectionData(
+                notification.ItemId, notification.Code, notification.Name, notification.BasePrice);
+
             if (options.Value.IsInline)
             {
-                await projector.ProjectItemAsync(notification.ItemId);
+                await projector.ProjectItemAsync(data);
             }
             else
             {
-                queue.TryEnqueue(new ProjectItemJob(notification.ItemId));
+                queue.TryEnqueue(new ProjectItemJob(data));
             }
         }
         catch (Exception ex)

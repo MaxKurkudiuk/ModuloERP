@@ -1,6 +1,7 @@
 using ERP.Core.CQRS;
+using ERP.Core.DTOs;
 using ERP.Modules.Analytics.Data;
-using ERP.Modules.Inventory.DTOs;
+using ERP.Modules.Analytics.DTOs;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,9 @@ namespace ERP.Modules.Analytics.Queries;
 /// Paged stock-movement journal, read from <c>StockMovementReadModels</c>
 /// (Stage 22, Step 5). Filters, ordering and paging are translated to SQL;
 /// <c>Id</c> maps to the source movement id (<c>MovementId</c>), so the
-/// contract is unchanged from the retired Inventory read method.
+/// contract is unchanged from the retired Inventory read method. Since
+/// Stage 31 Крок 3 the filter/result/paging types are the Analytics-owned
+/// mirrors (identical JSON and query-string binding).
 /// </summary>
 public sealed record GetStockMovementsQuery(StockMovementQuery Filter)
     : IQuery<PagedResult<StockMovementDto>>;

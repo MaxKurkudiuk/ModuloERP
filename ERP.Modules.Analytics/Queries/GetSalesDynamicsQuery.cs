@@ -2,7 +2,7 @@ using System.Globalization;
 using ERP.Core.CQRS;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.Analytics.DTOs;
-using ERP.Modules.Sales.Entities;
+using ERP.Modules.Analytics.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 

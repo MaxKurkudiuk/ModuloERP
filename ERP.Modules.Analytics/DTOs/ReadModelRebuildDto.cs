@@ -19,6 +19,9 @@ public class ReadModelRebuildItemDto
     /// <summary>Rows written by this rebuild.</summary>
     public int Rows { get; set; }
 
-    /// <summary>Source rows the projection now mirrors.</summary>
-    public int SourceCount { get; set; }
+    /// <summary>
+    /// Journal rows replayed for this projection (Stage 31 Крок 3: the rebuild
+    /// source is the Stage 23 integration journal, not a source table).
+    /// </summary>
+    public int JournalCount { get; set; }
 }
