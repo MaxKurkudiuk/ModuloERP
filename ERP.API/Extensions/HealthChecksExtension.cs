@@ -30,11 +30,14 @@ public static class HealthChecksExtension
         })
             .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"));
 
-        // Readiness: only the database check decides whether the API can
-        // accept requests.
+        // Readiness: the database check decides whether the API can accept
+        // requests; Stage 30 (Крок 3) adds the broker check, which is only
+        // registered when the bus is enabled (Messaging:Mode != InProcess),
+        // so InProcess deployments keep the database-only verdict.
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
-            Predicate = registration => registration.Name.Contains("db"),
+            Predicate = registration =>
+                registration.Name.Contains("db") || registration.Name.Contains("rabbitmq"),
             ResponseWriter = WriteReportAsJsonAsync,
         })
             .RequireAuthorization(policy => policy.RequireRole("Admin", "Manager"));

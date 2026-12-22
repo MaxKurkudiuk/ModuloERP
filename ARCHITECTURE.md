@@ -8,8 +8,10 @@ This document is generated from the GitNexus knowledge graph for **ModuloERP** (
 at HEAD on 2026-12-07): 779 files, 8,766 nodes, 19,073 edges, 508 clusters, and 395
 execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary. The Stage 29
-sections (observability, deployment and CI) were added manually on 2026-12-21 —
-the knowledge graph does not model Dockerfiles, compose services or workflows.
+sections (observability, deployment and CI) were added manually on 2026-12-21
+and the Stage 30 integration-bus sections on 2026-12-22 — the knowledge graph
+does not model Dockerfiles, compose services, workflows or the RabbitMQ bus
+(see `Docs/ADR/0001-rabbitmq-masstransit.md`).
 
 ## System at a glance
 
@@ -20,6 +22,8 @@ Angular SPA (erp-frontend)
 ERP.API  ── controllers, validation, auth, error mapping, DI composition
         │
         ├── ERP.Core           shared kernel: users, catalog, JWT, events, exceptions
+        ├── ERP.Contracts      integration-event contracts (zero references)
+        ├── ERP.Messaging      MassTransit/RabbitMQ bus: composition root, DLQ admin
         ├── ERP.Modules.Inventory   warehouses, stock, stock-movement journal
         ├── ERP.Modules.Sales       orders, prices, order lifecycle, CRM pricing hooks
         ├── ERP.Modules.CRM         customers, interactions, loyalty, discounts, RFM
@@ -30,11 +34,16 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         │
         ▼
 PostgreSQL 17 — one database, seven source schemas + analytics
+RabbitMQ 4    — integration bus (Stage 30): 14 per-event queues
+                `erp-api-<module>-<event>` + `<queue>_error` DLQs, selected by
+                `Messaging:Mode` (InProcess default / Dual / Broker)
 ```
 
 In development the full stack runs containerized (`docker compose up -d`): the
 nginx-served SPA (`erp_frontend`, :4300) reverse-proxies `/api` same-origin to
-the API container (`erp_api:8080` in-network; host port :5010), and
+the API container (`erp_api:8080` in-network; host port :5010), the RabbitMQ
+broker (`erp_rabbitmq`, :5672/:15672 loopback, Stage 30 — inert under the
+default `Messaging:Mode=InProcess`) backs the integration bus, and
 Prometheus/Grafana/postgres_exporter observe the API and the database.
 See «Deployment and CI» below.
 
@@ -48,7 +57,9 @@ module/project boundaries below are the reliable architectural unit.
 | Area | Location | Owns / responsibility |
 |---|---|---|
 | API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
-| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions |
+| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions, `IEventPublisher` (contract-event journaling) |
+| Integration contracts | `ERP.Contracts/` | 16 integration-event contracts + base envelope; immutable records of primitives and own DTOs only, **zero project/package references** (Stage 30 — future services consume the same contracts) |
+| Integration bus | `ERP.Messaging/` | MassTransit composition root: `AddErpMessaging` (bus only when `Messaging:Mode != InProcess` **and** `RabbitMq:Enabled`), mode-aware outbox contract dispatchers (Bridge/Dual/Bus), Admin queue/DLQ service, RabbitMQ health check |
 | Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events |
 | Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus`); publishes order events |
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
@@ -63,15 +74,22 @@ module/project boundaries below are the reliable architectural unit.
 ### Project dependencies
 
 ```text
-ERP.API       → ERP.Core, Inventory, Sales, CRM, Purchasing, Delivery, Finance, Analytics
-Purchasing    → ERP.Core, Inventory (read-only stock/warehouse checks)
-CRM           → ERP.Core, Sales (read-only reconciliation)
-Delivery      → ERP.Core, Sales (read-only order lookup + delivery mirror via ISalesService)
-Finance       → ERP.Core, Sales
-Analytics     → ERP.Core, Inventory, Sales
-Inventory     → ERP.Core
-Sales         → ERP.Core
+ERP.API       → ERP.Core, ERP.Messaging, Inventory, Sales, CRM, Purchasing, Delivery, Finance, Analytics
+Purchasing    → ERP.Core, ERP.Contracts, Inventory (read-only stock/warehouse checks)
+CRM           → ERP.Core, ERP.Contracts, Sales (read-only reconciliation)
+Delivery      → ERP.Core, ERP.Contracts, Sales (read-only order lookup + delivery mirror via ISalesService)
+Finance       → ERP.Core, ERP.Contracts, Sales
+Analytics     → ERP.Core, ERP.Contracts, Inventory, Sales
+Inventory     → ERP.Core, ERP.Contracts
+Sales         → ERP.Core, ERP.Contracts
+ERP.Messaging → ERP.Core, ERP.Contracts
+ERP.Contracts → (none — zero project/package references)
 ```
+
+Every module references `ERP.Contracts` for event types only; `ERP.Messaging`
+is referenced solely by `ERP.API`, which also hosts the bus composition
+(`MessagingExtension`: per-context EF outbox scaffolding + module consumer
+assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`).
 
 `CRM`, `Finance`, `Delivery`, and `Analytics` are the intentional exceptions to event-only
 coupling: `CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService`
@@ -148,6 +166,12 @@ does not follow.
    points and recomputes LTV/RFM/tier. Failures are logged, not surfaced; missing
    invoices are recoverable with `POST /api/finance/invoices/sync`, and CRM can repair
    its projection with `POST /api/crm/customers/reconcile`.
+
+   Stage 30 note: the post-commit events are contract-shaped — `IEventPublisher`
+   journals them for the bus in every mode, and `Dual` additionally delivers them
+   through RabbitMQ to the module consumers. The in-transaction
+   `OrderCreatedEvent` stock decrement stays on MediatR until the Stage 33
+   reservation saga (MT 8.5.13 collapses `UseBusOutbox` to one bus context).
 
 ### 2. Adjust stock
 
@@ -234,6 +258,9 @@ does not follow.
    `StockMovement` rows with `Reference = "PO-{id}"`.
 4. A filtered unique index on `(Reference, ItemId)` makes the handler idempotent;
    `POST /api/purchasing/orders/{id}/repost` (Admin) re-publishes the event for repair.
+   Like the other post-commit events, `PurchaseOrderReceivedEvent` is contract-shaped
+   and journaled for the bus in every mode (`Dual` also delivers it to the
+   Inventory/Analytics consumers).
 
 ### 8. Serve a read from the Analytics read models
 
@@ -545,6 +572,54 @@ flowchart TB
 - Audit behavior is provided by `LoggingBehavior<,>` plus
   `AuditNotificationPublisher` in `ERP.Core/Behaviors`.
 
+### Integration event bus (Stage 30 — transitional)
+
+Cross-context side effects are moving from direct MediatR handlers to a
+RabbitMQ/MassTransit bus (`Docs/ADR/0001-rabbitmq-masstransit.md`). The
+migration is deliberately transitional: **all 16 cross-context MediatR
+handlers still run** and the default `Messaging:Mode=InProcess`
+(`ERP.API/appsettings.json`) keeps the legacy flow untouched.
+
+- **Projects.** `ERP.Contracts` holds 16 integration-event contracts + a base
+  envelope — immutable records of primitives and own DTOs only, zero
+  project/package references. `ERP.Messaging` is the bus composition root:
+  `AddErpMessaging` registers MassTransit only when `Messaging:Mode !=
+  InProcess` **and** `RabbitMq:Enabled`; the host's `MessagingExtension`
+  feeds it the per-context EF outbox scaffolding and the module consumer
+  assemblies (`AddConsumers`), alongside the Admin queue/DLQ service and the
+  RabbitMQ health check.
+- **Publish side (decision D1).** `IEventPublisher` (ERP.Core) journals every
+  contract event into the Stage 23 journal (`core."OutboxMessages"`) **in
+  every mode**; `OutboxProcessor` (5 s poll) dispatches through the mode-aware
+  `IOutboxContractDispatcher` — `Bridge` (MediatR only, InProcess or the
+  `RabbitMq:Enabled` kill switch), `Dual` (MediatR bridge + bus), `Bus` (bus
+  only). Bus-level `UseBusOutbox` interception is deferred: MassTransit
+  8.5.13 collapses it to one bus context.
+- **Consume side.** 14 MassTransit consumers (`ERP.Modules.*/Consumers/`, one
+  queue each: `erp-api-<module>-<event>`) mirror the legacy handlers' side
+  effects through shared services. Delivery is at-least-once; idempotency is
+  business-level by natural keys (`Invoices.OrderId` check-first;
+  `StockMovements.Reference = ORD-{orderId}`). MessageId-level inbox dedup is
+  deferred to Stage 33+.
+- **Retry and DLQ (Крок 7).** Unified schedule `RetryIntervalsMs =
+  [100…16000]`, circuit breaker (tracking 10 s / active 10 / trip 50 / reset
+  30 s), `ConsumerTimeoutSeconds=30`. Exhausted messages dead-letter to
+  `<queue>_error`; Admin peek/replay/discard runs through
+  `/api/core/messaging/*` and the `/admin/messaging` UI.
+- **Health.** `/health/ready` includes a RabbitMQ check (broker stop → 503
+  Unhealthy; live-verified: messages journaled during the outage were
+  delivered exactly once after recovery).
+- **Tests.** The shared integration suite (385 tests) is pinned to
+  `InProcess` (`TestFixture`); 10 broker tests run against a Testcontainers
+  RabbitMQ with per-class `ServiceName` queue isolation.
+
+The full switchover to `Mode=Broker` — and the removal of the 15
+cross-context handlers (keeping `OrderCreatedEventHandler`) — is deferred to
+**Stage 33** (decision D5, `Docs/plans/2026-12-22-d5-broker-switchover.md`).
+The in-transaction `OrderCreatedEvent` stock decrement stays on MediatR until
+the Stage 33 reservation saga (see the D1 note above). Dev stabilization runs
+in `Dual` via user-secrets; `InProcess` remains the emergency switch.
+
 ### Frontend composition
 
 - Standalone Angular components, `OnPush`, signals, `inject()`, Ukrainian UI text.
@@ -584,13 +659,20 @@ flowchart TB
   `sdk:10.0` → `aspnet:10.0`, published on the dedicated loopback port 5010 —
   no clash with a host-run API on 5001/7001), `erp_frontend`
   (`node:22-alpine` → `nginx:1.30-alpine`; SPA history fallback plus a
-  same-origin reverse proxy `/api` → `erp_api:8080`, so CORS never applies)
-  and the monitoring services. All published ports bind to 127.0.0.1 only.
+  same-origin reverse proxy `/api` → `erp_api:8080`, so CORS never applies),
+  `erp_rabbitmq` (`rabbitmq:4-management-alpine`; AMQP :5672 and Management
+  UI :15672 on loopback, named volume `rabbitmqdata`, healthcheck — Stage 30,
+  inert under the default `Messaging:Mode=InProcess`) and the monitoring
+  services. All published ports bind to 127.0.0.1 only.
 - Configuration is 12-factor: secrets arrive as environment variables
   (`DatabaseSettings__Password` — a literal kept in sync with `erp_db`;
-  `JwtSettings__Secret` via `JWT_SECRET` and `GRAFANA_ADMIN_PASSWORD` —
-  env-overridable dev fallbacks) — none of them are real secrets. The frontend
-  API base is injected at container start into `config.js` from `ERP_API_URL`.
+  `JwtSettings__Secret` via `JWT_SECRET`, `GRAFANA_ADMIN_PASSWORD` and
+  `RABBITMQ_PASSWORD` — env-overridable dev fallbacks; the broker password
+  feeds both `erp_rabbitmq` and the API container's `RabbitMq__Password`,
+  while a host-run API reads the `RabbitMq:Password` user secret) — none of
+  them are real secrets. Local overrides go through `.env` (git-ignored;
+  template: `.env.example`). The frontend API base is injected at container
+  start into `config.js` from `ERP_API_URL`.
 - Migrations stay manual (repo convention): the containers expect an already
   migrated database and never auto-migrate. `*.sh` and `Dockerfile` are pinned
   to LF in `.gitattributes` — a Windows checkout would otherwise embed CRLF

@@ -50,6 +50,33 @@ public class OutboxStatusDto
     public int Processed { get; set; }
     public DateTime? LastProcessedAt { get; set; }
     public DateTime CheckedAt { get; set; }
+
+    /// <summary>
+    /// Per-context MassTransit bus outbox counters (Stage 30, Крок 4). The
+    /// fields above keep describing the Stage 23 journal; this list adds the
+    /// <c>OutboxMessage</c>/<c>OutboxState</c> tables of every publishing
+    /// context. Aggregated at the API level — ERP.Core cannot see module
+    /// contexts.
+    /// </summary>
+    public IReadOnlyList<OutboxContextStatusDto> Contexts { get; set; } = Array.Empty<OutboxContextStatusDto>();
+}
+
+/// <summary>
+/// Delivery counters for one context's MassTransit bus outbox (Stage 30, Крок 4).
+/// MassTransit deletes delivered rows, so <see cref="Pending"/> counts every
+/// remaining <c>OutboxMessage</c> row and <see cref="Failed"/> counts the rows
+/// the delivery cursor passed over without a successful send
+/// (<c>SequenceNumber &lt;= OutboxState.LastSequenceNumber</c>).
+/// <see cref="LastProcessedAt"/> is the newest <c>OutboxState.Delivered</c>
+/// still present in the table — usually null, because delivered outboxes are
+/// cleaned up.
+/// </summary>
+public class OutboxContextStatusDto
+{
+    public string Context { get; set; } = string.Empty;
+    public int Pending { get; set; }
+    public int Failed { get; set; }
+    public DateTime? LastProcessedAt { get; set; }
 }
 
 /// <summary>Result of <c>POST /api/core/outbox/process-now</c>.</summary>

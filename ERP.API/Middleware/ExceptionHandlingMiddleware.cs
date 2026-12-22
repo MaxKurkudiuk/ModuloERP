@@ -1,5 +1,6 @@
 using System.Net;
 using ERP.Core.Exceptions;
+using ERP.Messaging.Admin;
 
 namespace ERP.API.Middleware;
 
@@ -30,6 +31,9 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
                 DuplicateResourceException => (HttpStatusCode.Conflict, "Duplicate resource."),
                 OperationInProgressException => (HttpStatusCode.Conflict, "Operation in progress."),
                 DeliveryApiException => (HttpStatusCode.BadGateway, "Delivery service unavailable."),
+                // Defense in depth: the messaging controller already catches it
+                // and answers 503 with a Ukrainian message (Крок 7).
+                MessagingUnavailableException => (HttpStatusCode.ServiceUnavailable, "Messaging broker unavailable."),
                 KeyNotFoundException => (HttpStatusCode.NotFound, "Resource not found."),
                 InvalidOperationException => (HttpStatusCode.BadRequest, "Invalid operation."),
                 _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred."),

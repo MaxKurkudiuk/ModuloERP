@@ -10,6 +10,10 @@ public static class InventoryExtension
     {
         builder.Services.AddScoped<IInventoryService, InventoryService>();
         builder.Services.AddScoped<IStockMovementExportService, StockMovementExportService>();
+        // Stage 30 (Крок 5): stock write services shared by the legacy MediatR
+        // handlers and the integration consumers.
+        builder.Services.AddScoped<IStockReceiptService, StockReceiptService>();
+        builder.Services.AddScoped<IStockReturnService, StockReturnService>();
         builder.Services.AddValidatorsFromAssemblyContaining<CreateWarehouseValidator>();
     }
 }

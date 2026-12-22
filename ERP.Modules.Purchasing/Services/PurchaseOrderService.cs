@@ -1,6 +1,7 @@
+using ERP.Contracts.Purchasing;
 using ERP.Core.Data;
-using ERP.Core.Events;
 using ERP.Core.Exceptions;
+using ERP.Core.Messaging;
 using ERP.Core.Services;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
@@ -22,13 +23,13 @@ public class PurchaseOrderService(
     PurchasingDbContext purchasingDb,
     CoreDbContext coreDb,
     InventoryDbContext inventoryDb,
-    IOutbox outbox,
+    IEventPublisher publisher,
     ILogger<PurchaseOrderService> logger) : IPurchaseOrderService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly IOutbox _outbox = outbox;
+    private readonly IEventPublisher _publisher = publisher;
     private readonly ILogger<PurchaseOrderService> _logger = logger;
 
     // Allowed transitions (terminal: Received, Cancelled).
@@ -278,33 +279,34 @@ public class PurchaseOrderService(
         return await GetOrderAsync(id);
     }
 
+    // Stage 20 + 30 Крок 6: the contract is journaled through IEventPublisher
+    // (decision D1); OccurredAt carries the receipt moment the legacy
+    // ReceivedAt used to name.
     private async Task PublishReceivedAsync(PurchaseOrder order, DateTime receivedAt, string receivedBy)
     {
         try
         {
-            await _outbox.EnqueueAsync(
-                typeof(PurchaseOrderReceivedEvent).FullName!,
-                new PurchaseOrderReceivedEvent
+            await _publisher.PublishAsync(new PurchaseOrderReceivedIntegrationEvent
+            {
+                PurchaseOrderId = order.Id,
+                Number = order.Number,
+                WarehouseId = order.WarehouseId,
+                ReceivedBy = NormalizeActor(receivedBy),
+                OccurredAt = receivedAt,
+                Items = order.Items.Select(i => new PurchaseOrderReceivedItem
                 {
-                    PurchaseOrderId = order.Id,
-                    Number = order.Number,
-                    WarehouseId = order.WarehouseId,
-                    ReceivedBy = NormalizeActor(receivedBy),
-                    ReceivedAt = receivedAt,
-                    Items = order.Items.Select(i => new PurchaseOrderReceivedItem
-                    {
-                        ItemId = i.ItemId,
-                        Quantity = i.Quantity,
-                        UnitCost = i.UnitCost,
-                        Currency = order.Currency,
-                    }).ToList(),
-                });
+                    ItemId = i.ItemId,
+                    Quantity = i.Quantity,
+                    UnitCost = i.UnitCost,
+                    Currency = order.Currency,
+                }).ToList(),
+            });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(
                 ex,
-                "Failed to enqueue PurchaseOrderReceivedEvent for {Number}. " +
+                "Failed to publish PurchaseOrderReceivedIntegrationEvent for {Number}. " +
                 "Stock can be posted via POST /api/purchasing/orders/{OrderId}/repost.",
                 order.Number,
                 order.Id);

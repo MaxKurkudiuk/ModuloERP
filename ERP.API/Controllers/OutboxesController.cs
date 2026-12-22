@@ -1,3 +1,4 @@
+using ERP.API.Services;
 using ERP.Core.DTOs;
 using ERP.Core.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -14,9 +15,12 @@ namespace ERP.API.Controllers;
 [ApiController]
 [Route("api/core/outbox")]
 [Authorize(Roles = "Admin")]
-public class OutboxesController(IOutboxAdminService outbox) : ControllerBase
+public class OutboxesController(
+    IOutboxAdminService outbox,
+    IBusOutboxStatusService busOutbox) : ControllerBase
 {
     private readonly IOutboxAdminService _outbox = outbox;
+    private readonly IBusOutboxStatusService _busOutbox = busOutbox;
 
     /// <summary>Paged messages, newest first; <c>processed</c> filters the state.</summary>
     [HttpGet]
@@ -24,10 +28,18 @@ public class OutboxesController(IOutboxAdminService outbox) : ControllerBase
         [FromQuery] OutboxQuery query, CancellationToken cancellationToken)
         => Ok(await _outbox.GetMessagesAsync(query, cancellationToken));
 
-    /// <summary>Pending, failed and processed counters plus the last successful publish.</summary>
+    /// <summary>
+    /// Pending, failed and processed counters plus the last successful publish
+    /// for the Stage 23 journal, and — since Stage 30 Крок 4 — the per-context
+    /// MassTransit bus outbox counters under <c>contexts</c>.
+    /// </summary>
     [HttpGet("status")]
     public async Task<ActionResult<OutboxStatusDto>> GetStatus(CancellationToken cancellationToken)
-        => Ok(await _outbox.GetStatusAsync(cancellationToken));
+    {
+        var status = await _outbox.GetStatusAsync(cancellationToken);
+        status.Contexts = await _busOutbox.GetContextStatusAsync(cancellationToken);
+        return Ok(status);
+    }
 
     /// <summary>Requeues one row; a processed row is replayed (consumers are idempotent).</summary>
     [HttpPost("{id:guid}/retry")]

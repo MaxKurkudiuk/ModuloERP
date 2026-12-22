@@ -9,6 +9,8 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
     <PackageReference Include="MediatR" Version="14.2.0" />
+    <!-- Stage 30 (Крок 4): bus outbox entities in the EF model (OnModelCreating). -->
+    <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.13" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -20,6 +22,10 @@
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
     <!-- Read-only: purchasing validates warehouses/stock but never writes to inventory. -->
     <ProjectReference Include="..\ERP.Modules.Inventory\ERP.Modules.Inventory.csproj" />
+    <!-- Stage 30 Крок 6: PurchaseOrderService publishes the received fact as
+         a contract; keep the direct reference explicit (ERP.Contracts stays
+         dependency-free). -->
+    <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

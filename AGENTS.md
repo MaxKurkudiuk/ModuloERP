@@ -13,6 +13,11 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   exception type).
 - `ERP.Core` — shared kernel: `CoreDbContext` (`core` schema: users + catalog
   `Items`), JWT, shared MediatR events/behaviors, DTOs, exceptions.
+- `ERP.Contracts` — integration-event contracts (Stage 30): immutable records of
+  primitives and own DTOs only, zero package/project references.
+- `ERP.Messaging` — MassTransit + RabbitMQ composition root (Stage 30 Крок 3):
+  `AddErpMessaging` registers the bus only when `Messaging:Mode != InProcess` and
+  `RabbitMq:Enabled`; MassTransit is pinned to the last Apache-2.0 line (8.5.x).
 - `ERP.Modules.Inventory` (`inventory`), `ERP.Modules.Sales` (`sales`),
   `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only, no DbContext).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a
@@ -39,6 +44,8 @@ from `DatabaseSettings:Password` and throws at startup if that key is missing. T
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
 Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
 containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
+since Stage 30 Крок 1 it also runs the RabbitMQ broker `erp_rabbitmq` (AMQP 5672,
+Management UI 15672 — inert until MassTransit lands in Крок 3);
 use `docker compose up -d erp_db` for the database alone.
 
 Apply all eight contexts (migrations are per context; the dev DB is never auto-migrated).
@@ -87,6 +94,7 @@ npx ng build
 Backend integration tests need Docker running. Frontend tests use Vitest through
 `ng test` (not Karma). `.github/workflows/ci.yml` (Stage 29 Крок 4) runs build/test/
 docker-build on push and pull requests to `master`; there is still no lint script.
+Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or scripts.
 
 ## Data and API gotchas
 
@@ -103,6 +111,9 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
   `scripts/seed-test-users.ps1` creates the three role accounts and prints this SQL.
 - Integration tests migrate their own throwaway container, so they do **not** catch a
   missing dev-database migration (symptom: HTTP 500 `42703: column ... does not exist`).
+- Any entity, DbContext, configuration, migration, or raw-SQL change goes through the
+  `db-migrations` subagent review before committing; then apply the new migration to the
+  dev DB using the commands above.
 
 ## Event flow (easy to break)
 
@@ -115,6 +126,9 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
 - A new `INotificationHandler` is only discovered if its assembly is registered in
   `ConfigureMediatR` (`ERP.API/Extensions/MediatRExtension.cs`). New modules need an
   `AssemblyMarker` class for this.
+- Changes to `ERP.Contracts`, publishers/consumers, outbox/MassTransit wiring, DI
+  registrations, or CQRS read models require the `architect` subagent review before
+  committing (alongside `review` and `security` where relevant).
 
 ## Adding a module
 
@@ -124,9 +138,12 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
 3. Register the context in `DbContextExtension`, add an `XExtension.ConfigureX()` called
    from `Program.cs`, and register validators via `AddValidatorsFromAssemblyContaining`.
 4. Add `AssemblyMarker` and register the assembly in `ConfigureMediatR`.
-5. Add HTTP tests to `ERP.IntegrationTests` and follow the existing test data-isolation
-   patterns. `README.md` still shows Finance as a hypothetical new-module example;
-   Finance already exists — use it as a reference rather than duplicating it.
+5. Add HTTP tests to `ERP.IntegrationTests` (or delegate them to the `test-writer`
+   subagent) and follow the existing test data-isolation patterns. `README.md` still
+   shows Finance as a hypothetical new-module example; Finance already exists — use it as
+   a reference rather than duplicating it.
+6. Add the new csproj to the root `Dockerfile` restore-cache COPY list, then run the
+   `db-migrations`, `architect`, `devops`, and `security` subagents on the change.
 
 ## Testing quirks
 
@@ -135,6 +152,8 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
   deltas, not absolute counts.
 - `TestFixture` sets both the container connection string and `DatabaseSettings:Password`;
   self-registered test users are approved through `ActivateUserAsync`, not an admin UI.
+- Delegate writing new HTTP integration tests or colocated Vitest specs to the
+  `test-writer` subagent; it follows these isolation rules and edits only test files.
 - Stages 20–29 in `Docs/Stages` are plans, not implemented behavior; current code goes
   through Stage 19.
 
@@ -145,15 +164,52 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
 - Go through `ApiService` (`core/services/api.service.ts`), not raw `HttpClient`.
 - Feature routes are lazy and mounted under the `authGuard`ed `AppLayout`; specs are
   colocated as `*.spec.ts`.
+- After changes under `erp-frontend/`, run the `frontend` subagent before committing;
+  delegate new/updated specs to `test-writer`.
+
+## Subagents (`.opencode/opencode.jsonc`)
+
+Use the configured subagents at these points. Reviewers (`review`, `security`, `frontend`,
+`db-migrations`, `architect`, `devops`) are read-only. Workers (`test-writer`,
+`docs-keeper`) may edit only their owned files: `test-writer` → `*.spec.ts` and
+`ERP.IntegrationTests/`; `docs-keeper` → `Docs/`, `README.md`, `README.ua.md`,
+`ERP.API.http`, `ARCHITECTURE.md`. Neither touches production code or commits.
+
+| Subagent | Call it after / when | Focus |
+| --- | --- | --- |
+| `review` | Every completed plan step, before preparing commits | General backend/code review |
+| `security` | Auth/permissions, input handling, secrets, events/queues, new endpoints or infra changes | Security audit |
+| `frontend` | Any change under `erp-frontend/` | Angular 21, `erp-*` design system, HTML-`id`s, Vitest |
+| `db-migrations` | Any entity, DbContext, configuration, migration, or raw-SQL change | EF migrations, PostgreSQL schema, backfill |
+| `architect` | `ERP.Contracts`, events/consumers/publishers, outbox/MassTransit, DI registrations, a new module, CQRS read models | Module boundaries, event invariants, lifetimes |
+| `devops` | `Dockerfile`, `docker-compose.yml`, CI, nginx, Prometheus/Grafana, health checks, `scripts/`, or a new project in the solution | Infra, secrets hygiene, restore COPY list |
+| `test-writer` | Adding/updating HTTP integration tests or colocated Vitest specs | Writes tests only |
+| `docs-keeper` | Updating `Docs/STATE.md`, stage-plan checkboxes, READMEs, `ERP.API.http`, `ARCHITECTURE.md` | Updates docs only |
+
+Invocation policy (token-efficient):
+- `review` is the only always-on reviewer. Add at most two domain reviewers per step, and only
+  for the areas the diff actually touches. Mandatory triggers: `frontend` for `erp-frontend/`,
+  `db-migrations` for entities/schema/migrations/raw SQL, `architect` for
+  contracts/events/DI/new module, `devops` for Docker/CI/infra/new csproj, `security` for
+  auth/input/secrets/queues.
+- Skip subagents for trivial changes (typos, comments, formatting) and read-only questions.
+- Give each subagent a narrow scope (specific files/module/step), not the whole repository
+  diff: every subagent starts with fresh context and pays a fixed cost per call.
+- When reading `Docs/STATE.md`, read only `Current work` plus the current-stage section; use
+  grep for the rest. Do the same for `AGENTS.md`: only the relevant sections.
+- `docs-keeper` and `devops` run on a lighter local model; do not route reasoning-heavy
+  reviews there.
 
 ## Commits
 
 - **Do not commit without explicit approval.** Prepare the change, summarize exactly what
   will go into the commit, and wait for the user's go-ahead before running `git commit`.
   This applies to every commit, including docs-only and "obvious" ones.
-- **Run the review subagent before committing a completed plan step.** When a step from
-  `Docs/Stages/` is fully implemented, launch the `review` subagent on the changes and
-  address its findings before preparing the commits.
+- **Run `review` and the domain subagents for the touched areas before committing a completed plan step.** When a step from
+  `Docs/Stages/` is fully implemented, launch the `review` subagent on the changes plus
+  `frontend` (if `erp-frontend/` changed), `db-migrations` (schema/migrations/raw SQL),
+  `architect` (contracts/events/DI/new module), and `devops` (Docker/CI/infra/new project),
+  and address their findings before preparing the commits.
 - **Break large changes into small, logical commits — at most 5–10 files per commit.**
   If a task touches more files, split it by layer or concern (e.g. entity + configuration,
   service, controller, tests, docs) and land each slice as its own commit so every commit
@@ -164,6 +220,9 @@ docker-build on push and pull requests to `master`; there is still no lint scrip
 ## Session handoff
 - Check `Docs/STATE.md` at the start of a session if continuing an in-progress stage.
 - Before ending a session on a multi-step task, update `Docs/STATE.md` with completed items, modified files, and the next step.
+- Delegate documentation updates (`Docs/STATE.md`, stage-plan checkboxes, `README.md` +
+  `README.ua.md`, `ERP.API.http`, `ARCHITECTURE.md`) to the `docs-keeper` subagent; check
+  its diff to confirm only those files changed.
 
 ## Agent working style
 

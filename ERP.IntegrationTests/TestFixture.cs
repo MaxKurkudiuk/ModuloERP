@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
+using Testcontainers.RabbitMq;
 
 namespace ERP.IntegrationTests;
 
@@ -35,11 +36,47 @@ public class TestFixture : IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17-alpine")
         .WithDatabase("erp_test_db")
         .WithUsername("erp_test")
-        .WithPassword("erp_test_password")
+        .WithPassword(TestDbPassword)
         .Build();
+
+    /// <summary>
+    /// Stage 30 Крок 7: shared RabbitMQ broker for the messaging test classes.
+    /// Publish/consume classes share it (queue isolation comes from the unique
+    /// RabbitMq:ServiceName prefix each class configures); the retry/health
+    /// suites build their own buses or dedicated containers.
+    /// </summary>
+    private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder(RabbitMqImage)
+        .WithUsername(RabbitMqTestUsername)
+        .WithPassword(RabbitMqTestPassword)
+        // The builder maps AMQP (5672) by default; the management plugin port
+        // must be bound explicitly (Крок 7 admin endpoints read it). The
+        // (port, assignRandomHostPort) overload — the (hostPort, containerPort)
+        // overload has the arguments the other way around.
+        .WithPortBinding(15672, assignRandomHostPort: true)
+        .Build();
+
+    /// <summary>Same image as the compose broker; the management plugin backs
+    /// the Крок 7 admin endpoints' Management API reads.</summary>
+    public const string RabbitMqImage = "rabbitmq:4-management-alpine";
+    public const string RabbitMqTestUsername = "erp_test";
+    public const string RabbitMqTestPassword = "erp_test_password";
+    public const string TestDbPassword = "erp_test_password";
+
+    public RabbitMqContainer RabbitMq => _rabbitMq;
+    public string RabbitMqHost => _rabbitMq.Hostname;
+    public int RabbitMqAmqpPort => _rabbitMq.GetMappedPublicPort(5672);
+    public int RabbitMqManagementPort => _rabbitMq.GetMappedPublicPort(15672);
 
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
+
+    /// <summary>
+    /// Container connection string, for tests that build their own host instead
+    /// of the shared <see cref="Factory"/> (Stage 30 Крок 4: the bus outbox
+    /// rollback test needs a bus-configured context, which the default
+    /// InProcess factory does not register).
+    /// </summary>
+    public string ConnectionString => _db.GetConnectionString();
 
     /// <summary>
     /// Stage 28: local carrier API stub. Tests must never reach the real
@@ -59,6 +96,9 @@ public class TestFixture : IAsyncLifetime
         // Must be up before the factory reads the Delivery:* / Fiscal:* BaseUrls.
         await DeliveryStub.StartAsync();
         await FiscalStub.StartAsync();
+        // Stage 30 Крок 7: the broker backs the messaging test classes; the
+        // InProcess suites never touch it.
+        await _rabbitMq.StartAsync();
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -66,7 +106,7 @@ public class TestFixture : IAsyncLifetime
             // NOTE: ConfigureDbContext overwrites the connection-string password with
             // DatabaseSettings:Password, so the container password must be set here too.
             builder.UseSetting("ConnectionStrings:DefaultConnection", _db.GetConnectionString());
-            builder.UseSetting("DatabaseSettings:Password", "erp_test_password");
+            builder.UseSetting("DatabaseSettings:Password", TestDbPassword);
             builder.UseSetting("JwtSettings:Secret", "integration-test-secret-min-32-chars-000000");
             builder.UseSetting("JwtSettings:Issuer", "ModuloERP.API");
             builder.UseSetting("JwtSettings:Audience", "ModuloERP.Angular");
@@ -93,6 +133,13 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("Fiscal:ActiveProvider", "Checkbox");
             builder.UseSetting("Fiscal:Checkbox:BaseUrl", FiscalStub.Url);
             builder.UseSetting("Fiscal:Checkbox:ApiKey", "test-fiscal-key");
+
+            // D5: the shared suite must stay on the MediatR flow regardless of a
+            // developer's dev-stabilization override in ERP.API user secrets
+            // (WebApplicationFactory runs in Development and loads them).
+            builder.UseSetting("Messaging:Mode", "InProcess");
+            builder.UseSetting("Messaging:OutboxEnabled", "false");
+            builder.UseSetting("RabbitMq:Enabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.
@@ -155,6 +202,7 @@ public class TestFixture : IAsyncLifetime
         await Factory.DisposeAsync();
         await DeliveryStub.DisposeAsync();
         await FiscalStub.DisposeAsync();
+        await _rabbitMq.DisposeAsync();
         await _db.DisposeAsync();
     }
 

@@ -365,3 +365,6 @@ FodyWeavers.xsd
 
 # Local scratch material (interview prep, notes, exports)
 /temp/
+
+# Local environment overrides for docker compose (secrets — never commit)
+.env

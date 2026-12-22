@@ -1,4 +1,5 @@
 using ERP.Modules.Inventory.Entities;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Inventory.Data;
@@ -23,5 +24,8 @@ public class InventoryDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("inventory");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(InventoryDbContext).Assembly);
+
+        // Stage 30 (Крок 4): MassTransit bus outbox entities in the inventory schema.
+        modelBuilder.AddTransactionalOutboxEntities();
     }
 }

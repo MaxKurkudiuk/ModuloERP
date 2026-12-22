@@ -1,4 +1,5 @@
 using ERP.Modules.Finance.Entities;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Finance.Data;
@@ -20,5 +21,8 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("finance");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(FinanceDbContext).Assembly);
+
+        // Stage 30 (Крок 4): MassTransit bus outbox entities in the finance schema.
+        modelBuilder.AddTransactionalOutboxEntities();
     }
 }

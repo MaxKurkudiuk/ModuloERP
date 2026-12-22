@@ -22,6 +22,12 @@ builder.ConfigureDelivery();
 builder.ConfigureMediatR();
 builder.ConfigureHealthChecks();
 
+// Stage 30 (Крок 3–4): the integration bus plus the per-context EF outbox
+// scaffolding and status service. MassTransit + RabbitMQ register only when
+// Messaging:Mode != InProcess and RabbitMq:Enabled — the default keeps the
+// MediatR-only flow (and the integration tests) untouched.
+builder.ConfigureMessaging();
+
 // CORS for the Angular dev server. Without this, browsers block all
 // cross-origin API calls from http://localhost:4200 (different port = different origin).
 builder.Services.AddCors(options =>

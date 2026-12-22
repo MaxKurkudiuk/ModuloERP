@@ -1,7 +1,8 @@
+using ERP.Contracts.Core;
 using ERP.Core.Data;
 using ERP.Core.DTOs;
 using ERP.Core.Entities;
-using ERP.Core.Events;
+using ERP.Core.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -15,11 +16,11 @@ public interface ICatalogService
 
 public class CatalogService(
     CoreDbContext db,
-    IOutbox outbox,
+    IEventPublisher publisher,
     ILogger<CatalogService> logger) : ICatalogService
 {
     private readonly CoreDbContext _db = db;
-    private readonly IOutbox _outbox = outbox;
+    private readonly IEventPublisher _publisher = publisher;
     private readonly ILogger<CatalogService> _logger = logger;
 
     public async Task<IReadOnlyList<CatalogItemDto>> GetItemsAsync()
@@ -51,12 +52,14 @@ public class CatalogService(
         _db.Items.Add(item);
         await _db.SaveChangesAsync();
 
-        // Stage 23: the item is already committed, so an enqueue failure must
-        // not turn a successful create into a 500. The processor delivers the
-        // event; Analytics can still rebuild a lost projection.
+        // Stage 23 + 30 Крок 6: the item is already committed, so a publish
+        // failure must not turn a successful create into a 500. The contract
+        // goes through IEventPublisher (decision D1: journaled in every mode);
+        // the processor delivers it, and Analytics can still rebuild a lost
+        // projection.
         try
         {
-            await _outbox.EnqueueAsync(typeof(ItemChangedEvent).FullName!, new ItemChangedEvent
+            await _publisher.PublishAsync(new ItemChangedIntegrationEvent
             {
                 ItemId = item.Id,
                 Code = item.Code,
@@ -70,7 +73,7 @@ public class CatalogService(
         {
             _logger.LogWarning(
                 ex,
-                "Failed to enqueue ItemChangedEvent for item {ItemId}. " +
+                "Failed to publish ItemChangedIntegrationEvent for item {ItemId}. " +
                 "The read model can be rebuilt later.",
                 item.Id);
         }

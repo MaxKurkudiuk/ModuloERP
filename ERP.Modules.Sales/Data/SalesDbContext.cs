@@ -1,4 +1,5 @@
 using ERP.Modules.Sales.Entities;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.Sales.Data;
@@ -22,5 +23,8 @@ public class SalesDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("sales");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SalesDbContext).Assembly);
+
+        // Stage 30 (Крок 4): MassTransit bus outbox entities in the sales schema.
+        modelBuilder.AddTransactionalOutboxEntities();
     }
 }

@@ -4,6 +4,12 @@
 
 > **Стан на старт (після Stage 32):** `ERP.Gateway` працює, Inventory-сервіс має власну БД і споживає події замовлень. Sales досі в монолозі: `SalesService.CreateOrderAsync` відкриває транзакцію, зберігає `Order`/`OrderItem`, публікує `OrderCreatedEvent` (Inventory списує залишок синхронно/через подію), потім `OrderCommittedEvent` (Finance виставляє інвойс). `PaymentStatus` оновлюється Sales-консьюмером подій Finance (Stage 31).
 
+> **📌 Вхідні зобов'язання з Stage 30 (рішення D5, 2026-12-22):** цей етап несе Фазу 2
+> плану `Docs/plans/2026-12-22-d5-broker-switchover.md` — перемикання `Messaging:Mode=Broker`,
+> видалення 15 міжконтекстних MediatR-хендлерів і доля `InProcess`. Виконувати після того,
+> як сага (Крок 2–3) прибере in-tx `ERP.Modules.Inventory/EventHandlers/OrderCreatedEventHandler.cs`.
+> Деталі та чек-лист — у секції «🔁 Вхідні зобов'язання Stage 30 — D5 Phase 2».
+
 ---
 
 ## 🧭 Ключові рішення етапу
@@ -105,6 +111,25 @@
 * [ ] Після стабілізації — вимкнути Sales-контролери в монолозі; код лишається до Stage 38.
 * [ ] Reconciliation-job: порівнює `Orders` у `erp_sales` і `sales`-схемі моноліту за період cutover; алерт на розбіжність.
 
+## 🔁 Вхідні зобов'язання Stage 30 — D5 Phase 2
+
+Деталі та повний чек-лист: `Docs/plans/2026-12-22-d5-broker-switchover.md` (Фаза 2,
+Stage 33). Рішення D5 ухвалено 2026-12-22 — варіант B+C (див. D5-нотатку в плані Stage 30).
+
+* [ ] Передумова: reservation saga (Крок 2–3) замінює in-tx списання стоку —
+      legacy-хендлер `ERP.Modules.Inventory/EventHandlers/OrderCreatedEventHandler.cs`
+      більше не потрібен.
+* [ ] Drain журналу: усі рядки `core."OutboxMessages"` мають `ProcessedAt IS NOT NULL`
+      (перевірка через `/admin/outbox`).
+* [ ] Дефолт `Messaging:Mode = Broker` у `ERP.API/appsettings.json`.
+* [ ] Видалити 15 міжконтекстних MediatR-хендлерів (`ERP.Modules.*/EventHandlers/`;
+      перелік — у плані D5).
+* [ ] Вирішити долю `InProcess` (видалити чи лишити kill-switch) і стратегію
+      інтеграційного сюїту без MediatR-хендлерів (відкрите питання в плані D5).
+* [ ] Dev-перевірка в `Broker`: `[Audit]` лише broker-half, side effects рівно один раз,
+      `/admin/messaging`, `/health/ready`; оновити D5-чекбокс у плані Stage 30,
+      `STATE.md`, `ARCHITECTURE.md`.
+
 ---
 
 ## 🧪 План тестів
@@ -156,4 +181,6 @@
 * [ ] Повторна доставка будь-якої події не створює дублів замовлень/рухів/інвойсів.
 * [ ] Оплата/сторно інвойсу синхронізують `PaymentStatus` через події; залишки не змінюються.
 * [ ] UI «Продажі» працює через gateway без змін; є прапорець відкату.
+* [ ] Stage 30 D5 Phase 2 виконано (Mode=Broker дефолт, 15 хендлерів видалено,
+      доля InProcess/сюїту вирішена) або свідомо перевідкладено з записаним рішенням.
 * [ ] Усі тести (сага, конкурентність, паритет) зелені; README/ADR оновлені.

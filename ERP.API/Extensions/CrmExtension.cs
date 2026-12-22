@@ -29,6 +29,9 @@ public static class CrmExtension
         builder.Services.AddScoped<ICustomerOrderProjection, CustomerOrderProjection>();
         builder.Services.AddScoped<ICustomerMetricsService, CustomerMetricsService>();
         builder.Services.AddScoped<ICustomerReconciliationService, CustomerReconciliationService>();
+        // Stage 30 (Крок 5): order-event projection shared by the legacy MediatR
+        // handlers and the integration consumers.
+        builder.Services.AddScoped<IOrderEventService, OrderEventService>();
 
         // Registered unconditionally; no-ops unless Crm:SegmentRefreshEnabled is true.
         builder.Services.AddHostedService<CrmMetricsBackgroundService>();

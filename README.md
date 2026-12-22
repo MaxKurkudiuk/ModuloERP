@@ -4,7 +4,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-29 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes) and outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons, Nova Poshta / Ukrposhta carrier integration (ТТН creation, tracking sync/sweep, order delivery mirror) and ПРРО fiscalization (Checkbox / Вчасно.Каса receipts issued on the committed `Paid` transition) with `/delivery` and `/fiscal` frontend pages; Stage 29 adds `/health*` endpoints (Admin/Manager), an anonymous `/metrics` (prometheus-net), containerized `erp_api` + `erp_frontend` (nginx same-origin proxy, runtime `config.js` injection), the Prometheus + Grafana + postgres_exporter monitoring stack with a provisioned «ERP Monitoring» dashboard, and the GitHub Actions CI workflow — backend still in-process, with no external broker until the Stage 30–38 migration).
+> **Status:** Stages 1-29 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes), outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup) and RabbitMQ queue/DLQ monitoring (`/admin/messaging`: queue depths via the Management API, DLQ peek/replay/discard), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons, Nova Poshta / Ukrposhta carrier integration (ТТН creation, tracking sync/sweep, order delivery mirror) and ПРРО fiscalization (Checkbox / Вчасно.Каса receipts issued on the committed `Paid` transition) with `/delivery` and `/fiscal` frontend pages; Stage 29 adds `/health*` endpoints (Admin/Manager), an anonymous `/metrics` (prometheus-net), containerized `erp_api` + `erp_frontend` (nginx same-origin proxy, runtime `config.js` injection), the Prometheus + Grafana + postgres_exporter monitoring stack with a provisioned «ERP Monitoring» dashboard, and the GitHub Actions CI workflow — backend defaults to the in-process mode (`Messaging:Mode=InProcess`); the Stage 30 RabbitMQ broker is already part of the dev stack and the Admin queue/DLQ endpoints talk to it, while the full event-flow switchover is planned across Stages 30–38).
 
 ## Tech Stack
 
@@ -53,7 +53,7 @@ ModuloERP/
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # ERP.API container image: multi-stage SDK → aspnet:10.0 (Stage 29)
-├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29)
+├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + RabbitMQ broker erp_rabbitmq (Stage 30)
 ├── .github/workflows/ci.yml # CI: build / test / docker-build on push + PR to master (Stage 29)
 ├── prometheus/prometheus.yml # Prometheus scrape config: erp_api /metrics + postgres_exporter (Stage 29)
 ├── grafana/provisioning/    # Auto-provisioned Grafana datasource + «ERP Monitoring» dashboard (Stage 29)
@@ -185,6 +185,13 @@ the pages. The API is the hard boundary — every endpoint used here is
   already-processed rows), «Обробити зараз» and «Очистити оброблені» (N days, `0` = all) reuse
   the Stage 23 endpoints. There is no auto-refresh — the page reloads on demand and after every
   action.
+- **`/admin/messaging`** — RabbitMQ queue monitor (Stage 30): queue depths (ready/unacked/
+  consumers) and a DLQ/working badge from the Management API; the DLQ message panel opens for
+  `_error` queues only — peeking a working queue over AMQP would compete with its consumers.
+  The payload opens in a pretty-printed modal, replay runs as a direct action with a toast
+  carrying the backend's Ukrainian text, and discard goes through a confirmation modal. Broker
+  failures surface verbatim (Ukrainian 503/404 texts). No auto-refresh — the page reloads on
+  demand and after every action.
 
 ### Sales order create UX (`/sales/create`, Stage 26)
 
@@ -311,7 +318,7 @@ stubbed in tests with loopback `HttpListener` servers, never the real services:
 
 - .NET 10 SDK (includes `dotnet-ef` global tool: `dotnet tool install --global dotnet-ef`)
 - Node.js + Angular CLI 21 (`npm i -g @angular/cli`)
-- Docker Compose (PostgreSQL + the containerized API/frontend/monitoring stack)
+- Docker Compose (PostgreSQL + the containerized API/frontend/monitoring stack + RabbitMQ broker)
 
 ### 1. Start the database
 
@@ -425,16 +432,17 @@ dotnet test ERP.IntegrationTests
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
 
-### 7. Containerized stack & monitoring (Stage 29)
+### 7. Containerized stack & monitoring (Stage 29 + 30)
 
 ```bash
-docker compose up -d   # erp_db + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
 - **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with a host-run API (5001/7001). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
 - **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_api:8080`, so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
 - **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics` (anonymous endpoint) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
 - **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
+- **RabbitMQ** (Stage 30 Крок 1) — `http://localhost:15672` (Management UI): sign in as `erp` / `erp_dev_password` (dev fallback — override via the `RABBITMQ_PASSWORD` environment variable or a `.env` file; see `.env.example`). AMQP on host port `5672`. The MassTransit wiring has landed (Stage 30 Крок 3–6): `ERP.Messaging` runs the bus per `Messaging:Mode` — the default `InProcess` (and the `RabbitMq:Enabled` kill switch) keeps the MediatR-only flow untouched, while `Dual`/`Broker` add RabbitMQ publishing/consuming on top of the Stage 23 outbox journal. Queue/DLQ monitoring and dead-letter recovery are Admin-only (`/api/core/messaging/*`, Крок 7). Broker-only data reset: `docker compose down rabbitmq`, `docker volume rm modularerp_rabbitmqdata`, `docker compose up -d rabbitmq`; `docker compose down -v` resets every volume (PostgreSQL, RabbitMQ, Grafana and Prometheus included).
 - The API health endpoints (`/health`, `/health/ready`, `/health/live` — Admin/Manager) and `/metrics` (anonymous) are documented with examples in `ERP.API.http`.
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
@@ -477,6 +485,10 @@ Base URL: `http://localhost:5001`
 | POST | `/api/core/outbox/{id}/retry` | Admin | Requeue one row (clears `ProcessedAt`/`Error`/`Retries`); replaying a processed row is safe because consumers are idempotent; 404 for an unknown id |
 | POST | `/api/core/outbox/process-now` | Admin | Run one `OutboxProcessor` cycle immediately; returns `attempted` |
 | DELETE | `/api/core/outbox/processed?olderThanDays=7` | Admin | Delete processed rows older than N days (`0` = all; negative → 400) |
+| GET | `/api/core/messaging/queues` | Admin | Every queue in the vhost with `ready`/`unacked` depth, consumer count and an `isErrorQueue` flag (RabbitMQ Management API); broker unreachable → 503 |
+| GET | `/api/core/messaging/dlq?queue=` | Admin | Non-destructive peek of one queue (typically an `_error` DLQ; held messages are requeued); missing `queue` → 400, unknown queue → 404 |
+| POST | `/api/core/messaging/dlq/{id}/replay` | Admin | Re-publish the dead-lettered message (envelope `MessageId`) to its original consumer queue, preserving its properties; 404 when no `_error` queue holds it |
+| POST | `/api/core/messaging/dlq/{id}/discard` | Admin | Drop the message from the dead-letter queues without replaying; 404 when not found |
 | GET | `/api/users?search=&status=&role=&page=&pageSize=` | Admin | Paged accounts, newest first (`{ items, totalCount, page, pageSize }`); `search` matches email/first/last name; numeric `status` (0 Active, 1 PendingApproval, 2 Blocked) and `role` (0 Admin, 1 Manager, 2 WarehouseWorker) filters |
 | GET | `/api/users/{id}` | Admin | Account details; 404 when the id does not exist |
 | PATCH | `/api/users/{id}/activate` | Admin | Approve a pending account (`PendingApproval → Active`) |

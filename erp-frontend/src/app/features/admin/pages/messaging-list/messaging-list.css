@@ -1,0 +1,23 @@
+/* Layout lives inline in the template (Tailwind utilities); only the payload
+   block and the truncated preview need custom surfaces built from tokens. */
+.messaging-payload {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  padding: 0.75rem;
+  border: 1px solid var(--erp-border);
+  border-radius: 0.5rem;
+  background-color: var(--erp-surface-muted);
+  color: var(--erp-text);
+}
+
+.messaging-preview {
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
