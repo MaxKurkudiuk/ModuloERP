@@ -49,6 +49,9 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
         {
             WarehouseId = m.WarehouseId,
             ItemId = m.ItemId,
+            // Stage 31 Крок 3: the absolute quantity travels with the event;
+            // pre-Крок-3 rows deserialize to null and stay null here.
+            Quantity = m.Quantity,
             OccurredAt = m.OccurredAt,
         },
         PurchaseOrderReceivedIntegrationEvent m => new PurchaseOrderReceivedEvent
@@ -106,9 +109,19 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
             WasPaid = m.WasPaid,
             TotalAmount = m.TotalAmount,
             CancelledAt = m.OccurredAt,
-            // WarehouseId/Items are deliberately dropped: the stock compensation
-            // travels through the in-transaction OrderCancelledEvent; this
-            // contract is the post-commit closure fact.
+            // Stage 31 Крок 3: WarehouseId/Items were initially dropped (the
+            // stock compensation travels through the in-transaction
+            // OrderCancelledEvent); Крок 3 re-adds them so the Inventory
+            // post-commit publisher and the Analytics projections can see the
+            // return detail. Finance's closure path ignores the new fields.
+            WarehouseId = m.WarehouseId,
+            Items = m.Items
+                .Select(i => new OrderStockItem
+                {
+                    ItemId = i.ItemId,
+                    Quantity = i.Quantity,
+                })
+                .ToList(),
         },
         OrderStatusChangedIntegrationEvent m => new OrderStatusChangedCommittedEvent
         {
@@ -119,6 +132,23 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
             TotalAmount = m.TotalAmount,
             PointsRedeemed = m.PointsRedeemed,
             ChangedAt = m.OccurredAt,
+        },
+        // Stage 31 Крок 3: the movements contract gains a legacy counterpart so
+        // the InProcess/Dual MediatR halves can feed the movements projection
+        // without a bus. CreatedAt/OccurredAt = the moment the
+        // inventory.StockMovements row was created (the fact moment).
+        StockMovementRecordedIntegrationEvent m => new StockMovementRecordedEvent
+        {
+            MovementId = m.MovementId,
+            SourceWarehouseId = m.SourceWarehouseId,
+            TargetWarehouseId = m.TargetWarehouseId,
+            ItemId = m.ItemId,
+            Type = m.Type,
+            Quantity = m.Quantity,
+            CreatedBy = m.CreatedBy,
+            CreatedAt = m.OccurredAt,
+            Reference = m.Reference,
+            OccurredAt = m.OccurredAt,
         },
         // OrderSubmittedIntegrationEvent and every not-yet-migrated contract
         // (CustomerRegistered, PaymentStatusChanged, Invoice*, StockReserved…):
