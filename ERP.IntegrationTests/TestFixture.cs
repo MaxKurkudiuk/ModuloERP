@@ -133,6 +133,13 @@ public class TestFixture : IAsyncLifetime
             builder.UseSetting("Fiscal:ActiveProvider", "Checkbox");
             builder.UseSetting("Fiscal:Checkbox:BaseUrl", FiscalStub.Url);
             builder.UseSetting("Fiscal:Checkbox:ApiKey", "test-fiscal-key");
+
+            // D5: the shared suite must stay on the MediatR flow regardless of a
+            // developer's dev-stabilization override in ERP.API user secrets
+            // (WebApplicationFactory runs in Development and loads them).
+            builder.UseSetting("Messaging:Mode", "InProcess");
+            builder.UseSetting("Messaging:OutboxEnabled", "false");
+            builder.UseSetting("RabbitMq:Enabled", "false");
         });
 
         // MigrateAsync creates the database if missing, then applies all migrations.

@@ -76,10 +76,10 @@ public class ContractDispatcherTests(TestFixture fixture)
     [Fact]
     public void FixtureHost_InProcessMode_ResolvesBridgeDispatcher()
     {
-        // The shared fixture host runs Messaging:Mode=InProcess (the
-        // appsettings default, RabbitMq:Enabled notwithstanding) — contract
-        // rows must dispatch through the Core bridge, which is what every
-        // side-effect assertion in the suite relies on.
+        // The shared fixture host is pinned to Messaging:Mode=InProcess by
+        // TestFixture regardless of dev user-secrets — contract rows must
+        // dispatch through the Core bridge, which is what every side-effect
+        // assertion in the suite relies on.
         using var scope = _fixture.Factory.Services.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxContractDispatcher>();
 
