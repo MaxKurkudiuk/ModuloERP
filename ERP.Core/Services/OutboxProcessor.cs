@@ -1,6 +1,8 @@
 using System.Text.Json;
+using ERP.Contracts.Common;
 using ERP.Core.Data;
 using ERP.Core.Entities;
+using ERP.Core.Messaging;
 using ERP.Core.Options;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,11 +14,14 @@ using Microsoft.Extensions.Options;
 namespace ERP.Core.Services;
 
 /// <summary>
-/// Publishes pending <see cref="OutboxMessage"/> rows through MediatR
-/// (Stage 23, Step 2). Runs as a hosted service on a configurable timer; each
-/// message is published in its own DI scope, then marked processed or failed.
-/// A failing row never stops the batch: its retry counter grows until
-/// <see cref="OutboxMessage.MaxRetries"/> and an Admin can retry it later.
+/// Publishes pending <see cref="OutboxMessage"/> rows (Stage 23, Step 2).
+/// Runs as a hosted service on a configurable timer; each message is
+/// processed in its own DI scope, then marked processed or failed. Legacy
+/// rows keep their MediatR dispatch; contract-shaped rows (Stage 30 Крок 6)
+/// go through the <see cref="IOutboxContractDispatcher"/> registered for the
+/// effective Messaging:Mode. A failing row never stops the batch: its retry
+/// counter grows until <see cref="OutboxMessage.MaxRetries"/> and an Admin
+/// can retry it later.
 /// </summary>
 public sealed class OutboxProcessor : BackgroundService
 {
@@ -125,14 +130,31 @@ public sealed class OutboxProcessor : BackgroundService
     {
         try
         {
-            var notification = Deserialize(message);
-
-            // A fresh scope per message: handlers get their own DbContexts and a
-            // failure cannot poison the next message's unit of work.
+            // Stage 30 Крок 6 (decision D1): the journal keeps one
+            // mode-independent format; the delivery side branches on the
+            // stored type. Legacy rows keep their MediatR dispatch unchanged
+            // (backward compat with rows enqueued before the publisher
+            // migration); contract rows go to the dispatcher ConfigureMessaging
+            // registered for the effective Messaging:Mode.
             using (var scope = _scopeFactory.CreateScope())
             {
-                var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-                await mediator.Publish(notification, ct);
+                var provider = scope.ServiceProvider;
+                var contract = TryDeserializeContract(message);
+                if (contract is not null)
+                {
+                    var dispatcher = provider.GetRequiredService<IOutboxContractDispatcher>();
+                    await dispatcher.DispatchAsync(contract, ct);
+                }
+                else
+                {
+                    var notification = Deserialize(message);
+
+                    // A fresh scope per message: handlers get their own
+                    // DbContexts and a failure cannot poison the next
+                    // message's unit of work.
+                    var mediator = provider.GetRequiredService<IMediator>();
+                    await mediator.Publish(notification, ct);
+                }
             }
 
             await MarkProcessedAsync(message.Id, ct);
@@ -150,6 +172,28 @@ public sealed class OutboxProcessor : BackgroundService
         {
             await MarkFailedAsync(message, ex, ct);
         }
+    }
+
+    /// <summary>
+    /// Returns the integration contract behind a journal row, or <c>null</c>
+    /// when the row is a legacy MediatR notification. Shares
+    /// <see cref="ResolveEventType"/> with the legacy path; the
+    /// <see cref="IntegrationEvent"/> base-type check is what splits the two
+    /// formats. A contract row whose type cannot be resolved fails like any
+    /// other row (retry counter + Admin retry), never silently drops.
+    /// </summary>
+    private static IntegrationEvent? TryDeserializeContract(OutboxMessage message)
+    {
+        var type = ResolveEventType(message.Type);
+        if (type is null || !typeof(IntegrationEvent).IsAssignableFrom(type))
+        {
+            return null;
+        }
+
+        return JsonSerializer.Deserialize(message.Payload, type, OutboxJson.Options)
+            as IntegrationEvent
+            ?? throw new InvalidOperationException(
+                $"Порожній payload для події '{message.Type}'.");
     }
 
     private static INotification Deserialize(OutboxMessage message)

@@ -25,6 +25,10 @@
          using lands in Крок 5/6 together with the consumers and the
          publisher switch. -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
+    <!-- Stage 30 Крок 6: the Bus/Dual contract dispatchers implement
+         ERP.Core's IOutboxContractDispatcher and wrap its bridge. The
+         reference is one-directional — ERP.Core never references the bus. -->
+    <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
   </ItemGroup>
 
 </Project>

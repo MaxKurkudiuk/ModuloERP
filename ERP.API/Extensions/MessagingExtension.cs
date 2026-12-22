@@ -1,6 +1,8 @@
 using ERP.API.Services;
 using ERP.Core.Data;
+using ERP.Core.Messaging;
 using ERP.Messaging;
+using ERP.Messaging.Dispatchers;
 using ERP.Messaging.Options;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Inventory.Data;
@@ -18,14 +20,16 @@ namespace ERP.API.Extensions;
 /// PurchaseOrderReceived (roadmap discovery), and Finance is kept because
 /// Крок 5 consumers need its inbox/outbox tables.
 /// <para>
-/// Deviation (documented in the plan): the bus-level interception
-/// (<c>UseBusOutbox</c>) and the IOutbox→bus bridge are deferred to Крок 6.
-/// MassTransit 8.5.13 collapses <c>IScopedBusContextProvider&lt;IBus&gt;</c>
-/// to a single registration per bus (ReplaceScoped removes previous
-/// descriptors — verified against the v8.5.13 source), so per-context publish
-/// interception is impossible here; and until Крок 5 lands consumers, and
-/// Крок 6 switches publishers onto ERP.Contracts, publishing legacy payloads
-/// would drop side effects. The Stage 23 journal remains the only IOutbox.
+/// Stage 30 Крок 6 (decision D1): the IOutbox→bus bridge lands here as the
+/// contract dispatcher — the Stage 23 journal stays the single durable
+/// outbox in every mode (IEventPublisher journals the contract; the
+/// registration below picks the delivery side per the effective
+/// Messaging:Mode). The bus-level interception (<c>UseBusOutbox</c>) remains
+/// deferred: MassTransit 8.5.13 collapses
+/// <c>IScopedBusContextProvider&lt;IBus&gt;</c> to a single registration per
+/// bus (ReplaceScoped removes previous descriptors — verified against the
+/// v8.5.13 source), so per-context publish interception is impossible until
+/// the Stage 33 service extraction.
 /// </para>
 /// <para>
 /// Крок 5: the module consumer assemblies are registered with the bus
@@ -84,5 +88,25 @@ public static class MessagingExtension
         }
 
         builder.Services.AddErpMessaging(builder.Configuration, busRegistrations.ToArray());
+
+        // Stage 30 Крок 6 (decision D1): delivery side for contract-shaped
+        // journal rows. The journal format is mode-independent; only this
+        // registration branches on the effective mode. InProcess (or the
+        // RabbitMq:Enabled kill-switch on top of any mode) keeps the
+        // MediatR flow through the Core bridge; Broker/Dual add the bus half.
+        if (!busEnabled)
+        {
+            builder.Services.AddScoped<IOutboxContractDispatcher, BridgeOutboxContractDispatcher>();
+        }
+        else if (messaging.Mode == MessagingMode.Broker)
+        {
+            builder.Services.AddScoped<IOutboxContractDispatcher, BusOutboxContractDispatcher>();
+        }
+        else
+        {
+            // Dual wraps the bridge dispatcher as its MediatR half.
+            builder.Services.AddScoped<BridgeOutboxContractDispatcher>();
+            builder.Services.AddScoped<IOutboxContractDispatcher, DualOutboxContractDispatcher>();
+        }
     }
 }
