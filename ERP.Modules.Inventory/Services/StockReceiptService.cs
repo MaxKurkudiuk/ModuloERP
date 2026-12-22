@@ -8,10 +8,16 @@ namespace ERP.Modules.Inventory.Services;
 /// <remarks>
 /// Moved verbatim from the legacy PurchaseOrderReceivedEventHandler (Stage 30 Крок 5):
 /// the handler now delegates here, and the integration consumer calls the same code.
+/// Stage 31 Крок 3: after a real post the service also journals the stock-level and
+/// movement facts (decision D1) — both callers run after the purchase-order commit,
+/// so publishing here is safe; the no-op path publishes nothing.
 /// </remarks>
-public class StockReceiptService(InventoryDbContext inventoryContext) : IStockReceiptService
+public class StockReceiptService(
+    InventoryDbContext inventoryContext,
+    IStockFactPublisher stockFacts) : IStockReceiptService
 {
     private readonly InventoryDbContext _inventoryContext = inventoryContext;
+    private readonly IStockFactPublisher _stockFacts = stockFacts;
 
     public async Task PostReceivedAsync(
         int purchaseOrderId,
@@ -33,6 +39,9 @@ public class StockReceiptService(InventoryDbContext inventoryContext) : IStockRe
         var createdBy = string.IsNullOrWhiteSpace(receivedBy)
             ? "system"
             : receivedBy.Trim();
+
+        var movements = new List<StockMovement>(items.Count);
+        var levels = new List<(int ItemId, int Quantity)>(items.Count);
 
         foreach (var item in items)
         {
@@ -58,7 +67,7 @@ public class StockReceiptService(InventoryDbContext inventoryContext) : IStockRe
                 stock.UpdatedAt = now;
             }
 
-            _inventoryContext.StockMovements.Add(new StockMovement
+            var movement = new StockMovement
             {
                 SourceWarehouseId = warehouseId,
                 TargetWarehouseId = null,
@@ -68,10 +77,29 @@ public class StockReceiptService(InventoryDbContext inventoryContext) : IStockRe
                 Reference = reference,
                 CreatedBy = createdBy,
                 CreatedAt = now,
-            });
+            };
+            _inventoryContext.StockMovements.Add(movement);
+            movements.Add(movement);
+
+            // The absolute post-change level, published after the commit below.
+            levels.Add((item.ItemId, stock.Quantity));
         }
 
         // One SaveChanges = one transaction: stock and journal commit together.
         await _inventoryContext.SaveChangesAsync(cancellationToken);
+
+        // Stage 31 Крок 3 (decision D1): the facts go out only after the stock
+        // and journal rows committed — the movement Ids exist by then, and a
+        // failed publish never turns the posted receipt into an error.
+        foreach (var (itemId, quantity) in levels)
+        {
+            await _stockFacts.PublishStockLevelChangedAsync(
+                warehouseId, itemId, quantity, cancellationToken);
+        }
+
+        foreach (var movement in movements)
+        {
+            await _stockFacts.PublishStockMovementRecordedAsync(movement, cancellationToken);
+        }
     }
 }

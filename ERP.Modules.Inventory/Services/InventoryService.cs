@@ -14,11 +14,13 @@ public class InventoryService(
     InventoryDbContext inventoryDb,
     CoreDbContext coreDb,
     IEventPublisher publisher,
+    IStockFactPublisher stockFacts,
     ILogger<InventoryService> logger) : IInventoryService
 {
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly IEventPublisher _publisher = publisher;
+    private readonly IStockFactPublisher _stockFacts = stockFacts;
     private readonly ILogger<InventoryService> _logger = logger;
 
     public async Task<IReadOnlyList<WarehouseDto>> GetWarehousesAsync() 
@@ -135,7 +137,7 @@ public class InventoryService(
 
         // Journal (Stage 15.2): the movement shares this SaveChanges, so stock
         // and log commit atomically. Sign decides the type: receive vs write-off.
-        _inventoryDb.StockMovements.Add(new StockMovement
+        var movement = new StockMovement
         {
             SourceWarehouseId = dto.WarehouseId,
             TargetWarehouseId = null,
@@ -144,10 +146,16 @@ public class InventoryService(
             Quantity = Math.Abs(dto.Quantity),
             CreatedBy = NormalizeActor(createdBy),
             CreatedAt = DateTime.UtcNow,
-        });
+        };
+        _inventoryDb.StockMovements.Add(movement);
 
         await _inventoryDb.SaveChangesAsync();
-        await PublishStockLevelChangedAsync(dto.WarehouseId, dto.ItemId);
+
+        // Stage 31 Крок 3 (decision D1): post-commit facts — the absolute
+        // quantity travels with the event, and the journal row is published as
+        // a StockMovementRecorded fact for the movements projection.
+        await _stockFacts.PublishStockLevelChangedAsync(dto.WarehouseId, dto.ItemId, stock.Quantity);
+        await _stockFacts.PublishStockMovementRecordedAsync(movement);
 
         var item = await _coreDb.Items
             .AsNoTracking()
@@ -211,7 +219,7 @@ public class InventoryService(
 
             // Journal (Stage 15.2): one Transfer row per move, inside the same
             // transaction — a rollback wipes the log together with the legs.
-            _inventoryDb.StockMovements.Add(new StockMovement
+            var movement = new StockMovement
             {
                 SourceWarehouseId = dto.FromWarehouseId,
                 TargetWarehouseId = dto.ToWarehouseId,
@@ -220,15 +228,19 @@ public class InventoryService(
                 Quantity = dto.Quantity,
                 CreatedBy = NormalizeActor(createdBy),
                 CreatedAt = DateTime.UtcNow,
-            });
+            };
+            _inventoryDb.StockMovements.Add(movement);
 
             await _inventoryDb.SaveChangesAsync();
             await transaction.CommitAsync();
 
             // Post-commit only: a rolled-back transfer must not invalidate
-            // anything, so both legs are published after the commit.
-            await PublishStockLevelChangedAsync(dto.FromWarehouseId, dto.ItemId);
-            await PublishStockLevelChangedAsync(dto.ToWarehouseId, dto.ItemId);
+            // anything, so both legs are published after the commit. Stage 31
+            // Крок 3: the absolute post-change quantity of each leg travels
+            // with the event, plus the movement fact for the projection.
+            await _stockFacts.PublishStockLevelChangedAsync(dto.FromWarehouseId, dto.ItemId, source.Quantity);
+            await _stockFacts.PublishStockLevelChangedAsync(dto.ToWarehouseId, dto.ItemId, target.Quantity);
+            await _stockFacts.PublishStockMovementRecordedAsync(movement);
 
             var item = await _coreDb.Items
                 .AsNoTracking()
@@ -285,26 +297,9 @@ public class InventoryService(
         }
     }
 
-    private async Task PublishStockLevelChangedAsync(int warehouseId, int itemId)
-    {
-        try
-        {
-            await _publisher.PublishAsync(new StockLevelChangedIntegrationEvent
-            {
-                WarehouseId = warehouseId,
-                ItemId = itemId,
-                OccurredAt = DateTime.UtcNow,
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to publish StockLevelChangedIntegrationEvent for warehouse {WarehouseId}, item {ItemId}.",
-                warehouseId,
-                itemId);
-        }
-    }
+    // The stock-level/movement fact publishers moved to IStockFactPublisher
+    // (Stage 31 Крок 3): every Inventory write path shares one publish pattern.
+    // WarehouseChanged stays private — it has no cross-path consumer yet.
 
     private static string NormalizeActor(string createdBy)
         => string.IsNullOrWhiteSpace(createdBy) ? "system" : createdBy.Trim();

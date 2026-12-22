@@ -14,6 +14,11 @@ public static class InventoryExtension
         // handlers and the integration consumers.
         builder.Services.AddScoped<IStockReceiptService, StockReceiptService>();
         builder.Services.AddScoped<IStockReturnService, StockReturnService>();
+        // Stage 31 Крок 3: one publish pattern for the Analytics read-model
+        // facts (stock-level absolutes + movement records) shared by every
+        // Inventory write path, plus the post-commit order-driven cascade.
+        builder.Services.AddScoped<IStockFactPublisher, StockFactPublisher>();
+        builder.Services.AddScoped<IOrderStockFactsPublisher, OrderStockFactsPublisher>();
         builder.Services.AddValidatorsFromAssemblyContaining<CreateWarehouseValidator>();
     }
 }
