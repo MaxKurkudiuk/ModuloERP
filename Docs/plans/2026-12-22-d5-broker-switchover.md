@@ -2,6 +2,12 @@
 
 **Статус рішення:** ухвалено 2026-12-22 — варіант **B+C** (див. нижче).
 **Реалізація:** пізніше, **Stage 33** (разом із reservation saga), після окремого go-ahead.
+**Статус Фази 1:** ✅ виконано 2026-12-22 — пін `TestFixture` (коміт `30.9.1`; сюїт
+395/395 з і без секрету `Messaging:Mode=Dual`); dev-стабілізація в `Dual` перевірена
+сценаріями A–D (результати — в апендиксі внизу). Критерій «`/metrics` містить
+метрики черг» не виконано: метрики MassTransit не експортуються в Prometheus —
+виноситься на Stage 37 (Observability); стан черг спостерігається через
+`/api/core/messaging/queues`.
 **Контекст:** `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (D5-нотатка біля чекбокса
 «Після стабілізації в тестах і dev — перемкнути `Mode=Broker`…»), `Docs/STATE.md`.
 
@@ -96,7 +102,9 @@ dotnet run --project ERP.API --launch-profile https
 - Немає дублікатів бізнес-артефактів: 1 інвойс на замовлення, 1 рух стоку на
   `Reference`, проєкції відповідають очікуваним, без подвійних нарахувань.
 - `/admin/outbox`: pending/failed = 0; `/admin/messaging`: немає зростання `_error`,
-  DLQ порожні; `/health/ready` healthy; `/metrics` містить метрики черг.
+  DLQ порожні; `/health/ready` healthy; ~~`/metrics` містить метрики черг~~ —
+  **перенесено на Stage 37** (метрики MassTransit не експортуються в Prometheus;
+  стан черг — через `/api/core/messaging/queues`).
 - Rollback: `dotnet user-secrets remove "Messaging:Mode" --project ERP.API` — миттєво;
   InProcess-шлях не змінювався, записані консюмерами дані узгоджені за природними ключами.
 
@@ -183,3 +191,39 @@ dotnet run --project ERP.API --launch-profile https
 - **Фаза 2:** `dotnet test ERP.IntegrationTests` (зелений у новій стратегії сюїту),
   `ng test`, `ng build`; ручні сценарії 3 у dev; рев'ю `review` + `architect` + `security`
   (DI/конфігурація/видалення обробників), за зміни DI — `architect`.
+
+---
+
+## 📝 Апендикс — результати Фази 1 (2026-12-22)
+
+**1.1 Пін:** коміт `30.9.1` (`TestFixture.cs` + коментар у `ContractDispatcherTests.cs`).
+Сюїт: 395/395 без піна, 395/395 з піном, 395/395 з піном + `Messaging:Mode=Dual` у
+user-secrets. Рев'ю `review`: APPROVED (🔴0/🟠0/🟡0/⚪1 — коментар оновлено тим самим комітом).
+
+**1.2 Dev-перемикач:** `Messaging:Mode=Dual` через user-secrets `ERP.API`; `erp_db` +
+`rabbitmq` піднято (`docker compose up -d erp_db rabbitmq`); API на хості (:5001),
+шина активна — 14 ендпоінтів зареєстровано + `Bus started: rabbitmq://localhost/`.
+
+**1.3 Сценарії (side effects перевірені через DB + логи):**
+
+| # | Сценарій | Результат |
+|---|------|--------|
+| A | Замовлення #81: створити → скасувати | Сток 49→47→49 (повернення рівно один раз, `Reference=ORD-81` — 1 запис, **D2-дедуп працює**); журнал `OrderCancelled` + `OrderStatusChanged` processed, retries=0; `[Audit]` обидві половини |
+| B | Замовлення #82: створити → оплатити | Сток 49→48; інвойс для #82 — 1 запис до і після оплати (**без дублікатів**); CRM рівно один раз (OrdersCount 1→2, TotalSpent +25479.02, Pipeline→1600); `[Audit]` обидві половини |
+| C | Створення item + warehouse | `ItemChanged`/`WarehouseChanged` — журнал processed; `[Audit]` обидві половини (0ms/1ms + broker MessageId); Analytics read models оновлено (item #9, warehouse #8) |
+| D | PO #6: Draft→Ordered→Receive | Сток 18→28 (рівно +10, 1 запис `Reference=PO-6` — **дедуп працює**); журнал processed; `[Audit]` обидві половини |
+| E | Замовлення #82 → Shipped (+ життєвий цикл доставки) | Перехід статусу + реакція CRM/Finance підтверджені (без подвійного нарахування); Delivery-консюмер — no-op (без shipment). Повний життєвий цикл доставки зі стабом перевізника на хості не ганявся (ключі перевізників у appsettings порожні; реальні API заборонені) — механізм уже доведено на 6 типах контрактів |
+
+**1.4 Критерії виходу:**
+- `[Audit]` обидві половини — ✅ для всіх сценаріїв (`AuditNotificationPublisher` +
+  `BrokerAuditLog` з MessageId).
+- Немає дублікатів бізнес-артефактів — ✅ (сток, інвойси, CRM-проєкції — рівно один раз).
+- `/admin/outbox`: pending=0, failed=0 (processed=35) — ✅.
+- `/admin/messaging`: 0 error-черг, ready=0, unacked=0, 14 черг × 1 консюмер — ✅.
+- `/health/ready` (потрібна авторизація): **Healthy** — db + rabbitmq — ✅.
+- Метрики черг у `/metrics` — ❌ не експортуються (MassTransit не підв'язано до
+  Prometheus) → **виноситься на Stage 37**.
+
+**Тестові дані в dev-БД:** замовлення #81 (Cancelled), #82 (Shipped), item #9
+`SKU-D5-STAB`, warehouse #8 `WH-D5-STAB`, PO #6 (Received, +10 стоку item #4).
+Шкідливих немає; за бажанням можна почистити.
