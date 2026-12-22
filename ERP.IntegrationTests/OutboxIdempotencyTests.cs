@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Contracts.Sales;
 using ERP.Core.Data;
-using ERP.Core.Events;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.Finance.Data;
@@ -18,6 +18,8 @@ namespace ERP.IntegrationTests;
 /// the processor again, then assert that every outbox consumer stayed
 /// idempotent: one invoice with its lines (Finance), one CRM order and one
 /// loyalty ledger entry per kind (CRM), and one row per source key (Analytics).
+/// Stage 30 Крок 6: the replayed rows are contract-shaped (decision D1), so
+/// the replay also exercises the bridge → legacy-handler delivery path.
 /// </summary>
 [Collection("integration")]
 public class OutboxIdempotencyTests(TestFixture fixture)
@@ -49,7 +51,7 @@ public class OutboxIdempotencyTests(TestFixture fixture)
 
         try
         {
-            Assert.True(await ReplayAsync(typeof(OrderCommittedEvent), orderId));
+            Assert.True(await ReplayAsync(typeof(OrderCommittedIntegrationEvent), orderId));
 
             var after = await SnapshotAsync(orderId, customerId, warehouseId, itemId);
             Assert.Equal(before, after);
@@ -99,8 +101,8 @@ public class OutboxIdempotencyTests(TestFixture fixture)
 
         try
         {
-            Assert.True(await ReplayAsync(typeof(OrderCancelledCommittedEvent), orderId));
-            Assert.True(await ReplayAsync(typeof(OrderStatusChangedCommittedEvent), orderId));
+            Assert.True(await ReplayAsync(typeof(OrderCancelledIntegrationEvent), orderId));
+            Assert.True(await ReplayAsync(typeof(OrderStatusChangedIntegrationEvent), orderId));
 
             var after = await SnapshotAsync(orderId, customerId, warehouseId, itemId);
             Assert.Equal(before, after);

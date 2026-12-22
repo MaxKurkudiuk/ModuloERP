@@ -20,6 +20,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
+    <!-- Stage 30 Крок 6: SalesService publishes its post-commit facts as
+         contracts; keep the direct reference explicit (ERP.Contracts stays
+         dependency-free). -->
+    <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

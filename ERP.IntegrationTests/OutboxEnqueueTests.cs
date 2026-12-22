@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
+using ERP.Contracts.Sales;
 using ERP.Core.Data;
-using ERP.Core.Events;
 using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +12,9 @@ namespace ERP.IntegrationTests;
 /// <see cref="ERP.Core.Services.IOutbox"/> instead of publishing them inline.
 /// The fixture's HTTP client drains one processor cycle after every write, so
 /// <c>ProcessedAt</c> here also proves the queued row was actually delivered.
+/// Stage 30 Крок 6: the publisher journals integration contracts (decision
+/// D1), so the rows asserted here are contract-shaped; delivery still reaches
+/// the legacy handlers through the bridge dispatcher.
 /// </summary>
 [Collection("integration")]
 public class OutboxEnqueueTests(TestFixture fixture)
@@ -31,7 +34,7 @@ public class OutboxEnqueueTests(TestFixture fixture)
         var row = await db.OutboxMessages
             .AsNoTracking()
             .SingleAsync(m =>
-                m.Type == typeof(OrderCommittedEvent).FullName
+                m.Type == typeof(OrderCommittedIntegrationEvent).FullName
                 && m.Payload.Contains(OrderPayloadFragment(orderId)));
 
         Assert.NotNull(row.ProcessedAt);
@@ -79,7 +82,7 @@ public class OutboxEnqueueTests(TestFixture fixture)
         Assert.False(await db.OutboxMessages
             .AsNoTracking()
             .AnyAsync(m =>
-                m.Type == typeof(OrderCommittedEvent).FullName
+                m.Type == typeof(OrderCommittedIntegrationEvent).FullName
                 && m.Payload.Contains(tag)));
     }
 
@@ -103,8 +106,8 @@ public class OutboxEnqueueTests(TestFixture fixture)
             .Where(m => m.Payload.Contains(OrderPayloadFragment(orderId)))
             .ToListAsync();
 
-        Assert.Contains(rows, r => r.Type == typeof(OrderCancelledCommittedEvent).FullName);
-        Assert.Contains(rows, r => r.Type == typeof(OrderStatusChangedCommittedEvent).FullName);
+        Assert.Contains(rows, r => r.Type == typeof(OrderCancelledIntegrationEvent).FullName);
+        Assert.Contains(rows, r => r.Type == typeof(OrderStatusChangedIntegrationEvent).FullName);
         Assert.All(rows, r => Assert.NotNull(r.ProcessedAt));
 
         await CleanupOutboxAsync(db, orderId, itemId);

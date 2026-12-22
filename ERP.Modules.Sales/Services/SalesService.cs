@@ -1,8 +1,10 @@
 using System.Text.Json;
+using ERP.Contracts.Sales;
 using ERP.Core.Contracts;
 using ERP.Core.Data;
 using ERP.Core.Events;
 using ERP.Core.Exceptions;
+using ERP.Core.Messaging;
 using ERP.Core.Services;
 using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.DTOs;
@@ -18,14 +20,14 @@ public class SalesService(
     CoreDbContext coreDb,
     ICustomerDirectory customerDirectory,
     IMediator mediator,
-    IOutbox outbox,
+    IEventPublisher publisher,
     ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
     private readonly CoreDbContext _coreDb = coreDb;
     private readonly ICustomerDirectory _customerDirectory = customerDirectory;
     private readonly IMediator _mediator = mediator;
-    private readonly IOutbox _outbox = outbox;
+    private readonly IEventPublisher _publisher = publisher;
     private readonly ILogger<SalesService> _logger = logger;
 
     public async Task<OrderDetailsDto> CreateOrderAsync(CreateOrderDto dto, int userId)
@@ -108,10 +110,15 @@ public class SalesService(
 
             await transaction.CommitAsync();
 
-            // Stage 23: the order is committed, so queue the side effects for
-            // Finance/CRM/Analytics through the outbox. Delivery (and retries)
-            // happen in OutboxProcessor; a failure to enqueue must not turn a
-            // successful sale into a 500 — the invoice can be generated via /sync.
+            // Stage 23 + 30 Крок 6: the order is committed, so publish the
+            // post-commit facts through IEventPublisher (decision D1:
+            // journaled in every mode). Delivery (and retries) happen in
+            // OutboxProcessor; a failure to publish must not turn a
+            // successful sale into a 500 — the invoice can be generated via
+            // /sync. Both facts share the itemCodes snapshot. OrderSubmitted
+            // is a bus-only fact (decision D3): the bridge maps it to nothing
+            // until the Stage 33 reservation saga keys off it; the in-
+            // transaction stock decrement rides OrderCreatedEvent above.
             try
             {
                 var itemCodes = await _coreDb.Items
@@ -120,7 +127,22 @@ public class SalesService(
                     .Select(i => new { i.Id, i.Code, i.Name })
                     .ToDictionaryAsync(i => i.Id);
 
-                await _outbox.EnqueueAsync(typeof(OrderCommittedEvent).FullName!, new OrderCommittedEvent
+                List<OrderLineSnapshot> BuildLines() => order.Items.Select(i =>
+                {
+                    itemCodes.TryGetValue(i.ItemId, out var item);
+                    return new OrderLineSnapshot
+                    {
+                        ItemId = i.ItemId,
+                        Code = item?.Code ?? "—",
+                        Name = item?.Name ?? "—",
+                        Quantity = i.Quantity,
+                        UnitPrice = i.PriceAtSale,
+                    };
+                }).ToList();
+
+                var occurredAt = DateTime.UtcNow;
+
+                await _publisher.PublishAsync(new OrderCommittedIntegrationEvent
                 {
                     OrderId = order.Id,
                     UserId = order.UserId,
@@ -141,27 +163,27 @@ public class SalesService(
                     PointsRedeemed = order.PointsRedeemed,
                     PointsDiscountAmount = order.PointsDiscountAmount,
                     TotalAmount = order.TotalAmount,
-                    CreatedAt = order.CreatedAt,
-                    Items = order.Items.Select(i =>
-                    {
-                        itemCodes.TryGetValue(i.ItemId, out var item);
-                        return new OrderInvoiceItem
-                        {
-                            ItemId = i.ItemId,
-                            Code = item?.Code ?? "—",
-                            Name = item?.Name ?? "—",
-                            Quantity = i.Quantity,
-                            UnitPrice = i.PriceAtSale,
-                        };
-                    }).ToList(),
+                    // The contract has no legacy CreatedAt: OccurredAt (the
+                    // commit moment) lands sub-second after creation — the
+                    // documented deviation from the Крок 5 review.
+                    OccurredAt = occurredAt,
+                    Items = BuildLines(),
+                });
+
+                await _publisher.PublishAsync(new OrderSubmittedIntegrationEvent
+                {
+                    OrderId = order.Id,
+                    WarehouseId = dto.WarehouseId,
+                    OccurredAt = occurredAt,
+                    Items = BuildLines(),
                 });
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to enqueue OrderCommittedEvent for order {OrderId}. " +
-                    "Invoice can be generated via POST /api/finance/invoices/sync.",
+                    "Failed to publish post-commit order facts (OrderCommitted/OrderSubmitted) " +
+                    "for order {OrderId}. Invoice can be generated via POST /api/finance/invoices/sync.",
                     order.Id);
             }
 
@@ -298,53 +320,59 @@ public class SalesService(
 
             await transaction.CommitAsync();
 
-            // Stage 23: queue the post-commit cancellation side effect for Finance.
+            // Stage 23 + 30 Крок 6: publish the post-commit cancellation fact
+            // through IEventPublisher. WarehouseId/Items ride the contract for
+            // the Крок 5 stock consumer; the bridge drops them for the legacy
+            // mapping (the in-transaction OrderCancelledEvent above already
+            // carries them for the rollback-coupled compensation).
             if (status == OrderStatus.Cancelled)
             {
                 try
                 {
-                    await _outbox.EnqueueAsync(
-                        typeof(OrderCancelledCommittedEvent).FullName!,
-                        new OrderCancelledCommittedEvent
+                    await _publisher.PublishAsync(new OrderCancelledIntegrationEvent
+                    {
+                        OrderId = order.Id,
+                        WarehouseId = order.WarehouseId!.Value,
+                        WasPaid = wasPaid,
+                        TotalAmount = order.TotalAmount,
+                        OccurredAt = DateTime.UtcNow,
+                        Items = order.Items.Select(i => new OrderLineSnapshot
                         {
-                            OrderId = order.Id,
-                            WasPaid = wasPaid,
-                            TotalAmount = order.TotalAmount,
-                            CancelledAt = DateTime.UtcNow,
-                        });
+                            ItemId = i.ItemId,
+                            Quantity = i.Quantity,
+                        }).ToList(),
+                    });
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(
                         ex,
-                        "Failed to enqueue OrderCancelledCommittedEvent for order {OrderId}.",
+                        "Failed to publish OrderCancelledIntegrationEvent for order {OrderId}.",
                         order.Id);
                 }
             }
 
-            // Stage 21/23: CRM projects every transition (revenue, points, RFM).
-            // Queued for all statuses, not just cancellation; a failure here
-            // must not turn a committed change into an HTTP 500.
+            // Stage 21/23 + 30 Крок 6: CRM projects every transition (revenue,
+            // points, RFM). Published for all statuses, not just cancellation;
+            // a failure here must not turn a committed change into an HTTP 500.
             try
             {
-                await _outbox.EnqueueAsync(
-                    typeof(OrderStatusChangedCommittedEvent).FullName!,
-                    new OrderStatusChangedCommittedEvent
-                    {
-                        OrderId = order.Id,
-                        CustomerId = order.CustomerId,
-                        OldStatus = previousStatus.ToString(),
-                        NewStatus = status.ToString(),
-                        TotalAmount = order.TotalAmount,
-                        PointsRedeemed = order.PointsRedeemed,
-                        ChangedAt = DateTime.UtcNow,
-                    });
+                await _publisher.PublishAsync(new OrderStatusChangedIntegrationEvent
+                {
+                    OrderId = order.Id,
+                    CustomerId = order.CustomerId,
+                    OldStatus = previousStatus.ToString(),
+                    NewStatus = status.ToString(),
+                    TotalAmount = order.TotalAmount,
+                    PointsRedeemed = order.PointsRedeemed,
+                    OccurredAt = DateTime.UtcNow,
+                });
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to enqueue OrderStatusChangedCommittedEvent for order {OrderId}.",
+                    "Failed to publish OrderStatusChangedIntegrationEvent for order {OrderId}.",
                     order.Id);
             }
 
