@@ -46,7 +46,7 @@ ModuloERP/
 │   └── Data/Migrations/     # InitialFinance + AddFiscalReceipts migrations
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
-├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22)
+├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, journal-driven payload-only projections (no Inventory/Sales dependency), projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22 + Stage 31 Крок 3)
 │   └── Data/Migrations/     # InitialAnalyticsReadModels migration
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
@@ -74,7 +74,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 | `purchasing` | `"Suppliers"` (`Code` upper-case unique, contact/terms fields, `Currency`, `IsActive` soft-delete flag), `"SupplierItems"` (price list per supplier/item: `UnitCost` numeric(14,2), `MinOrderQuantity`, inherited `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, supplier/warehouse ids, `ExpectedDeliveryDate` date, totals numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + code/name snapshot, `Quantity`, `UnitCost`, `LineTotal`, cascade from orders), `"ReorderRules"` (unique `WarehouseId`+`ItemId`, `MinQuantity` threshold, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
 | `delivery` | `"DeliveryProviders"` (`Code` unique NovaPoshta/UkrPoshta, `Name`, `ApiUrl` (config can override), `ApiKey?` (config is the source of truth; per-row override), `IsActive`; seeded with the two carriers), `"Shipments"` (unique `OrderId` — one ТТН per order, `ProviderId` FK Restrict within schema, `ProviderShipmentId?`, `TrackingNumber?` (≤100, unique filtered index), string `Status` Created/InTransit/Delivered/Exception/Cancelled, `Cost` numeric(14,2), `Currency` default UAH, `LastSyncedAt?`; `(Status, LastSyncedAt)` index for the sweep), `"ShipmentTracking"` (append-only carrier history: string `Status`, `StatusDescription?`/`City?`/`Warehouse?`, `OccurredAt`; cascade from Shipments) | `DeliveryDbContext` |
 | `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` from `crm."CustomerCodeSeq"`, name/phone/email/address, `Status` Active/Inactive/Blocked, LTV/RFM metrics), `"CustomerInteractions"` (append-only timeline), `"CustomerOrders"` (per-order projection: amount, `Status` mirroring Sales, revenue date — unique `OrderId`), `"LoyaltyAccounts"` (1:1 customer, points balance, tier, `xmin` concurrency), `"LoyaltyTransactions"` (append-only ledger, unique `(OrderId, Type)`), `"DiscountRules"` (tier/segment targeting, percent or fixed value) | `CrmDbContext` |
-| `analytics` | `"ItemReadModels"` (catalog snapshot: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (unique `(WarehouseId, ItemId)`, current quantity + snapshot names), `"StockMovementReadModels"` (`MovementId` = source journal id, append-only, type/from/to/date), `"OrderReadModels"` (status/totals/customer snapshot), `"ProjectionCheckpoints"` (per projection: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`) | `AnalyticsDbContext` |
+| `analytics` | `"ItemReadModels"` (catalog snapshot: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (unique `(WarehouseId, ItemId)`, current quantity + snapshot names), `"StockMovementReadModels"` (`MovementId` = source journal id, append-only, type/from/to/date), `"OrderReadModels"` (status/totals/customer snapshot), `"ProjectionCheckpoints"` (per projection: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`; for the movements projection `LastSourceAt` doubles as the safety-net sweep watermark — the newest replayed journal moment — and `LastSourceId` is the highest movement id, informational) | `AnalyticsDbContext` |
 
 Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, resolved via LINQ read-joins in `InventoryService`/`GetDashboardSummaryQueryHandler`/`PurchaseOrderService`), not FK constraints — modules stay loosely coupled.
 
@@ -86,16 +86,23 @@ stock-movement GETs is served by `AnalyticsDbContext` from the `analytics` schem
 
 - **Queries** (`GET /api/analytics/*`, `GET /api/stocks/{id}`, `GET /api/stocks/movements`)
   are MediatR `IRequest` handlers over the read models — no cross-context joins in the
-  request path. Only the Admin status query reads a source table (max
-  `inventory."StockMovements".Id` for movement lag).
+  request path. Since Stage 31 Крок 3 no Analytics service reads a source table at all:
+  the Admin status reports the read models' own counts, checkpoints and the journal
+  delivery backlog (via the `IIntegrationEventJournal` contract).
 - **Projection events** are published after the source write commits:
   `ItemChangedEvent` (core catalog), `WarehouseChangedEvent` (create/update/delete),
-  `StockLevelChangedEvent` (adjust/transfer; carries only the key, so a replay re-reads the
-  current source row), plus `OrderCommittedEvent`/`OrderCancelledCommittedEvent`/
-  `OrderStatusChangedCommittedEvent` and `PurchaseOrderReceivedEvent`. Handlers and the
-  journal drain are idempotent (`(WarehouseId, ItemId)`, `MovementId`, `OrderId` unique).
+  `StockLevelChangedEvent` (adjust/transfer; since Stage 31 Крок 3 it carries the absolute
+  quantity — a `null` quantity marks a pre-Крок-3 journal row, which is skipped),
+  `StockMovementRecordedEvent` (activated by Крок 3 — every movements-journal row:
+  adjust/transfer, receipts, and the Inventory post-commit cascade republishing the
+  `ORDER-{orderId}`/`ORD-{orderId}` order movements), plus
+  `OrderCommittedEvent`/`OrderCancelledCommittedEvent`/`OrderStatusChangedCommittedEvent`.
+  `PurchaseOrderReceivedEvent` is no longer an Analytics trigger — the receipt effect
+  arrives as `StockLevelChanged`/`StockMovementRecorded` facts. Handlers are idempotent
+  (`(WarehouseId, ItemId)`, `MovementId`, `OrderId` unique).
 - **`Analytics:ProjectionMode`** is `Background` in production (bounded in-process queue +
-  hosted worker, with `Analytics:MovementPollSeconds` as a safety-net sweep of the journal)
+  hosted worker, with `Analytics:MovementPollSeconds` as a safety-net sweep replaying the
+  `StockMovementRecorded` journal rows after the movements checkpoint watermark)
   and `Inline` in integration tests so POST→GET assertions are deterministic.
   `Analytics:AutoBackfill=true` rebuilds uninitialized projections at startup; large
   databases should keep it `false`.
@@ -103,11 +110,14 @@ stock-movement GETs is served by `AnalyticsDbContext` from the `analytics` schem
   return the previous projection. The stock adjust/transfer POST returns the committed
   `StockDto`, so `StockManagement` updates the affected row locally instead of reloading.
   `/api/orders` stays on Sales (read-your-writes).
-- **Repair** is Admin-only under `/api/analytics/read-models`: `GET /status` (counts,
-  `IsInitialized`, `LastSuccessAt`, `LastError`, movement lag), `POST /rebuild` (all or
-  selected projections, dependency order, 409 while one is running) and `POST /reconcile`
-  (repair drift/delete orphaned read rows without writing source schemas). A full rebuild
-  is idempotent.
+- **Repair** is Admin-only under `/api/analytics/read-models`. Since Stage 31 Крок 3 all
+  three operations work off the Stage 23 journal (read through `IIntegrationEventJournal`),
+  never a source schema: `GET /status` (read-model counts, `IsInitialized`, `LastSuccessAt`,
+  `LastError`, journal backlog), `POST /rebuild` (journal replay in dependency order —
+  orders run two disjoint passes, commits before transitions) and `POST /reconcile`
+  (compares the latest journal fact per key against the read models, repairs drift, and
+  leaves unverifiable rows alone). A full rebuild is idempotent; rebuild and reconcile
+  share the same 409 gate.
 - **Snapshots**: item updates refresh the current stock-level item names; a warehouse rename updates
   `WarehouseReadModels` only, so existing stock-level and movement rows keep the name captured
   when they were projected (a later stock projection may pick up the new name). Movement and

@@ -46,7 +46,7 @@ ModuloERP/
 │   └── Data/Migrations/     # Міграції InitialFinance + AddFiscalReceipts
 ├── ERP.Modules.Purchasing/  # PurchasingDbContext (schema: purchasing), Supplier/SupplierItem, PurchaseOrder/PurchaseOrderItem, ReorderRule, receipt event publisher, ReorderService + background worker, validators
 │   └── Data/Migrations/     # Міграції InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails
-├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22)
+├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read-моделі, журнал-driven payload-проєкції (без залежності від Inventory/Sales), черга проєкцій/хендлери, rebuild/reconcile/status сервіси, Admin-операції (Stage 22 + Stage 31 Крок 3)
 │   └── Data/Migrations/     # Міграція InitialAnalyticsReadModels
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
 │   └── Data/Migrations/     # Міграція InitialCrm
@@ -74,7 +74,7 @@ ModuloERP/
 | `purchasing` | `"Suppliers"` (`Code` у верхньому регістрі, унікальний, контактні/умовні поля, `Currency`, `IsActive` як прапорець soft-delete), `"SupplierItems"` (прайс-лист для пари постачальник/товар: `UnitCost` numeric(14,2), `MinOrderQuantity`, успадкована `Currency`, `IsActive`), `"PurchaseOrders"` (`Number` `PO-{yyyy}-{id:D6}`, `Status` Draft/Ordered/Received/Cancelled, `Source` Manual/AutoReorder, id постачальника/складу, `ExpectedDeliveryDate` date, підсумки numeric(14,2), `ReceivedAt`), `"PurchaseOrderItems"` (ItemId + знімок code/name, `Quantity`, `UnitCost`, `LineTotal`, каскад від замовлень), `"ReorderRules"` (унікальна пара `WarehouseId`+`ItemId`, поріг `MinQuantity`, `TargetQuantity`, `IsActive`) | `PurchasingDbContext` |
 | `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` з `crm."CustomerCodeSeq"`, ім'я/телефон/email/адреса, `Status` Active/Inactive/Blocked, метрики LTV/RFM), `"CustomerInteractions"` (таймлайн лише з дописуванням), `"CustomerOrders"` (проєкція на замовлення: сума, `Status` як у Sales, дата виручки — унікальний `OrderId`), `"LoyaltyAccounts"` (1:1 з клієнтом, баланс балів, рівень, конкурентність через `xmin`), `"LoyaltyTransactions"` (леджер лише з дописуванням, унікальна пара `(OrderId, Type)`), `"DiscountRules"` (таргетинг за рівнем/сегментом, відсоток або фіксована сума) | `CrmDbContext` |
 | `delivery` | `"DeliveryProviders"` (унікальний `Code` NovaPoshta/UkrPoshta, `Name`, `ApiUrl` (конфіг може перевизначити), `ApiKey?` (конфіг — джерело істини; рядкове перевизначення), `IsActive`; сіяно двох перевізників), `"Shipments"` (унікальний `OrderId` — одна ТТН на замовлення, `ProviderId` FK Restrict у межах схеми, `ProviderShipmentId?`, `TrackingNumber?` (≤100, унікальний фільтрований індекс), рядковий `Status` Created/InTransit/Delivered/Exception/Cancelled, `Cost` numeric(14,2), `Currency` типово UAH, `LastSyncedAt?`; індекс `(Status, LastSyncedAt)` для sweep), `"ShipmentTracking"` (історія перевізника лише з дописуванням: рядковий `Status`, `StatusDescription?`/`City?`/`Warehouse?`, `OccurredAt`; каскад від Shipments) | `DeliveryDbContext` |
-| `analytics` | `"ItemReadModels"` (знімок каталогу: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (унікальна пара `(WarehouseId, ItemId)`, поточна кількість + знімкові назви), `"StockMovementReadModels"` (`MovementId` = id вихідного журналу, лише дописування, type/from/to/date), `"OrderReadModels"` (status/totals/знімок клієнта), `"ProjectionCheckpoints"` (на кожну проєкцію: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`) | `AnalyticsDbContext` |
+| `analytics` | `"ItemReadModels"` (знімок каталогу: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (унікальна пара `(WarehouseId, ItemId)`, поточна кількість + знімкові назви), `"StockMovementReadModels"` (`MovementId` = id вихідного журналу, лише дописування, type/from/to/date), `"OrderReadModels"` (status/totals/знімок клієнта), `"ProjectionCheckpoints"` (на кожну проєкцію: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`; для проєкції руху `LastSourceAt` водночас watermark страхувального сканування — момент останнього replay-рядка журналу — а `LastSourceId` = найвищий id руху, informational) | `AnalyticsDbContext` |
 
 Міжмодульні посилання логічні (наприклад, `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, розв'язуються через LINQ read-join у `InventoryService`/`GetDashboardSummaryQueryHandler`/`PurchaseOrderService`), а не FK-обмеження — модулі залишаються слабко зв'язаними.
 
@@ -86,16 +86,23 @@ ModuloERP/
 
 - **Запити** (`GET /api/analytics/*`, `GET /api/stocks/{id}`, `GET /api/stocks/movements`)
   — це обробники MediatR `IRequest` над read-моделями — жодних міжконтекстних join'ів у
-  шляху запиту. Лише Admin-запит статусу читає вихідну таблицю (максимум
-  `inventory."StockMovements".Id` для відставання руху).
+  шляху запиту. Зі Stage 31 Крок 3 жоден сервіс Analytics більше не читає вихідну
+  таблицю: Admin-статус показує власні counts read-моделей, чекпойнти та журнал-backlog
+  доставки (через контракт `IIntegrationEventJournal`).
 - **Події проєкцій** публікуються після фіксації вихідного запису:
   `ItemChangedEvent` (каталог core), `WarehouseChangedEvent` (create/update/delete),
-  `StockLevelChangedEvent` (adjust/transfer; несе лише ключ, тому повторний прохід перечитує
-  поточний вихідний рядок), а також `OrderCommittedEvent`/`OrderCancelledCommittedEvent`/
-  `OrderStatusChangedCommittedEvent` і `PurchaseOrderReceivedEvent`. Обробники та
-  вичитування журналу ідемпотентні (унікальні `(WarehouseId, ItemId)`, `MovementId`, `OrderId`).
+  `StockLevelChangedEvent` (adjust/transfer; зі Stage 31 Крок 3 несе абсолютну
+  кількість — `null` означає рядок журналу до Кроку 3, такий проєкцію пропускає),
+  `StockMovementRecordedEvent` (активований Кроком 3 — кожен рядок журналу руху:
+  adjust/transfer, надходження та post-commit каскад Inventory, який републікує
+  рухи `ORDER-{orderId}`/`ORD-{orderId}`), а також
+  `OrderCommittedEvent`/`OrderCancelledCommittedEvent`/`OrderStatusChangedCommittedEvent`.
+  `PurchaseOrderReceivedEvent` більше не тригер Analytics — ефект прийняття приходить
+  як факти StockLevelChanged/StockMovementRecorded. Обробники ідемпотентні
+  (унікальні `(WarehouseId, ItemId)`, `MovementId`, `OrderId`).
 - **`Analytics:ProjectionMode`** — `Background` у продакшені (обмежена in-process черга +
-  hosted worker, із `Analytics:MovementPollSeconds` як страхувальним скануванням журналу)
+  hosted worker, із `Analytics:MovementPollSeconds` як страхувальним скануванням, що
+  replay-ить рядки журналу `StockMovementRecorded` після watermark чекпойнта руху)
   і `Inline` в інтеграційних тестах, щоб твердження POST→GET були детермінованими.
   `Analytics:AutoBackfill=true` перебудовує неініціалізовані проєкції під час старту; на великих
   базах тримайте його `false`.
@@ -103,11 +110,14 @@ ModuloERP/
   повернути попередню проєкцію. POST adjust/transfer запасів повертає зафіксований
   `StockDto`, тож `StockManagement` оновлює відповідний рядок локально замість перезавантаження.
   `/api/orders` залишається на Sales (read-your-writes).
-- **Відновлення** лише для Admin під `/api/analytics/read-models`: `GET /status` (лічильники,
-  `IsInitialized`, `LastSuccessAt`, `LastError`, відставання руху), `POST /rebuild` (усі або
-  вибрані проєкції, порядок залежностей, 409 поки одна виконується) і `POST /reconcile`
-  (виправляє дрейф/видаляє осиротілі рядки читання без запису у вихідні схеми). Повна перебудова
-  ідемпотентна.
+- **Відновлення** лише для Admin під `/api/analytics/read-models`. Зі Stage 31 Крок 3
+  усі три операції працюють із журналом Stage 23 (через `IIntegrationEventJournal`), а
+  не з вихідних схем: `GET /status` (counts read-моделей, `IsInitialized`, `LastSuccessAt`,
+  `LastError`, журнал-backlog), `POST /rebuild` (replay журналу в порядку залежностей —
+  orders двома disjoint-проходами: спочатку коміти, потім транзиції) і `POST /reconcile`
+  (порівнює найновіший факт журналу на ключ із read-моделями, ремонтує дрейф,
+  unverifiable-рядки лишає). Повна перебудова ідемпотентна; rebuild і reconcile ділять
+  той самий 409-гейт.
 - **Знімки**: оновлення товару освіжає поточні назви товарів у stock-level; перейменування складу оновлює
   лише `WarehouseReadModels`, тож наявні рядки stock-level і руху зберігають назву, зафіксовану
   при проєкції (пізніша проєкція запасів може підхопити нову назву). Рядки руху та

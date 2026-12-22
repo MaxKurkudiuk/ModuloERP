@@ -120,13 +120,13 @@ CRM → Sales, Delivery → Sales, Purchasing → Inventory та прямі чи
 
 ## 📊 Крок 3. Analytics без чужих DbContext
 
-* [ ] Прибрати з Analytics ін'єкції чужих DbContext-ів: `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) і `ReadModelStatusService` (Core+Inventory) не мають залежати від `CoreDbContext`/`InventoryDbContext`/`SalesDbContext`.
-* [ ] Прибрати з analytics-коду `using ERP.Modules.Sales.*` / `using ERP.Modules.Inventory.*` (запити, консьюмери, event handlers, `OrderReadModel`, `StockMovementReadModel`) — власні DTO/контракти замість типів сусідів.
-* [ ] Переконатися, що після заміни типів сусідів запити лишаються виключно на read models (KPI вже рахуються з `ItemReadModels`/`WarehouseReadModels`/`OrderReadModels`, low-stock — з `StockLevelReadModels`); усі шість хендлерів (`GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetSalesDynamicsQuery`, `GetOrdersByWarehouseQuery`, `GetStockLevelsQuery`, `GetStockMovementsQuery`) уже інжектять лише `AnalyticsDbContext` (Stage 22).
-* [ ] Переконатися, що проєкції оновлюються подіями (`ItemChangedIntegrationEvent`, `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent`, `OrderCancelledIntegrationEvent`, `WarehouseChangedIntegrationEvent`, `PurchaseOrderReceivedIntegrationEvent`) і після рестарту відновлюються (replay); якщо payload події бракує для проєкції (напр., `StockLevelChangedIntegrationEvent` несе лише ключ) — розширити контракт backward-compatible полем або читати через контракт, не через чужий DbContext.
-* [ ] `ReadModelRebuildService`/`ReadModelReconciliationService`/`ReadModelStatusService` переводяться на власні проєкції + журнал подій/контракти читання (без читання Inventory/Sales/Core БД).
-* [ ] Після міграції сервісів переконатися, що наявні rebuild/reconcile (`POST /api/analytics/read-models/rebuild` + `POST .../reconcile`, `GET .../status` — `ReadModelsController`, лише `Admin`, Stage 22 Крок 6) повністю перераховують проєкції з журналу подій/власних проєкцій без читання чужих БД (маршрут уже є — не додавати новий).
-* [ ] Прибрати з `ERP.Modules.Analytics.csproj` посилання на `ERP.Modules.Inventory` і `ERP.Modules.Sales`; залишити лише `ERP.Core` (для спільних примітивів) і `ERP.Contracts`.
+* [x] Прибрати з Analytics ін'єкції чужих DbContext-ів: `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) і `ReadModelStatusService` (Core+Inventory) не мають залежати від `CoreDbContext`/`InventoryDbContext`/`SalesDbContext`.
+* [x] Прибрати з analytics-коду `using ERP.Modules.Sales.*` / `using ERP.Modules.Inventory.*` (запити, консьюмери, event handlers, `OrderReadModel`, `StockMovementReadModel`) — власні DTO/контракти замість типів сусідів.
+* [x] Переконатися, що після заміни типів сусідів запити лишаються виключно на read models (KPI вже рахуються з `ItemReadModels`/`WarehouseReadModels`/`OrderReadModels`, low-stock — з `StockLevelReadModels`); усі шість хендлерів (`GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetSalesDynamicsQuery`, `GetOrdersByWarehouseQuery`, `GetStockLevelsQuery`, `GetStockMovementsQuery`) уже інжектять лише `AnalyticsDbContext` (Stage 22).
+* [x] Переконатися, що проєкції оновлюються подіями (`ItemChangedIntegrationEvent`, `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent`, `OrderCancelledIntegrationEvent`, `WarehouseChangedIntegrationEvent`, `PurchaseOrderReceivedIntegrationEvent`) і після рестарту відновлюються (replay); якщо payload події бракує для проєкції (напр., `StockLevelChangedIntegrationEvent` несе лише ключ) — розширити контракт backward-compatible полем або читати через контракт, не через чужий DbContext.
+* [x] `ReadModelRebuildService`/`ReadModelReconciliationService`/`ReadModelStatusService` переводяться на власні проєкції + журнал подій/контракти читання (без читання Inventory/Sales/Core БД).
+* [x] Після міграції сервісів переконатися, що наявні rebuild/reconcile (`POST /api/analytics/read-models/rebuild` + `POST .../reconcile`, `GET .../status` — `ReadModelsController`, лише `Admin`, Stage 22 Крок 6) повністю перераховують проєкції з журналу подій/власних проєкцій без читання чужих БД (маршрут уже є — не додавати новий).
+* [x] Прибрати з `ERP.Modules.Analytics.csproj` посилання на `ERP.Modules.Inventory` і `ERP.Modules.Sales`; залишити лише `ERP.Core` (для спільних примітивів) і `ERP.Contracts`.
 
 <!--
 Крок 3 план вирівняно 2026-12-22 після комітів 31.2.1–31.2.9 (dc0f021..fbd05ff).
@@ -145,6 +145,42 @@ ERP.Modules.Inventory + ERP.Modules.Sales — Крок 3 прибирає ост
 Окремо: Sales із Кроку 2 публікує `PaymentStatusChangedIntegrationEvent`
 (консьюмера нема) — якщо Analytics потрібні платіжні KPI, це окреме рішення,
 не борг цього Кроку.
+-->
+
+<!--
+Крок 3 виконано 2026-12-22 (гілка features/stage-31_Service-Boundaries-Decoupling;
+коміти 31.3.x). Відхилення від тексту чекбоксів (фактична реалізація; деталі —
+Docs/STATE.md, секція «Крок 3»):
+1. Чекбокс про тригери проєкції (перелік подій): пару PurchaseOrderReceived
+   знято — ефект прийняття покритий фактилями StockLevelChanged (+Quantity) /
+   StockMovementRecorded; замість неї додано StockMovementRecorded-тригер
+   (хендлер + консьюмер) — лічильник Analytics лишається 7 хендлерів +
+   7 консьюмерів (1:1 заміна, не зростання).
+2. Чекбокс про сервіси (джерело rebuild/reconcile/status): Stage 23 журнал
+   через новий read-контракт IIntegrationEventJournal (ERP.Core/Messaging) —
+   не «контракти читання». rebuild = keyset-replay (orders — два disjoint-
+   проходи через немонотонність Guid-курсора; contract-era horizon: legacy
+   MediatR-рядки журналу до Stage 30 Крок 6 не реплераються — rebuild для них
+   деструктивний, reconcile — ні); reconcile = latest-fact-per-key
+   журнал↔read models; status = власні counts + чекпойнти + журнал-backlog;
+   спільний ReadModelRebuildGate → overlap = 409.
+3. Enum-дзеркала OrderStatus/StockMovementType — власні enum-и Analytics з
+   ідентичними іменами/порядком до Sales/Inventory-джерел; ті самі рядки в БД
+   (HasConversion<string> + імена членів) → жодної міграції (db-migrations:
+   NO MIGRATION NEEDED).
+4. Контракти (ADR 0004): StockLevelChanged + int? Quantity (null = рядок до
+   Кроку 3 → skip); StockMovementRecorded активровано (+CreatedBy +
+   legacy-контрчаст StockMovementRecordedEvent через міст);
+   OrderCancelledCommittedEvent + WarehouseId/Items (additive, Finance
+   ігнорує).
+5. Зовнішній API не змінено: mirror-DTO (StockLevelDto/StockMovementDto/
+   StockMovementQuery) JSON байт-у-байт ідентичні Inventory-оригіналам,
+   StocksController binds GET-ендпоінти через аліаси (export — Inventory-типи);
+   numeric-серіалізація enum-ів без змін → frontend не чіпали.
+6. Тести: 412 passed / 0 failed / 0 skipped (білд ERP.API — 0 errors /
+   0 warnings); TestFixture.DrainOutboxAsync тепер лупує RunOnceAsync, доки
+   журнал не спорожніє (кап 20) — 2-хоповий каскад OrderCommitted →
+   ORDER-/ORD- факти.
 -->
 
 ---
