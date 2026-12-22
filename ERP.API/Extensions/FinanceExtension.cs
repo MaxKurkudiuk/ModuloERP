@@ -23,6 +23,9 @@ public static class FinanceExtension
         // Stage 30 (Крок 5): invoice creation shared by the legacy MediatR
         // handler and the integration consumer.
         builder.Services.AddScoped<IInvoiceCreationService, InvoiceCreationService>();
+        // Stage 31 Крок 2 (ADR 0003): committed-order projection shared by the
+        // same two paths — the /sync repair source and the fiscal data source.
+        builder.Services.AddScoped<ICommittedOrderProjectionService, CommittedOrderProjectionService>();
 
         // Typed HttpClient for NBU API; base address overridable via appsettings/User Secrets
         // so tests can point to a stub handler.
