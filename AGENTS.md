@@ -19,7 +19,9 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   `AddErpMessaging` registers the bus only when `Messaging:Mode != InProcess` and
   `RabbitMq:Enabled`; MassTransit is pinned to the last Apache-2.0 line (8.5.x).
 - `ERP.Modules.Inventory` (`inventory`), `ERP.Modules.Sales` (`sales`),
-  `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only, no DbContext).
+  `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only `analytics`
+  schema; since Stage 31 Крок 3 no foreign DbContext references — rebuild/reconcile
+  replay the Stage 23 journal through `IIntegrationEventJournal`).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a
   shared Testcontainers PostgreSQL container.
 - The solution is `ModuloERP.slnx`, not a `.sln`.
@@ -48,7 +50,8 @@ example that sets only `ConnectionStrings:DefaultConnection` is stale.
 Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
 containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
 since Stage 30 Крок 1 it also runs the RabbitMQ broker `erp_rabbitmq` (AMQP 5672,
-Management UI 15672 — inert until MassTransit lands in Крок 3);
+Management UI 15672 — the `ERP.Messaging` bus composition root landed in Stage 30
+Крок 3; the containerized API runs `Messaging__Mode=Dual`);
 use `docker compose up -d erp_db` for the database alone.
 
 Apply all eight contexts (migrations are per context; the dev DB is never auto-migrated).
@@ -157,8 +160,9 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   self-registered test users are approved through `ActivateUserAsync`, not an admin UI.
 - Delegate writing new HTTP integration tests or colocated Vitest specs to the
   `test-writer` subagent; it follows these isolation rules and edits only test files.
-- Stages 20–29 in `Docs/Stages` are plans, not implemented behavior; current code goes
-  through Stage 19.
+- Stages 1–30 are implemented (Stage 30 merged via PR #20) and Stage 31 is in
+  progress — Крок 1–3 complete, Крок 4+ are plans; Stages 32–38 in `Docs/Stages`
+  are future plans, not implemented behavior.
 
 ## Frontend
 
