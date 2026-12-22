@@ -146,12 +146,13 @@ public class ReadModelQueryTests(TestFixture fixture)
             new[] { "Items", "Warehouses", "StockLevels", "StockMovements", "Orders" },
             projections.Select(p => p.GetProperty("name").GetString()).ToArray());
 
-        var movements = projections.Single(p => p.GetProperty("name").GetString() == "StockMovements");
-        Assert.True(movements.GetProperty("lag").GetInt32() >= 0);
-        // Keyed by full-row upserts, not a journal: no lag for these.
-        Assert.Equal(JsonValueKind.Null,
-            projections.Single(p => p.GetProperty("name").GetString() == "Items")
-                .GetProperty("lag").ValueKind);
+        // Stage 31 Крок 3: the per-projection lag counter is gone - the read
+        // models are fed exclusively by journal facts, so the status payload
+        // carries the journal delivery backlog instead.
+        var outbox = status.GetProperty("outbox");
+        Assert.True(outbox.GetProperty("pending").GetInt32() >= 0);
+        Assert.True(outbox.GetProperty("failed").GetInt32() >= 0);
+        Assert.All(projections, p => Assert.True(p.GetProperty("count").GetInt32() >= 0));
 
         // Leave the shared client unauthenticated for the next test class.
         client.DefaultRequestHeaders.Authorization = null;

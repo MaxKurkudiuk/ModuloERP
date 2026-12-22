@@ -1,18 +1,31 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Modules.Analytics.Data;
+using ERP.Modules.Analytics.Entities;
+using ERP.Modules.Analytics.Projections;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ERP.IntegrationTests;
 
-// Stage 22, Step 6: POST /api/analytics/read-models/reconcile compares every
-// projection with its source and repairs missing/stale keys through the
-// projectors. The source schemas must stay untouched.
+// Stage 31 Крок 3: POST /api/analytics/read-models/reconcile compares every
+// projection with the Stage 23 integration journal (read through
+// IIntegrationEventJournal) and repairs missing/stale keys through the
+// payload projectors. Source schemas are never read or written; read rows
+// whose key has no journal fact are unverifiable and left alone. The shared
+// container is polluted by other tests, so assertions are scoped to the
+// test's own keys.
 [Collection("integration")]
 public class ReadModelReconciliationTests(TestFixture fixture)
 {
     private readonly TestFixture _fixture = fixture;
+
+    // Synthetic ids for the unverifiable-row test: no journal fact will ever
+    // exist for them in this run.
+    private static int _unverifiableIdCounter = 750_000_000;
 
     [Fact]
     public async Task Reconcile_RepairsDeletedAndTamperedRowsWithoutTouchingSources()
@@ -58,6 +71,8 @@ public class ReadModelReconciliationTests(TestFixture fixture)
         var result = await ReadModelTestSupport.PostAsync(
             client, "/api/analytics/read-models/reconcile");
 
+        // The test's own corrupted keys: item + warehouse + level + 2
+        // movements + the stale order total.
         Assert.True(result.GetProperty("missing").GetInt32() >= 5,
             $"expected at least five keys to repair, got {result.GetProperty("missing")}");
         Assert.Equal(result.GetProperty("missing").GetInt32(), result.GetProperty("repaired").GetInt32());
@@ -121,14 +136,93 @@ public class ReadModelReconciliationTests(TestFixture fixture)
         Assert.Equal(0, result.GetProperty("repaired").GetInt32());
         Assert.Empty(result.GetProperty("errors").EnumerateArray());
 
+        // Every read row a rebuild produced carries its journal fact, so the
+        // verifiable sums agree. (journalCount and readModelCount legitimately
+        // differ: the journal also holds superseded rows and deleted-warehouse
+        // facts, which are not one read row each.)
         Assert.All(result.GetProperty("projections").EnumerateArray(), projection =>
         {
             Assert.Equal(
-                projection.GetProperty("sourceCount").GetInt32(),
-                projection.GetProperty("readModelCount").GetInt32());
-            Assert.Equal(
-                projection.GetProperty("sourceSum").GetDecimal(),
+                projection.GetProperty("journalSum").GetDecimal(),
                 projection.GetProperty("readModelSum").GetDecimal());
         });
+    }
+
+    [Fact]
+    public async Task Reconcile_ReadRowWithoutJournalFact_IsLeftAlone()
+    {
+        var client = _fixture.Client;
+        await ReadModelTestSupport.LoginAsAdminAsync(_fixture, client);
+
+        // Consistent baseline: after a rebuild every read row has its fact.
+        await ReadModelTestSupport.PostAsync(client, "/api/analytics/read-models/rebuild");
+
+        var itemId = Interlocked.Increment(ref _unverifiableIdCounter);
+        var tamperedName = $"Неперевірюваний товар {itemId}";
+
+        // A read row whose key has no journal fact at all (published before
+        // the contract era, or outside the retention window): unverifiable,
+        // so reconcile must neither repair nor count it as missing.
+        await ReadModelTestSupport.WithAnalyticsAsync(_fixture, async db =>
+        {
+            db.ItemReadModels.Add(new ItemReadModel
+            {
+                ItemId = itemId,
+                Code = $"SKU-UNV-{itemId}",
+                Name = tamperedName,
+                BasePrice = 1m,
+                UpdatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        });
+
+        try
+        {
+            var result = await ReadModelTestSupport.PostAsync(
+                client, "/api/analytics/read-models/reconcile");
+
+            Assert.Equal(0, result.GetProperty("missing").GetInt32());
+            Assert.Equal(0, result.GetProperty("repaired").GetInt32());
+            Assert.Empty(result.GetProperty("errors").EnumerateArray());
+
+            await ReadModelTestSupport.WithAnalyticsAsync(_fixture, async db =>
+            {
+                var row = await db.ItemReadModels.AsNoTracking()
+                    .SingleAsync(i => i.ItemId == itemId);
+                Assert.Equal(tamperedName, row.Name);
+                Assert.Equal(1m, row.BasePrice);
+            });
+        }
+        finally
+        {
+            await ReadModelTestSupport.WithAnalyticsAsync(_fixture, async db =>
+                await db.ItemReadModels
+                    .Where(i => i.ItemId == itemId)
+                    .ExecuteDeleteAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Reconcile_WhileRebuildRuns_Returns409()
+    {
+        var client = _fixture.Client;
+        await ReadModelTestSupport.LoginAsAdminAsync(_fixture, client);
+
+        // The reconcile runs share the rebuild gate: holding it simulates a
+        // running rebuild and the endpoint must refuse with 409 instead of
+        // queueing behind it.
+        var gate = _fixture.Factory.Services.GetRequiredService<ReadModelRebuildGate>();
+        Assert.True(gate.TryEnter());
+        try
+        {
+            var response = await client.PostAsync(
+                "/api/analytics/read-models/reconcile", null);
+
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        }
+        finally
+        {
+            gate.Exit();
+        }
     }
 }

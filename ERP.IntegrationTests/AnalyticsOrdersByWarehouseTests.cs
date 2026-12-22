@@ -9,11 +9,17 @@ using ERP.Modules.Sales.Data;
 using ERP.Modules.Sales.Entities;
 using Microsoft.Extensions.DependencyInjection;
 
+// Stage 31 Крок 3: the read models own their order-status enum mirror; the
+// seeded Sales rows carry the Sales one (identical values).
+using AnalyticsOrderStatus = ERP.Modules.Analytics.Entities.OrderStatus;
+
 namespace ERP.IntegrationTests;
 
 // Stage 24, Step 2: /api/analytics/orders-by-warehouse aggregates the analytics
 // order read models. Rows are seeded per test warehouse with a unique name, so
-// the shared container never makes the assertion ambiguous.
+// the shared container never makes the assertion ambiguous. Since Stage 31
+// Крок 3 the projector is payload-driven: the seed builds the normalized
+// *ProjectionData records from the rows it inserted.
 [Collection("integration")]
 public class AnalyticsOrdersByWarehouseTests(TestFixture fixture)
 {
@@ -132,10 +138,21 @@ public class AnalyticsOrdersByWarehouseTests(TestFixture fixture)
         await salesDb.SaveChangesAsync();
 
         var projector = services.GetRequiredService<IReadModelProjector>();
-        await projector.ProjectWarehouseAsync(warehouse.Id);
+        await projector.ProjectWarehouseAsync(new WarehouseProjectionData(
+            warehouse.Id, warehouse.Name, warehouse.Location, Deleted: false));
         foreach (var order in orders)
         {
-            await projector.ProjectOrderAsync(order.Id);
+            await projector.ProjectOrderAsync(new OrderProjectionData(
+                order.Id,
+                order.UserId,
+                order.CustomerId,
+                order.CustomerName ?? string.Empty,
+                order.CustomerPhone ?? string.Empty,
+                (AnalyticsOrderStatus)(int)order.Status,
+                order.WarehouseId ?? 0,
+                order.TotalAmount,
+                ItemsCount: 0,
+                order.CreatedAt));
         }
 
         return (warehouse.Id, warehouse.Name);

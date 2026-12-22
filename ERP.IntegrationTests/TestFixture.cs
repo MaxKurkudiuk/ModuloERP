@@ -163,14 +163,30 @@ public class TestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Runs one outbox cycle. The polling loop is disabled in tests, so the
+    /// Drains the journal. The polling loop is disabled in tests, so the
     /// HTTP client drains after every write to keep the Stage 22 assertion
     /// style ("a GET after a POST sees the projection") deterministic.
+    /// Stage 31 Крок 3: a handler can journal further rows while a batch is
+    /// being processed (the Inventory order fact cascade publishes the
+    /// ORDER-/ORD- movement and level facts from the committed OrderCommitted/
+    /// OrderCancelled row), so a single cycle is no longer quiescence - keep
+    /// running cycles until the journal is empty. The cap only guards against
+    /// a pathological producer; failing rows drop out of the batch once their
+    /// retry limit is reached.
     /// </summary>
     public async Task DrainOutboxAsync()
     {
+        const int maxCycles = 20;
         var processor = Factory.Services.GetRequiredService<OutboxProcessor>();
-        await processor.RunOnceAsync();
+
+        for (var cycle = 0; cycle < maxCycles; cycle++)
+        {
+            var attempted = await processor.RunOnceAsync();
+            if (attempted == 0)
+            {
+                return;
+            }
+        }
     }
 
     /// <summary>
