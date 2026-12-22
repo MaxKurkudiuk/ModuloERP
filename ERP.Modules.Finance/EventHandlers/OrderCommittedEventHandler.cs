@@ -10,9 +10,14 @@ namespace ERP.Modules.Finance.EventHandlers;
 /// creation to <see cref="IInvoiceCreationService"/>, the same implementation the
 /// Крок 5 integration consumer calls. Failures stay swallowed here (the order is
 /// already committed; the invoice can be generated via POST /api/finance/invoices/sync).
+/// Stage 31 Крок 2 (ADR 0003): also records Finance's local projection of the
+/// committed order — unlike invoice creation, a projection failure propagates
+/// (the Stage 23 outbox retry re-delivers the event; invoice creation is
+/// idempotent, so the retry is safe).
 /// </summary>
 public class OrderCommittedEventHandler(
     IInvoiceCreationService invoiceCreation,
+    ICommittedOrderProjectionService projection,
     ILogger<OrderCommittedEventHandler> logger)
     : INotificationHandler<OrderCommittedEvent>
 {
@@ -41,5 +46,19 @@ public class OrderCommittedEventHandler(
                 "Invoice can be generated via POST /api/finance/invoices/sync.",
                 notification.OrderId);
         }
+
+        await projection.RecordAsync(new CommittedOrderProjectionData
+        {
+            OrderId = notification.OrderId,
+            CustomerName = notification.CustomerName,
+            CustomerInfo = notification.CustomerInfo,
+            Subtotal = notification.Subtotal,
+            TotalAmount = notification.TotalAmount,
+            CommittedAt = notification.CreatedAt,
+            Lines = notification.Items
+                .Select(i => new CommittedOrderProjectionLine(
+                    i.ItemId, i.Code, i.Name, i.Quantity, i.UnitPrice))
+                .ToList(),
+        }, cancellationToken);
     }
 }

@@ -1,6 +1,5 @@
 using ERP.Contracts.Sales;
 using ERP.Modules.Finance.Services;
-using ERP.Modules.Sales.Entities;
 using MassTransit;
 using Microsoft.Extensions.Logging;
 
@@ -31,8 +30,9 @@ public class FinanceOrderStatusChangedConsumer(
     {
         var message = context.Message;
 
-        if (!Enum.TryParse<OrderStatus>(message.NewStatus, ignoreCase: true, out var newStatus)
-            || newStatus != OrderStatus.Paid)
+        // Stage 31 Крок 2 (ADR 0003): the status is a contract-owned string —
+        // no Sales enum parsing across the module boundary.
+        if (!string.Equals(message.NewStatus, "Paid", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
