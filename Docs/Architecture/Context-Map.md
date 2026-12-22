@@ -19,8 +19,8 @@ the guard the Крок 5 architecture tests enforce.
 |---|---|---|---|---|---|
 | **Core / Identity** | `core` | Users, JWT auth/roles, product catalog, shared kernel (outbox journal, `IEventPublisher`, legacy MediatR events) | `Users`, `Items`, `OutboxMessages` | `ItemChanged` | — |
 | **Inventory** | `inventory` | Warehouses, stock levels, stock movements (receipt, write-off, return) | `Warehouses`, `Stocks`, `StockMovements` | `WarehouseChanged`, `StockLevelChanged` | `OrderCancelled`, `PurchaseOrderReceived` (+ legacy in-tx `OrderCreatedEvent` via MediatR until Stage 33) |
-| **Sales** | `sales` | Customer orders, order lines, order lifecycle, payment status | `Orders`, `OrderItems` | `OrderCommitted`, `OrderSubmitted`, `OrderCancelled`, `OrderStatusChanged` | — (Крок 2 adds `InvoicePaid` / `InvoiceVoided` consumers) |
-| **Finance** | `finance` | Invoices, financial transactions, currency rates, fiscal receipts (ПРРО) | `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts` | — (Крок 2 activates `InvoicePaid` / `InvoiceVoided`) | `OrderCommitted` (invoice creation, idempotent per order), `OrderStatusChanged` (fiscal receipt on `Paid`) |
+| **Sales** | `sales` | Customer orders, order lines, order lifecycle, payment status | `Orders`, `OrderItems` | `OrderCommitted`, `OrderSubmitted`, `OrderCancelled`, `OrderStatusChanged`, `PaymentStatusChanged` (published since Крок 2 — no consumer yet) | `InvoicePaid`, `InvoiceVoided` (apply `Order.PaymentStatus` via `UpdateOrderPaymentStatusAsync`; Крок 2, ADR 0003) |
+| **Finance** | `finance` | Invoices, financial transactions, currency rates, fiscal receipts (ПРРО), committed-order projection | `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`, `CommittedOrders`, `CommittedOrderLines` (projection, Finance-owned) | `InvoicePaid`, `InvoiceVoided` (Крок 2) | `OrderCommitted` (invoice creation + committed-order projection, idempotent per order), `OrderStatusChanged` (fiscal receipt on `Paid`) |
 | **Analytics** | `analytics` | Read-only KPI projections (no DbContext of other contexts — target state) | `ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints` | — | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `PurchaseOrderReceived`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged` |
 | **Purchasing** | `purchasing` | Suppliers, supplier items, purchase orders, reorder rules | `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules` | `PurchaseOrderReceived` | — |
 | **CRM** | `crm` | Customers, interactions, customer-order projections, loyalty, discount rules | `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules` | — (`CustomerRegistered` dormant) | `OrderCommitted`, `OrderStatusChanged` |
@@ -34,17 +34,19 @@ Notes:
   `core."OutboxMessages"` table used by every context; the Stage 30
   MassTransit bus-outbox tables (infrastructure, not domain data) exist in the
   five publishing contexts (core, sales, inventory, finance, purchasing).
-- 14 bus consumers exist today (Analytics 7, CRM 2, Finance 2, Inventory 2,
-  Delivery 1); every consumer mirrors a legacy MediatR handler through an
-  extracted shared service (Stage 30 Крок 5).
+- 16 bus consumers exist today (Analytics 7, CRM 2, Finance 2, Inventory 2,
+  Delivery 1, Sales 2 — `InvoicePaid`/`InvoiceVoided`, Stage 31 Крок 2);
+  every consumer mirrors a legacy MediatR handler through an extracted shared
+  service (Stage 30 Крок 5) — except the two Sales invoice consumers, which
+  close a bus-only fact with no legacy counterpart (ADR 0003).
 
 ### Contract status (16 events)
 
 | Status | Events |
 |---|---|
-| **Active** (published + consumed) | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `PurchaseOrderReceived`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged` |
-| **Published, no consumer yet** | `OrderSubmitted` (reserved fact; the bridge maps it to `null` — no legacy counterpart) |
-| **Dormant** (contract exists, no publisher/consumer) | `PaymentStatusChanged` (Sales), `StockMovementRecorded`, `StockReserved`, `StockReservationFailed` (Inventory — Stage 33 saga), `InvoiceIssued`, `InvoicePaid`, `InvoiceVoided` (Finance — activated by Крок 2), `CustomerRegistered` (CRM domain, lives in `Contracts/Core`) |
+| **Active** (published + consumed) | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `PurchaseOrderReceived`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged`, `InvoicePaid`, `InvoiceVoided` (publisher Finance, consumer Sales — activated by Stage 31 Крок 2) |
+| **Published, no consumer yet** | `OrderSubmitted` (reserved fact; the bridge maps it to `null` — no legacy counterpart), `PaymentStatusChanged` (Sales — published since Крок 2; Analytics/CRM consume it per the roadmap) |
+| **Dormant** (contract exists, no publisher/consumer) | `StockMovementRecorded`, `StockReserved`, `StockReservationFailed` (Inventory — Stage 33 saga), `InvoiceIssued` (Finance), `CustomerRegistered` (CRM domain, lives in `Contracts/Core`) |
 
 ---
 
@@ -110,13 +112,14 @@ in the debt table below; enforcement moves from convention to build at Крок 
 
 ## Current coupling debt (to remove in Stage 31)
 
-Verified against the code on 2026-12-22 (branch point `99cda2c`):
+Verified against the code on 2026-12-22 (branch point `99cda2c`); the three
+Finance → Sales rows were closed by Крок 2 on 2026-12-22 (✅ below):
 
 | Coupling | Where | Covered by |
 |---|---|---|
-| Finance → Sales **write** (`Order.PaymentStatus`) | `InvoiceService` injects `SalesDbContext` + `ISalesService`; calls `UpdateOrderPaymentStatusAsync` | Крок 2 (ADR 0003) |
-| Finance → Sales **enum** | `FinanceOrderStatusChangedConsumer` and `OrderStatusChangedCommittedEventHandler` parse the contract status string into `ERP.Modules.Sales.Entities.OrderStatus` | Крок 2 (contract-owned status values) |
-| Finance → Sales (fiscal) | `FiscalService` injects `ISalesService` (`GetOrderAsync`) | Крок 2 (explicit checkbox, plan updated 2026-12-22) |
+| ~~Finance → Sales **write** (`Order.PaymentStatus`)~~ ✅ closed | `InvoiceService` used to inject `SalesDbContext` + `ISalesService` and call `UpdateOrderPaymentStatusAsync` | **Крок 2 (ADR 0003), 2026-12-22:** payment facts travel as `InvoicePaid`/`InvoiceVoided` (post-commit journal, decision D1) applied by `SalesInvoicePaidConsumer`/`SalesInvoiceVoidedConsumer`; `/sync` reads Finance's own `CommittedOrders` projection instead of `sales."Orders"` |
+| ~~Finance → Sales **enum**~~ ✅ closed | `FinanceOrderStatusChangedConsumer` and `OrderStatusChangedCommittedEventHandler` used to parse the contract status string into `ERP.Modules.Sales.Entities.OrderStatus` | **Крок 2, 2026-12-22:** contract-owned status string compared as `"Paid"` (OrdinalIgnoreCase) — no Sales enum across the boundary |
+| ~~Finance → Sales (fiscal)~~ ✅ closed | `FiscalService` used to inject `ISalesService` (`GetOrderAsync`) | **Крок 2, 2026-12-22:** `FindOrderDataAsync` reads the `CommittedOrders` projection (invoice snapshot as fallback for pre-migration orders) |
 | Analytics → Core/Inventory/Sales DbContexts | `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) and `ReadModelStatusService` (Core+Inventory) inject foreign DbContexts; queries/consumers/entities also import Inventory/Sales types | Крок 3 |
 | Inventory/Sales/Purchasing → `core."Items"` direct reads | `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`, `SalesService.CreateOrderAsync`; `SupplierService`, `PurchaseOrderService`, `ReorderService` (Purchasing) | Крок 4 (`ICatalogReader`/projection) |
 | CRM → Sales | `OrderEventService`, `CustomerMetricsService`, `CustomerReconciliationService` (incl. `Sales.Data`), `CustomerOrder`, `CustomerOrderProjection` use `ERP.Modules.Sales.Entities` | Крок 4 (added 2026-12-22) |

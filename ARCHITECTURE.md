@@ -34,7 +34,7 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         │
         ▼
 PostgreSQL 17 — one database, seven source schemas + analytics
-RabbitMQ 4    — integration bus (Stage 30): 14 per-event queues
+RabbitMQ 4    — integration bus (Stage 30): 16 per-event queues
                 `erp-api-<module>-<event>` + `<queue>_error` DLQs, selected by
                 `Messaging:Mode` (InProcess default / Dual / Broker)
 ```
@@ -64,7 +64,7 @@ module/project boundaries below are the reliable architectural unit.
 | Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus`); publishes order events |
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
 | Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
-| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`; invoice sync, payment-status propagation, NBU rates, profit summary; ПРРО fiscalization (Checkbox / Вчасно.Каса typed clients) issuing a receipt on the committed `Paid` transition with a Failed-row repair path |
+| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`, `CommittedOrders`/`CommittedOrderLines` (own projection of the committed-order fact, Stage 31 Крок 2); invoice sync from its own projection, payment facts published as `InvoicePaid`/`InvoiceVoided` integration events (ADR 0003 — no Sales dependency), NBU rates, profit summary; ПРРО fiscalization (Checkbox / Вчасно.Каса typed clients) issuing a receipt on the committed `Paid` transition with a Failed-row repair path |
 | Delivery | `ERP.Modules.Delivery/` | `delivery` schema: `DeliveryProviders`, `Shipments` (unique `OrderId`), `ShipmentTracking` (append-only carrier history); Nova Poshta / Ukrposhta typed HTTP clients, ТТН creation, tracking sync/sweep, post-commit mirror onto the Sales order fields; listens to `OrderStatusChangedCommittedEvent` (`Shipped` advances a `Created` shipment to `InTransit`) |
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
@@ -78,7 +78,7 @@ ERP.API       → ERP.Core, ERP.Messaging, Inventory, Sales, CRM, Purchasing, De
 Purchasing    → ERP.Core, ERP.Contracts, Inventory (read-only stock/warehouse checks)
 CRM           → ERP.Core, ERP.Contracts, Sales (read-only reconciliation)
 Delivery      → ERP.Core, ERP.Contracts, Sales (read-only order lookup + delivery mirror via ISalesService)
-Finance       → ERP.Core, ERP.Contracts, Sales
+Finance       → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 2)
 Analytics     → ERP.Core, ERP.Contracts, Inventory, Sales
 Inventory     → ERP.Core, ERP.Contracts
 Sales         → ERP.Core, ERP.Contracts
@@ -91,14 +91,16 @@ is referenced solely by `ERP.API`, which also hosts the bus composition
 (`MessagingExtension`: per-context EF outbox scaffolding + module consumer
 assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`).
 
-`CRM`, `Finance`, `Delivery`, and `Analytics` are the intentional exceptions to event-only
-coupling: `CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService`
-reads Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`,
+`CRM`, `Delivery`, and `Analytics` are the intentional exceptions to event-only
+coupling: `CustomerReconciliationService` pages `sales."Orders"` read-only,
 `DeliveryService` reads an order once (recipient snapshot) and mirrors the tracking fields
 back through the narrow `ISalesService.UpdateOrderDeliveryAsync` (Sales owns its schema —
 no `SalesDbContext` injection in Delivery), and Analytics' rebuild/reconcile/status services
 read Core/Inventory/Sales only to backfill or verify its own read models. Normal request-path
-reads never touch source schemas.
+reads never touch source schemas. `Finance` was the fourth exception and is decoupled as of
+Stage 31 Крок 2 (ADR 0003): invoice payment facts travel as `InvoicePaid`/`InvoiceVoided`
+integration events applied by Sales consumers, and `/sync` plus the fiscal receipt data read
+Finance's own `CommittedOrders` projection instead of `sales."Orders"`/`ISalesService`.
 `Purchasing` reads Core/Inventory to validate items, warehouses and stock for reorder
 suggestions. All are deliberately narrow cross-context integrations, not a license for
 arbitrary joins.
@@ -185,20 +187,34 @@ does not follow.
 4. The resulting `StockDto` is returned. Stock transfer moves both stock legs in one
    transaction and appends a single `Transfer` journal row.
 
-### 3. Mark an invoice paid/void
+### 3. Mark an invoice paid/void (Stage 31 Крок 2 event flow)
 
-**Graph trace (6 steps):** `UpdateInvoiceStatus` (`InvoicesController`) →
+**Graph trace (pre-decoupling):** `UpdateInvoiceStatus` (`InvoicesController`) →
 `UpdateInvoiceStatusAsync` (`InvoiceService`) → `UpdateOrderPaymentStatusAsync`
 (`SalesService`) → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto`.
+The synchronous tail no longer exists — since Stage 31 Крок 2 (ADR 0003) the
+payment fact travels as an integration event.
 
-1. Finance validates the transition (`Issued → Paid | Void`).
+1. Finance validates the transition (`Issued → Paid | Void`; repeating the
+   same status is a no-op without the sync flag).
 2. It updates `Invoice.Status` (and `PaidAt` when paid).
-3. It propagates the result into Sales: paid → `Order.PaymentStatus = Paid`; void →
-   `Unpaid`.
-4. Marking an invoice paid also writes an `Income`/`Sales` `FinancialTransaction` with a
+3. Marking an invoice paid also writes an `Income`/`Sales` `FinancialTransaction` with a
    deterministic `SourceKey` (`invoice:{id}:income`), preventing duplicate accrual.
-5. The refreshed `InvoiceDto` is returned. This is the clearest Finance → Sales write
-   path in the system.
+4. Post-commit, `InvoiceService` journals `InvoicePaidIntegrationEvent` /
+   `InvoiceVoidedIntegrationEvent` through `IEventPublisher` (Stage 23 journal,
+   decision D1 — not inside the invoice transaction: its `CoreDbContext` journal
+   is not shareable with the invoice transaction, and MT 8.5.13 collapses
+   bus-outbox interception to one bus context). The refreshed `InvoiceDto` is
+   returned with `paymentSyncPending = true` — the response never guarantees
+   the synchronous order update.
+5. In `Dual`/`Broker` modes the Sales consumers (`SalesInvoicePaidConsumer` /
+   `SalesInvoiceVoidedConsumer`) apply `Order.PaymentStatus` through
+   `SalesService.UpdateOrderPaymentStatusAsync` (state-based idempotency; a
+   missing order is logged and acked, a terminal-state mismatch propagates to
+   retry → DLQ) and republish `PaymentStatusChangedIntegrationEvent` for
+   Analytics/CRM (no consumer yet — published fact). Under the default
+   `InProcess` the fact is journaled but not delivered: the sync needs the bus
+   modes (the containerized stack runs `Dual`).
 
 ### 4. Record a finance transaction
 
@@ -389,8 +405,10 @@ flowchart TB
 
   subgraph Sales["ERP.Modules.Sales"]
     SALES_SVC["SalesService<br/>orders · status transitions · cancellation<br/>customer quote + snapshot"]
+    SALES_CONS["SalesInvoicePaidConsumer · SalesInvoiceVoidedConsumer<br/>apply Order.PaymentStatus (ADR 0003)"]
     SALES_DB[("SalesDbContext<br/>sales schema<br/>Orders · OrderItems<br/>customer snapshot + totals")]
     SALES_SVC --> SALES_DB
+    SALES_CONS --> SALES_SVC
   end
 
   subgraph CRM["ERP.Modules.CRM"]
@@ -420,11 +438,11 @@ flowchart TB
   end
 
   subgraph Finance["ERP.Modules.Finance"]
-    FIN_SVC["InvoiceService · FiscalService<br/>invoices · transactions · summaries · ПРРО receipts"]
-    FIN_H["Order committed / status handlers<br/>create invoice · observe cancellation<br/>issue fiscal receipt on Paid"]
+    FIN_SVC["InvoiceService · FiscalService<br/>invoices · transactions · summaries · ПРРО receipts<br/>no Sales dependency (Stage 31 Крок 2)"]
+    FIN_H["Order committed / status handlers<br/>create invoice + projection · observe cancellation<br/>issue fiscal receipt on Paid"]
     FIN_PRR["CheckboxFiscalService · VchasnoCasaFiscalService<br/>typed HttpClients (ПРРО APIs)"]
     RATE["CurrencyRateService<br/>+ NbuRateService"]
-    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates · FiscalReceipts")]
+    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates<br/>FiscalReceipts · CommittedOrders projection")]
     FIN_SVC --> FIN_DB
     FIN_SVC --> FIN_PRR
     FIN_H --> FIN_SVC
@@ -486,8 +504,7 @@ flowchart TB
   FIN_PRR -->|"HTTP"| PRR
 
   INV_SVC -.->|"catalog joins<br/>logical ItemId"| CORE_DB
-  FIN_SVC -->|"ISalesService<br/>payment status"| SALES_SVC
-  FIN_SVC -.->|"invoice sync read"| SALES_DB
+  FIN_SVC -.->|"InvoicePaid / InvoiceVoided<br/>post-commit journal → bus<br/>(Stage 31 Крок 2, ADR 0003)"| SALES_CONS
   AN_OP -.->|"rebuild / reconcile reads"| CORE_DB
   AN_OP -.->|"rebuild / reconcile reads"| INV_DB
   AN_OP -.->|"rebuild / reconcile reads"| SALES_DB
@@ -559,6 +576,14 @@ flowchart TB
   reissue is the repair path), while Delivery's handler advances the order's shipment
   `Created → InTransit` on `Shipped`. Both rethrow unexpected failures so the outbox
   retries; the Admin outbox endpoints are the manual repair path for either.
+- Stage 31 Крок 2 (ADR 0003) adds Finance's first publishes: marking an invoice
+  `Paid`/`Void` journals `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent`
+  **after** the invoice commit (decision D1 — the Stage 23 journal is a separate
+  `CoreDbContext`, not shareable with the invoice transaction), and the Sales
+  consumers apply `Order.PaymentStatus` and republish
+  `PaymentStatusChangedIntegrationEvent`. A journal failure is logged, never a 500 —
+  the invoice state stays the source of truth. The order sync runs only in
+  `Dual`/`Broker` modes (InProcess: journaled, not delivered).
 - `PurchaseOrderReceivedEvent` is published **after** a receipt commits; Inventory posts
   the stock and journal idempotently on `Reference = "PO-{id}"`, and Admin `repost` is
   the repair path.
@@ -595,12 +620,15 @@ handlers still run** and the default `Messaging:Mode=InProcess`
   `RabbitMq:Enabled` kill switch), `Dual` (MediatR bridge + bus), `Bus` (bus
   only). Bus-level `UseBusOutbox` interception is deferred: MassTransit
   8.5.13 collapses it to one bus context.
-- **Consume side.** 14 MassTransit consumers (`ERP.Modules.*/Consumers/`, one
+- **Consume side.** 16 MassTransit consumers (`ERP.Modules.*/Consumers/`, one
   queue each: `erp-api-<module>-<event>`) mirror the legacy handlers' side
-  effects through shared services. Delivery is at-least-once; idempotency is
-  business-level by natural keys (`Invoices.OrderId` check-first;
-  `StockMovements.Reference = ORD-{orderId}`). MessageId-level inbox dedup is
-  deferred to Stage 33+.
+  effects through shared services — the two Sales invoice consumers
+  (`SalesInvoicePaidConsumer`/`SalesInvoiceVoidedConsumer`, Stage 31 Крок 2)
+  are the exception: they consume the bus-only `InvoicePaid`/`InvoiceVoided`
+  facts with state-based idempotency (ADR 0003). Delivery is at-least-once;
+  idempotency is business-level by natural keys (`Invoices.OrderId`
+  check-first; `StockMovements.Reference = ORD-{orderId}`). MessageId-level
+  inbox dedup is deferred to Stage 33+.
 - **Retry and DLQ (Крок 7).** Unified schedule `RetryIntervalsMs =
   [100…16000]`, circuit breaker (tracking 10 s / active 10 / trip 50 / reset
   30 s), `ConsumerTimeoutSeconds=30`. Exhausted messages dead-letter to

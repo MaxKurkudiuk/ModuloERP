@@ -539,6 +539,40 @@ Authorization: Bearer {{token}}
 POST {{ERP.API_HostAddress}}/api/fiscal/receipts/1/reissue
 Authorization: Bearer {{token}}
 
+### --- Invoice status & payment sync (Stage 31, Крок 2) ---
+# Admin/Manager only (401 anonymous, 403 WarehouseWorker). PATCH changes the
+# invoice status: only Issued -> Paid | Void is allowed; repeating the same
+# status is a no-op (200, paymentSyncPending stays false). An invalid status
+# value fails the validator -> 400 ValidationProblem; a disallowed transition
+# (the invoice is not Issued) -> 400 BadRequest; unknown id -> 404. The 200
+# response carries the updated invoice plus the `paymentSyncPending` flag -
+# true only on a real Paid/Void transition (ADR 0003): the order's
+# PaymentStatus syncs asynchronously through InvoicePaid/InvoiceVoided
+# integration events, so the response never guarantees the synchronous order
+# update. Delivery requires a bus mode (Dual/Broker - the containerized stack
+# runs Dual); under the default InProcess the fact is journaled in
+# core."OutboxMessages" but not delivered.
+
+### Pay an invoice (Issued -> Paid; journals InvoicePaidIntegrationEvent;
+# the Sales consumer sets Order.PaymentStatus = Paid in Dual/Broker modes)
+PATCH {{ERP.API_HostAddress}}/api/finance/invoices/1/status
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "status": "Paid"
+}
+
+### Void an invoice (Issued -> Void; journals InvoiceVoidedIntegrationEvent;
+# the Sales consumer maps the order to Unpaid)
+PATCH {{ERP.API_HostAddress}}/api/finance/invoices/1/status
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "status": "Void"
+}
+
 ### --- Health checks (Stage 29, Крок 1) ---
 # Admin/Manager only: anonymous -> 401, WarehouseWorker -> 403. Use the Admin
 # token from "Login Admin" above. /health runs every check (api + db),

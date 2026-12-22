@@ -64,22 +64,57 @@ CRM → Sales, Delivery → Sales, Purchasing → Inventory та прямі чи
 
 ## 🔗 Крок 2. Розв'язання Finance ↔ Sales
 
-* [ ] Прибрати з `InvoiceService` залежності `SalesDbContext` і `ISalesService` (усі `using ERP.Modules.Sales.*`): sync інвойсів (`SyncInvoicesAsync`) знаходить пропущені замовлення через Finance-проєкцію/контракт читання, а не читає `sales."Orders"` напряму.
-* [ ] Прибрати з `FiscalService` ін'єкцію `ISalesService`: дані замовлення (`TotalAmount`, `CustomerName`) брати з Finance-проєкції (напр., з `OrderCommittedIntegrationEvent`/інвойсу) або контракту читання.
-* [ ] Замінити `Sales.Entities.OrderStatus` у `FinanceOrderStatusChangedConsumer` та `OrderStatusChangedCommittedEventHandler` на contract-owned статус (порівняння `"Paid"` за `OrderStatusChangedIntegrationEvent.NewStatus`, без залежності від Sales).
-* [ ] Прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.Finance.csproj`.
-* [ ] Публікувати події в тій самій транзакції, що й зміна інвойсу (bus outbox):
+* [x] Прибрати з `InvoiceService` залежності `SalesDbContext` і `ISalesService` (усі `using ERP.Modules.Sales.*`): sync інвойсів (`SyncInvoicesAsync`) знаходить пропущені замовлення через Finance-проєкцію/контракт читання, а не читає `sales."Orders"` напряму.
+* [x] Прибрати з `FiscalService` ін'єкцію `ISalesService`: дані замовлення (`TotalAmount`, `CustomerName`) брати з Finance-проєкції (напр., з `OrderCommittedIntegrationEvent`/інвойсу) або контракту читання.
+* [x] Замінити `Sales.Entities.OrderStatus` у `FinanceOrderStatusChangedConsumer` та `OrderStatusChangedCommittedEventHandler` на contract-owned статус (порівняння `"Paid"` за `OrderStatusChangedIntegrationEvent.NewStatus`, без залежності від Sales).
+* [x] Прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.Finance.csproj`.
+* [x] Публікувати події в тій самій транзакції, що й зміна інвойсу (bus outbox):
   * `InvoicePaidIntegrationEvent { InvoiceId, OrderId, Amount, Currency }`;
   * `InvoiceVoidedIntegrationEvent { InvoiceId, OrderId, Reason }`.
   * `PaidAt`/`VoidedAt` окремими полями не дублювати — момент факту несе `IntegrationEvent.OccurredAt` (ADR 0004).
-* [ ] Додати в `ERP.Modules.Sales` консьюмери `InvoicePaidConsumer` і `InvoiceVoidedConsumer`:
+* [x] Додати в `ERP.Modules.Sales` консьюмери `InvoicePaidConsumer` і `InvoiceVoidedConsumer`:
   * `Paid` → `Order.PaymentStatus = Paid`;
   * `Voided`/`Refunded` → `Unpaid` (або `Refunded`, якщо додано в enum);
   * ідемпотентність за `(OrderId, InvoiceId, EventType)`.
-* [ ] Після зміни `PaymentStatus` Sales публікує `PaymentStatusChangedIntegrationEvent` (outbox), щоб Analytics/CRM отримували результат без прямого читання Sales.
-* [ ] `PATCH /api/finance/invoices/{id}/status`: повертати `200` з оновленим інвойсом, але **не** гарантувати синхронне оновлення замовлення; додати в DTO поле `paymentSyncPending` (або еквівалент), щоб UI міг показати «Синхронізація…».
-* [ ] Прибрати з `InvoiceService` прямий виклик `UpdateOrderPaymentStatusAsync`; метод у `ISalesService` лишити для внутрішнього використання Sales (або видалити, якщо не потрібен).
-* [ ] Оновити тест `CancelPendingOrder_InvoiceBecomesVoid` та інші тести оплати: перевіряти подію + стан після обробки консьюмером.
+* [x] Після зміни `PaymentStatus` Sales публікує `PaymentStatusChangedIntegrationEvent` (outbox), щоб Analytics/CRM отримували результат без прямого читання Sales.
+* [x] `PATCH /api/finance/invoices/{id}/status`: повертати `200` з оновленим інвойсом, але **не** гарантувати синхронне оновлення замовлення; додати в DTO поле `paymentSyncPending` (або еквівалент), щоб UI міг показати «Синхронізація…».
+* [x] Прибрати з `InvoiceService` прямий виклик `UpdateOrderPaymentStatusAsync`; метод у `ISalesService` лишити для внутрішнього використання Sales (або видалити, якщо не потрібен).
+* [x] Оновити тест `CancelPendingOrder_InvoiceBecomesVoid` та інші тести оплати: перевіряти подію + стан після обробки консьюмером.
+
+<!--
+Крок 2 виконано 2026-12-22 (гілка features/stage-31_Service-Boundaries-Decoupling;
+коміти 31.2.x ще не зроблені). Відхилення від тексту чекбоксів (фактична
+реалізація; деталі — Docs/ADR/0003 «Implementation notes» + Docs/STATE.md):
+1. Публікація — НЕ в тій самій транзакції, а post-commit через Stage 23 журнал
+   (рішення D1): Journal CoreDbContext не спільний з транзакцією інвойсу, а
+   UseBusOutbox-interception відкладено (MT 8.5.13 collapse IScopedBusContext-
+   Provider — коментар у MessagingExtension.cs). OccurredAt несе момент факту
+   (PaidAt/VoidedAt не дублюються) — як і за планом.
+2. Ім'я консьюмерів — з module-prefix: SalesInvoicePaidConsumer /
+   SalesInvoiceVoidedConsumer (конвенція іменування черг Stage 30 Крок 5).
+3. Ідемпотентність — state-based (same-status early return у
+   UpdateOrderPaymentStatusAsync пропускає і репабліш); one-shot переходи
+   інвойсу покривають плановий ключ (OrderId, InvoiceId, EventType) для
+   досяжних послідовностей; конкурентна дублікація — документований gap
+   (MT inbox dedup → Stage 33+). Термінальна невідповідність (Cancelled) →
+   propagate → bounded retry → DLQ (аномалія видима ops).
+4. paymentSyncPending — поле є (JSON camelCase), true лише на реальному
+   переході в Paid/Void; UI-індикатор «Синхронізація…» свідомо відкладено в
+   окремий крок (Крок 2 — без UI-змін; TS-модель InvoiceDto синхронізовано).
+5. Тести — покриття payment-propagation у новому FinanceSalesDecouplingTests
+   (7 тестів); CancelPendingOrder_InvoiceBecomesVoid лишився стверджувати, що
+   скасування замовлення НЕ сторнує інвойс (існуюча семантика Stage 19.3);
+   оновлені FinanceConsumerTests (проєкція), FiscalReceiptTests (seed через
+   реальний event-шлях), CrmOrderLoyaltyTests (seed проєкції).
+6. Проєкція finance."CommittedOrders"/"CommittedOrderLines" (міграція
+   20261222163123_AddCommittedOrderProjections) — БЕЗ backfill (свідоме
+   рішення: cross-schema SQL у Finance-міграції порушив би ADR 0003
+   database-per-service). Покриває замовлення, закомічені після міграції;
+   ручна процедура для legacy — re-publish OrderCommitted або ручний INSERT.
+7. Синхронізація оплати працює лише в Dual/Broker-режимах (контейнерний стек
+   = Dual): в InProcess консьюмери не реєструються, bridge map-ить три події
+   у null — факт journal-иться, але не доставляється.
+-->
 
 ---
 

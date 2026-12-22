@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (не закомічено): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; next: Крок 2 (Finance ⇄ Sales))
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (не закомічено): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (коміти 31.2.x підготовлені, ще не зроблені): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; next: коміти 31.2.x (після схвалення), далі Крок 3 (Analytics без чужих DbContext))
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -68,12 +68,17 @@ outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency committed
 see below; branch `features/stage-30_RabbitMQ-Event-Bus` created from master
 after the Stage 29 merge).
 Stage 31 plan: `Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md` (Крок 1
-Context map + ADR complete 2026-12-22 — see below; branch
+Context map + ADR complete 2026-12-22 — see below; Крок 2 Finance ⇄ Sales (ADR 0003)
+complete 2026-12-22, коміти 31.2.x підготовлені — see below; branch
 `features/stage-31_Service-Boundaries-Decoupling` created from master after the
 Stage 30 merge, PR #20).
 Pending obligations: Stage 33 (Sales service + saga) carries Stage 30 D5 Phase 2 —
 `Docs/plans/2026-12-22-d5-broker-switchover.md` (switchover to `Messaging:Mode=Broker`
-+ removal of 15 cross-context handlers after the reservation saga).
++ removal of 15 cross-context handlers after the reservation saga); Stage 31 Крок 2
+додав Stage 33 флаг: cancel-гілки `SalesService` ставлять `PaymentStatus=Unpaid`
+напряму, омину `AllowedPaymentTransitions`, і не публікують
+`PaymentStatusChanged` — коли Analytics/CRM стануть споживачами, факт скидання
+оплати при скасуванні буде невидимий.
 The frontend-wide `erp-* styling refactor is documented further down.
 
 ## Stage 31 — Service boundaries & decoupling
@@ -105,6 +110,95 @@ The frontend-wide `erp-* styling refactor is documented further down.
   aligned. The changes are in the working tree (plan file + Context-Map +
   STATE), not committed.
 - **Next step:** Крок 2 (Finance ⇄ Sales).
+
+### Крок 2 — Розв'язання Finance ↔ Sales (2026-12-22; коміти 31.2.x підготовлені, ще не зроблені)
+
+- **Finance повністю розв'язано від Sales (ADR 0003):** `ERP.Modules.Finance.csproj`
+  більше не посилається на `ERP.Modules.Sales`; `InvoiceService` не інжектить
+  `SalesDbContext`/`ISalesService`, `FiscalService` не інжектить `ISalesService`.
+  `SyncInvoicesAsync` ітерує власну проєкцію; `FiscalService.FindOrderDataAsync`
+  читає проєкцію (інвойс-снапшот як fallback для legacy-замовлень);
+  `FinanceOrderStatusChangedConsumer` та `OrderStatusChangedCommittedEventHandler`
+  порівнюють статус як string (`"Paid"`, OrdinalIgnoreCase) — без Sales-enum-ів.
+- **Нова проєкція `finance."CommittedOrders"` + `finance."CommittedOrderLines"`**
+  (міграція `20261222163123_AddCommittedOrderProjections`, застосована до dev DB):
+  PK `OrderId`, хедер+рядки в одній транзакції, FK cascade + індекс на рядках.
+  Наповнюється з того самого OrderCommitted-факту обидвома шляхами — legacy-хендлером
+  `OrderCommittedEventHandler` і bus-консьюмером `FinanceOrderCommittedConsumer` —
+  через спільний `ICommittedOrderProjectionService` (Scoped, `FinanceExtension`).
+  Ідемпотентність за `OrderId` (exists-check + catch `UniqueViolation` — dual-гонка
+  у Dual-режимі). Збій проєкції propagate (outbox/MT retry — проєкція є джерелом
+  для /sync і фіскальних даних), збій інвойсу — swallowed (як раніше, /sync — repair).
+  **Без backfill** (свідоме рішення: cross-schema SQL у Finance-міграції порушив би
+  ADR 0003 database-per-service): проєкція покриває замовлення, закомічені після
+  міграції; legacy-замовлення з проваленим створенням інвойсу не відновлюються
+  через /sync — ручна процедура: re-publish OrderCommitted-подій або ручний INSERT
+  у проєкцію.
+- **Платіжні факти — post-commit журнал (рішення D1), відхилення від плану
+  «в тій самій транзакції»:** `UpdateInvoiceStatusAsync` при переході в Paid/Void
+  публікує `InvoicePaidIntegrationEvent { InvoiceId, OrderId, Amount, Currency }` /
+  `InvoiceVoidedIntegrationEvent { InvoiceId, OrderId, Reason }` через
+  `IEventPublisher` (журнал Stage 23). Причини: журнальний `CoreDbContext` не
+  спільний з транзакцією інвойсу, а UseBusOutbox-interception відкладено
+  (MT 8.5.13 collapse `IScopedBusContextProvider` — коментар у `MessagingExtension.cs`).
+  `PaidAt`/`VoidedAt` не дублюються — момент факту несе `OccurredAt` (ADR 0004).
+  Вікно втрати (крах між commit інвойсу та enqueue → warn-лог; /sync не
+  репаблішить платіжних фактів) — ручний recovery: reconcile Paid-інвойсів ↔
+  `Order.PaymentStatus` / re-publish.
+- **Sales-бік:** нові консьюмери `SalesInvoicePaidConsumer`/`SalesInvoiceVoidedConsumer`
+  (module-prefix іменування черг — відхилення від імен плану `InvoicePaidConsumer`/
+  `InvoiceVoidedConsumer`; assembly Sales додано до `AddConsumers` у `MessagingExtension`;
+  явний MassTransit 8.5.13 PackageReference у Sales csproj) викликають Sales-внутрішній
+  `ISalesService.UpdateOrderPaymentStatusAsync` (метод лишився для Sales за ADR 0003 §5):
+  Paid → `Paid`, Voided → `Unpaid` (у enum немає `Refunded` — умова «refunded maps to
+  Unpaid» з ADR §2 вакуатна: API приймає лише Paid/Void). Ідемпотентність state-based
+  (same-status early return пропускає і запис, і репабліш; one-shot переходи інвойсу
+  покривають плановий ключ `(OrderId, InvoiceId, EventType)` для досяжних
+  послідовностей; конкурентна дублікація — документований gap, MT inbox dedup →
+  Stage 33+). Error policy: missing order → log+ack; термінальна невідповідність
+  (Cancelled — недосяжний через app-flow, скасування ставить Unpaid) → propagate →
+  bounded retry → DLQ (аномалія видимая ops) — запінено тестом
+  `InvoicePaid_TerminalCancelledOrder_PropagatesWithoutStateChange`.
+  `SalesService.UpdateOrderPaymentStatusAsync` при реальному зміні публікує
+  `PaymentStatusChangedIntegrationEvent` post-commit (try/catch warn) —
+  Analytics/CRM споживатимуть пізніше (зараз dormant, bridge → null).
+- **API:** `PATCH /api/finance/invoices/{id}/status` повертає 200 + оновлений інвойс;
+  у DTO нове поле `paymentSyncPending` (JSON camelCase) — true лише на реальному
+  переході в Paid/Void (same-status no-op — без прапорця); синхронне оновлення
+  замовлення НЕ гарантується. Фронтенд: TS-модель `InvoiceDto` синхронізовано
+  (`paymentSyncPending?: boolean`), але UI-індикатор «Синхронізація…» свідомо
+  відкладено в окремий крок (Крок 2 — без UI-змін).
+- **InProcess-режим** (дефолт `dotnet run` без compose): payment-sync НЕ працює —
+  консьюмери реєструються лише при busEnabled, bridge map-ить
+  InvoicePaid/InvoiceVoided/PaymentStatusChanged у null (bus-only), рядок журналу
+  закривається без доставки. Функція вимагає Dual/Broker (`docker compose up`;
+  контейнерний стек працює в Dual).
+- **Тести:** новий `FinanceSalesDecouplingTests` (7: HTTP журнал+paymentSyncPending ×2,
+  consumer apply+republish, sequential redelivery no-op, Voided→Unpaid,
+  missing-order log+ack, terminal-Cancelled propagate); оновлені `FinanceConsumerTests`
+  (проєкція в harness + ідемпотентність), `FiscalReceiptTests` (seed через API/реальний
+  event-шлях), `CrmOrderLoyaltyTests` (seed проєкції). `CancelPendingOrder_InvoiceBecomesVoid`
+  лишився стверджувати, що скасування замовлення НЕ сторнує інвойс (існуюча
+  семантика з Stage 19.3).
+- **Verification:** dotnet build ✓; повний integration-suite 402 ✓; ng test 660 ✓;
+  ng build ✓. Рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED.
+  Міграцію застосовано до dev DB.
+- **Docs (цей крок):** план Stage 31 (чекбокси + нотатки-відхилення), ADR 0003
+  («Implementation notes (Stage 31 Крок 2)»), `Context-Map.md` (ownership +
+  проєкція, debt-table закрито, contract-status 9/2/5), `ARCHITECTURE.md`
+  (flow №3 → event-flow, dependencies, mermaid, лічильники 16), `README.md`/
+  `README.ua.md` (API-таблиця + RabbitMQ bullet), `ERP.API.http` (секція
+  «Invoice status & payment sync»).
+- **Carry-overs:** (a) **флаг Stage 33:** cancel-гілки `SalesService` ставлять
+  `PaymentStatus=Unpaid` напряму, омину `AllowedPaymentTransitions`, і не
+  публікують `PaymentStatusChanged` — коли Analytics/CRM стануть споживачами,
+  факт скидання оплати при скасуванні буде невидимий; (b) UI-індикатор
+  «Синхронізація…» для `paymentSyncPending` — окремий крок; (c) ручний recovery
+  втраченого платіжного факту (reconcile Paid-інвойсів ↔ PaymentStatus /
+  re-publish); (d) legacy-замовлення без рядка проєкції — ручна процедура
+  (re-publish OrderCommitted / ручний INSERT).
+- **Next step:** коміти 31.2.x (після схвалення користувача), далі Крок 3 —
+  Analytics без чужих DbContext.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 
