@@ -11,6 +11,12 @@ namespace ERP.Core.Behaviors;
 /// <c>Send</c>, never for notifications — so without this publisher, events like
 /// <c>OrderCreatedEvent</c> would pass through MediatR completely unlogged.
 /// Replicates the default foreach-await dispatch, adding audit lines around it.
+/// <para>
+/// Scope (Stage 30 Крок 6): this publisher only ever sees the MediatR half of
+/// delivery. The broker half of contract dispatch is audited by the Bus/Dual
+/// dispatchers in ERP.Messaging, which replicate this <c>[Audit]</c> format
+/// with MessageId/CorrelationId/TraceId correlation.
+/// </para>
 /// </summary>
 public class AuditNotificationPublisher(ILogger<AuditNotificationPublisher> logger) : INotificationPublisher
 {

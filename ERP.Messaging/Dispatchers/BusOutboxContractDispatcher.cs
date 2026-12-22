@@ -1,6 +1,7 @@
 using ERP.Contracts.Common;
 using ERP.Core.Messaging;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Messaging.Dispatchers;
 
@@ -16,8 +17,12 @@ namespace ERP.Messaging.Dispatchers;
 /// MassTransit 8.5.13 abstractions).
 /// </remarks>
 public sealed class BusOutboxContractDispatcher(
-    IPublishEndpoint publishEndpoint) : IOutboxContractDispatcher
+    IPublishEndpoint publishEndpoint,
+    ILogger<BusOutboxContractDispatcher> logger) : IOutboxContractDispatcher
 {
     public Task DispatchAsync(IntegrationEvent message, CancellationToken cancellationToken = default)
-        => publishEndpoint.Publish(message, message.GetType(), cancellationToken);
+    {
+        BrokerAuditLog.LogPublish(logger, message);
+        return publishEndpoint.Publish(message, message.GetType(), cancellationToken);
+    }
 }

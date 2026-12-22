@@ -1,6 +1,7 @@
 using ERP.Contracts.Common;
 using ERP.Core.Messaging;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Messaging.Dispatchers;
 
@@ -17,11 +18,15 @@ namespace ERP.Messaging.Dispatchers;
 /// </remarks>
 public sealed class DualOutboxContractDispatcher(
     BridgeOutboxContractDispatcher inProcess,
-    IPublishEndpoint publishEndpoint) : IOutboxContractDispatcher
+    IPublishEndpoint publishEndpoint,
+    ILogger<DualOutboxContractDispatcher> logger) : IOutboxContractDispatcher
 {
     public async Task DispatchAsync(IntegrationEvent message, CancellationToken cancellationToken = default)
     {
+        // Audit lines land in execution order: the MediatR half is audited
+        // by AuditNotificationPublisher, the broker half by BrokerAuditLog.
         await inProcess.DispatchAsync(message, cancellationToken);
+        BrokerAuditLog.LogPublish(logger, message);
         await publishEndpoint.Publish(message, message.GetType(), cancellationToken);
     }
 }
