@@ -26,6 +26,11 @@ public static class CoreExtension
         builder.Services.AddScoped<IEventPublisher, EventPublisher>();
         builder.Services.AddSingleton<IIntegrationEventBridge, IntegrationEventBridge>();
 
+        // Stage 31 Крок 3: read contract over the Stage 23 journal for modules
+        // that replay published facts (Analytics rebuild/reconcile/status)
+        // without injecting CoreDbContext. The write path stays IOutbox.
+        builder.Services.AddScoped<IIntegrationEventJournal, IntegrationEventJournal>();
+
         // Stage 23, Step 5: Admin listing/retry/cleanup over the same rows.
         builder.Services.AddScoped<IOutboxAdminService, OutboxAdminService>();
 
