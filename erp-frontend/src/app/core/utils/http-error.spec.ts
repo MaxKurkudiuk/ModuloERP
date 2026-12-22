@@ -38,6 +38,35 @@ describe('readErrorMessage', () => {
     expect(readErrorMessage(err, 'fallback')).toBe('Код обовʼязковий.');
   });
 
+  it('reads the admin-controller {message} shape (Stage 30 Крок 8)', () => {
+    expect(readErrorMessage({ error: { message: 'Черга не знайдена.' } }, 'fallback')).toBe(
+      'Черга не знайдена.',
+    );
+  });
+
+  it('prefers validation errors over the plain message', () => {
+    const err = {
+      error: {
+        errors: { Queue: ['Черга обовʼязкова.'] },
+        message: 'Помилка валідації.',
+      },
+    };
+    expect(readErrorMessage(err, 'fallback')).toBe('Черга обовʼязкова.');
+  });
+
+  it('prefers the message over detail', () => {
+    expect(
+      readErrorMessage(
+        { error: { message: 'Основне повідомлення.', detail: 'Деталі.' } },
+        'fallback',
+      ),
+    ).toBe('Основне повідомлення.');
+  });
+
+  it('falls back when the message is empty', () => {
+    expect(readErrorMessage({ error: { message: '' } }, 'fallback')).toBe('fallback');
+  });
+
   it('falls back to detail, then title', () => {
     expect(readErrorMessage({ error: { detail: 'Деталі' } }, 'fallback')).toBe('Деталі');
     expect(readErrorMessage({ error: { title: 'Заголовок' } }, 'fallback')).toBe('Заголовок');
