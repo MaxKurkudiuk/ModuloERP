@@ -1,30 +1,35 @@
-using ERP.Core.Data;
+using ERP.Contracts.Common;
+using ERP.Contracts.Finance;
+using ERP.Core.Messaging;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Finance.DTOs;
 using ERP.Modules.Finance.Entities;
 using ERP.Modules.Finance.Enums;
-using ERP.Modules.Sales.Data;
-using ERP.Modules.Sales.Entities;
-using ERP.Modules.Sales.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.Modules.Finance.Services;
 
 /// <summary>
-/// Invoice management: listing, details, status transitions and sync with Sales.
-/// Writes payment status to <see cref="SalesDbContext"/> when an invoice is
-/// marked paid or voided.
+/// Invoice management: listing, details, status transitions and the /sync
+/// repair path. Stage 31 Крок 2 (ADR 0003): Finance never writes the Sales
+/// schema — paying/voiding an invoice journals the InvoicePaid/InvoiceVoided
+/// integration events (decision D1) and the Sales consumers apply
+/// Order.PaymentStatus; /sync recreates missing invoices from Finance's own
+/// committed-order projection instead of reading sales."Orders".
 /// </summary>
 public class InvoiceService(
     FinanceDbContext financeDb,
-    SalesDbContext salesDb,
-    ISalesService salesService,
-    ICurrencyRateService currencyRateService) : IInvoiceService
+    IInvoiceCreationService invoiceCreation,
+    IEventPublisher publisher,
+    ICurrencyRateService currencyRateService,
+    ILogger<InvoiceService> logger) : IInvoiceService
 {
     private readonly FinanceDbContext _financeDb = financeDb;
-    private readonly SalesDbContext _salesDb = salesDb;
-    private readonly ISalesService _salesService = salesService;
+    private readonly IInvoiceCreationService _invoiceCreation = invoiceCreation;
+    private readonly IEventPublisher _publisher = publisher;
     private readonly ICurrencyRateService _currencyRateService = currencyRateService;
+    private readonly ILogger<InvoiceService> _logger = logger;
 
     public async Task<PagedResult<InvoiceDto>> GetInvoicesAsync(InvoiceQuery query)
     {
@@ -158,16 +163,6 @@ public class InvoiceService(
 
         await _financeDb.SaveChangesAsync();
 
-        // Sync order payment status in Sales module.
-        if (newStatus == InvoiceStatus.Paid)
-        {
-            await _salesService.UpdateOrderPaymentStatusAsync(invoice.OrderId, PaymentStatus.Paid);
-        }
-        else if (newStatus == InvoiceStatus.Void)
-        {
-            await _salesService.UpdateOrderPaymentStatusAsync(invoice.OrderId, PaymentStatus.Unpaid);
-        }
-
         // Stage 19.3: create income transaction when invoice is paid.
         if (newStatus == InvoiceStatus.Paid)
         {
@@ -189,19 +184,83 @@ public class InvoiceService(
             await _financeDb.SaveChangesAsync();
         }
 
-        return await GetInvoiceAsync(id) ?? throw new InvalidOperationException("Інвойс не знайдено після оновлення.");
+        // Stage 31 Крок 2 (ADR 0003): the payment fact leaves as an
+        // integration event through the Stage 23 journal (decision D1); the
+        // Sales consumers apply Order.PaymentStatus. Post-commit best
+        // effort: a journal failure is logged, never a 500 — the invoice
+        // state is already committed and the Admin outbox retry re-delivers
+        // a journaled row. Note: in InProcess mode (no bus) the events have
+        // no in-process counterpart, so the order sync needs the bus modes
+        // (Dual/Broker, as the compose stack runs).
+        if (newStatus == InvoiceStatus.Paid)
+        {
+            await PublishSafelyAsync(new InvoicePaidIntegrationEvent
+            {
+                InvoiceId = invoice.Id,
+                OrderId = invoice.OrderId,
+                Amount = invoice.TotalAmount,
+                Currency = invoice.Currency,
+            });
+        }
+        else if (newStatus == InvoiceStatus.Void)
+        {
+            await PublishSafelyAsync(new InvoiceVoidedIntegrationEvent
+            {
+                InvoiceId = invoice.Id,
+                OrderId = invoice.OrderId,
+                Reason = "Ручне сторнування інвойсу",
+            });
+        }
+
+        var dto = await GetInvoiceAsync(id)
+            ?? throw new InvalidOperationException("Інвойс не знайдено після оновлення.");
+
+        // ADR 0003: the response does not guarantee the synchronous order
+        // update — the UI shows «Синхронізація…» while re-reading.
+        dto.PaymentSyncPending = true;
+        return dto;
+    }
+
+    /// <summary>
+    /// Journals an integration fact after the invoice change committed. A
+    /// failure must not turn the committed state into a 500: log a warning —
+    /// the invoice state remains the source of truth.
+    /// <para>
+    /// Generic on purpose: <see cref="IEventPublisher.PublishAsync{T}"/> keys
+    /// the journal row off <c>typeof(T)</c>, so a base-typed parameter would
+    /// store the wrong contract name (the tests caught exactly that).
+    /// </para>
+    /// </summary>
+    private async Task PublishSafelyAsync<T>(T message, CancellationToken cancellationToken = default)
+        where T : IntegrationEvent
+    {
+        try
+        {
+            await _publisher.PublishAsync(message, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Не вдалося поставити в чергу подію {EventType}; стан інвойсу вже зафіксовано.",
+                message.GetType().Name);
+        }
     }
 
     public async Task<int> SyncInvoicesAsync()
     {
-        // Load orders from Sales context first, then filter out those
-        // that already have an invoice in Finance context. Cross-context
-        // LINQ queries are not supported by EF Core, so we load both sets
-        // into memory and filter.
-        var orders = await _salesDb.Orders
+        // Stage 31 Крок 2 (ADR 0003): the repair path no longer reads
+        // sales."Orders". finance."CommittedOrders" — Finance's own projection
+        // of the OrderCommitted fact — lists the committed orders; sync
+        // recreates the missing invoices through the same
+        // IInvoiceCreationService the event path uses (idempotent per order,
+        // header+lines in one transaction). Orders committed before the
+        // projection migration have no row here: their invoices were already
+        // created by the legacy path.
+        var projections = await _financeDb.CommittedOrders
             .AsNoTracking()
-            .Include(o => o.Items)
-            .OrderBy(o => o.Id)
+            .Include(o => o.Lines)
+            .OrderBy(o => o.OrderId)
             .ToListAsync();
 
         var invoiceOrderIds = await _financeDb.Invoices
@@ -209,48 +268,21 @@ public class InvoiceService(
             .Select(i => i.OrderId)
             .ToHashSetAsync();
 
-        var ordersWithoutInvoice = orders.Where(o => !invoiceOrderIds.Contains(o.Id)).ToList();
-
         var created = 0;
-        foreach (var order in ordersWithoutInvoice)
+        foreach (var order in projections.Where(o => !invoiceOrderIds.Contains(o.OrderId)))
         {
-            var number = $"INV-{order.CreatedAt:yyyy}-{order.Id:D6}";
-            var invoice = new Invoice
+            await _invoiceCreation.CreateForOrderAsync(new InvoiceCreationData
             {
-                Number = number,
-                OrderId = order.Id,
+                OrderId = order.OrderId,
                 CustomerName = order.CustomerName,
-                CustomerInfo = System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    name = order.CustomerName,
-                    phone = order.CustomerPhone,
-                }),
-                Currency = "UAH",
-                ExchangeRate = 1m,
+                CustomerInfo = order.CustomerInfo,
                 Subtotal = order.Subtotal,
                 TotalAmount = order.TotalAmount,
-                Status = InvoiceStatus.Issued,
-                IssuedAt = order.CreatedAt,
-                DueAt = order.CreatedAt.AddDays(14),
-                CreatedAt = DateTime.UtcNow,
-            };
-            _financeDb.Invoices.Add(invoice);
-            await _financeDb.SaveChangesAsync();
-
-            foreach (var item in order.Items)
-            {
-                _financeDb.InvoiceItems.Add(new InvoiceItem
-                {
-                    InvoiceId = invoice.Id,
-                    ItemId = item.ItemId,
-                    ItemCode = "—", // Sales order items don't carry code/name; best-effort
-                    ItemName = "—",
-                    Quantity = item.Quantity,
-                    UnitPrice = item.PriceAtSale,
-                    LineTotal = item.Quantity * item.PriceAtSale,
-                });
-            }
-            await _financeDb.SaveChangesAsync();
+                IssuedAt = order.CommittedAt,
+                Items = order.Lines
+                    .Select(l => new InvoiceCreationLine(l.ItemId, l.Code, l.Name, l.Quantity, l.UnitPrice))
+                    .ToList(),
+            });
             created++;
         }
 

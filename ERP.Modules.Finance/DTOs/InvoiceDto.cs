@@ -20,4 +20,14 @@ public class InvoiceDto
     public DateTime DueAt { get; set; }
     public DateTime? PaidAt { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// Stage 31 Крок 2 (ADR 0003): true on the PATCH /status response when the
+    /// invoice moved to Paid/Void — the order's PaymentStatus syncs
+    /// asynchronously through the InvoicePaid/InvoiceVoided integration
+    /// events, so the response does not guarantee the synchronous order
+    /// update and the UI can show «Синхронізація…» while re-reading.
+    /// Always false on reads.
+    /// </summary>
+    public bool PaymentSyncPending { get; set; }
 }

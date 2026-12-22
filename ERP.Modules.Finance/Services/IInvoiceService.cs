@@ -3,8 +3,10 @@ using ERP.Modules.Finance.DTOs;
 namespace ERP.Modules.Finance.Services;
 
 /// <summary>
-/// Invoice management: listing, details, status transitions and sync with Sales.
-/// Read-only access to SalesDbContext — no writes to the sales schema.
+/// Invoice management: listing, details, status transitions and the /sync
+/// repair path. Stage 31 Крок 2 (ADR 0003): no Sales dependencies — payment
+/// facts leave as integration events and /sync reads Finance's own
+/// committed-order projection.
 /// </summary>
 public interface IInvoiceService
 {
