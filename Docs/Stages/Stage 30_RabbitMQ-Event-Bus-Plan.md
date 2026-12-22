@@ -464,9 +464,40 @@
 
 ## 🎨 Крок 8. Frontend (мінімальне)
 
-* [ ] Зовнішні контракти не змінюються — Angular-сторінки не редагуються.
-* [ ] Опційно: сторінка адміністратора «Черга повідомлень» (DLQ) з `UiTable` + кнопками повтору; якщо додається — виконати правила `AGENTS.md` (унікальні `id`, `UiModal`, кнопки `gap-3 pt-2`).
-* [ ] Перевірити, що помилки брокера не просочуються користувачу як 500 без зрозумілого українського тексту.
+* [x] Зовнішні контракти не змінюються — Angular-сторінки не редагуються.
+* [x] Опційно: сторінка адміністратора «Черга повідомлень» (DLQ) з `UiTable` + кнопками повтору; якщо додається — виконати правила `AGENTS.md` (унікальні `id`, `UiModal`, кнопки `gap-3 pt-2`).
+* [x] Перевірити, що помилки брокера не просочуються користувачу як 500 без зрозумілого українського тексту.
+
+<!-- Реалізація Кроку 8 (30.8.1–30.8.4, очікує go-ahead на коміти).
+     Нова Admin-сторінка `/admin/messaging` («Черги RabbitMQ»):
+     features/admin/pages/messaging-list/ + сервіс messaging.ts + моделі
+     messaging.models.ts; маршрут в admin.routes.ts (title «Черги
+     RabbitMQ»), лінк сайдбара `nav-admin-messaging` («📮 Черги
+     RabbitMQ») в isAdmin()-блоці. Пункт 1 — правда: ендпоінти Кроку 7
+     (api/core/messaging/*) споживаються як є, бекенд не чіпався.
+     Naming-рішення: планове «Черга повідомлень» уже зайняте outbox-
+     сторінкою (admin/outbox) → нова сторінка «Черги RabbitMQ»; «UiTable»
+     з плану трактовано як raw `.erp-table` розмітку за еталоном адмін-зони
+     (outbox-list/user-list). Можливості: таблиця черг (ready/unacked/
+     consumers, badge DLQ/Робоча через Management API); панель DLQ-
+     повідомлень ТІЛЬКИ для `_error`-черг (AMQP basic.get на робочій черзі
+     конкурував би з консьюмерами — UI свідомо не відкриває); payload-
+     перегляд у модалі (pretty-print JSON); replay (пряма дія + тост з
+     текстом бекенду), discard через підтверджувальний UiModal; оновлення
+     за запитом + після кожної дії (без auto-refresh — конвенція
+     outbox-сторінки). Пункт 3 перевірено: `readErrorMessage`
+     (core/utils/http-error.ts) тепер читає і `{error: {message}}`-shape
+     адмін-контролерів (пріоритет: plain-string → errors[0] → message →
+     detail → title → fallback) — українські 503/404/400-тексти бекенду
+     доходять і до тостів user-list/outbox-list. Рев'ю: review APPROVED
+     (🟡1 — race застарілої DLQ-відповіді: stale-guard у loadDlq
+     next/error + скидання isLoadingDlq у closeDlq; ⚪3 — опрацьовано/
+     прийнято), frontend APPROVED (⚪4 — aria-label payload-кнопки, назва
+     черги в discard-модалі, track-дублікати прийнято як є). Тести:
+     messaging-list.spec — 22 (error-шляхи replay/discard, крос-гейт
+     disabled, 2 race-тести), admin.routes.spec +1, http-error.spec +4,
+     sidebar.spec +3 рольові; повний фронтенд-сюїт 660/660, `ng build`
+     чиста. -->
 
 ---
 

@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–7 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: development paused by the user (2026-12-22) — resume with Крок 8 (optional frontend) or the D5 Mode=Broker switchover)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–7 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 8 implemented 2026-12-22 — Admin RabbitMQ queue/DLQ monitor `/admin/messaging` (depths via Management API, DLQ peek for _error queues only, payload modal, replay/discard + confirmation modal, Ukrainian broker errors verbatim via extended readErrorMessage), review+frontend subagents APPROVED (race-guard + aria fixes), 22 page specs, frontend suite 660/660; commits 30.8.1–30.8.4 await go-ahead; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: development resumed 2026-12-22 — after the 30.8.1–30.8.4 commits, the D5 Mode=Broker switchover or a pause)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -585,6 +585,49 @@ the series. Four architecture decisions approved before implementation:
   Resume options: Крок 8 (optional frontend DLQ page) or the D5
   Mode=Broker switchover. `.opencode/opencode.jsonc` stays uncommitted
   until after Stage 30. Branch is 38 commits ahead of master, unpushed.
+
+### Крок 8 — Frontend: сторінка черг/DLQ (2026-12-22, implemented — awaiting commit)
+
+- **Scope:** new Admin page `/admin/messaging` («Черги RabbitMQ») —
+  `features/admin/pages/messaging-list/` (MessagingList), service
+  `features/admin/services/messaging.ts`, models
+  `features/admin/models/messaging.models.ts`; route in `admin.routes.ts`
+  (title «Черги RabbitMQ»); sidebar link `nav-admin-messaging`
+  («📮 Черги RabbitMQ») in the isAdmin()-block. Backend untouched — the
+  Крок 7 endpoints (`api/core/messaging/*`) are consumed as-is (plan
+  item 1: external contracts unchanged).
+- **Features:** queue table (ready/unacked/consumers, DLQ/Робоча badge via
+  the Management API); DLQ message panel for `_error` queues ONLY — AMQP
+  `basic.get` on a working queue would compete with its consumers, so the
+  UI deliberately never opens one; payload modal (pretty-printed JSON);
+  replay (direct action + toast with the backend text) and discard behind
+  a confirmation UiModal; on-demand refresh + refresh after every action
+  (no auto-refresh — the outbox page convention).
+- **Decisions:** (1) naming — the plan's «Черга повідомлень» is already
+  taken by the outbox page (admin/outbox), so the new page is
+  «Черги RabbitMQ»; (2) the plan's «UiTable» read as raw `.erp-table`
+  markup per the admin-zone standard (outbox-list/user-list); (3)
+  `readErrorMessage` (`core/utils/http-error.ts`) extended to also read
+  the `{error: {message}}` shape the admin controllers answer with
+  (priority: plain-string → errors[0] → message → detail → title →
+  fallback) — the Ukrainian 404/503 broker texts now reach the
+  user-list/outbox-list toasts too (plan item 3 verified).
+- **Review:** `review` APPROVED (🟡 1 — stale-DLQ-response race:
+  stale-guard in loadDlq next/error + isLoadingDlq reset in closeDlq;
+  ⚪ 3 — addressed/accepted), `frontend` APPROVED (⚪ 4 — payload-button
+  aria-label, queue name in the discard modal, track duplicates accepted
+  as-is). Extra specs: replay/discard error paths, cross-gate disabled,
+  2 race tests.
+- **Tests:** messaging-list.spec.ts — 22; admin.routes.spec +1,
+  http-error.spec +4, sidebar.spec +3 рольові (ствердження для
+  `#nav-admin-messaging`: Admin бачить, Manager/WarehouseWorker/анонім —
+  ні). Full frontend suite **660/660**; `ng build` clean.
+- **Carry-overs:** `.opencode/opencode.jsonc` + root `AGENTS.md` (the
+  user's subagent-rules edit) stay uncommitted deliberately — NOT part of
+  Крок 8; D5 Mode=Broker switchover after the commits; MT inbox dedup →
+  Stage 33+ (Крок 7 carry-over (a)).
+- **Next step:** commits 30.8.1–30.8.4 after the user's go-ahead, then
+  the D5 Mode=Broker switchover or a pause.
 
 ## Stage 29 — CI/CD & monitoring
 
