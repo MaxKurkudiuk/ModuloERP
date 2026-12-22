@@ -337,11 +337,26 @@
 
 ## 🔁 Крок 6. Перехідний режим (dual-publish)
 
-* [ ] Реалізувати `IEventPublisher` в `ERP.Core`:
+* [x] Реалізувати `IEventPublisher` в `ERP.Core`:
   * `InProcess` — лише `IMediator.Publish` (поточна поведінка);
   * `Broker` — лише `IPublishEndpoint.Publish`;
   * `Dual` — обидва, із захистом від подвійного ефекту (обробники мають бути ідемпотентними).
-* [ ] Перевести публікації по одному контексту: спочатку `Core` (`ItemChangedIntegrationEvent`), потім `Inventory`, `Sales`, `Finance`.
+   <!-- Виконано (2026-12-22, 30.6.1–30.6.2): механізм відрізняється від
+        буквальної реалізації — рішення D1: публікатор режимно-незалежний і
+        ЗАВЖДИ записує контракт у Stage 23 outbox (один формат журналу в
+        усіх режимах); розгалуження — на боці доставки. OutboxProcessor
+        розрізняє рядки за збереженим типом: легасі → MediatR без змін
+        (зворотна сумісність із рядками до міграції), контракт →
+        IOutboxContractDispatcher. Диспетчери: BridgeOutboxContractDispatcher
+        (Core; InProcess або kill-switch RabbitMq:Enabled) — bridge →
+        MediatR; BusOutboxContractDispatcher (Messaging) — лише
+        IPublishEndpoint.Publish(object, Type, ct) (сигнатуру верифіковано
+        за MassTransit 8.5.13 abstractions); DualOutboxContractDispatcher —
+        обидва halves (спочатку MediatR, потім брокер; захист від подвійного
+        ефекту — бізнес-ідемпотентність обробників/консюмерів Кроку 5).
+        Реєстрація потрібного диспетчера — ConfigureMessaging за ефективним
+        режимом (Mode != InProcess && RabbitMq:Enabled). -->
+* [x] Перевести публікації по одному контексту: спочатку `Core` (`ItemChangedIntegrationEvent`), потім `Inventory`, `Sales`, `Finance`.
   <!-- Cross-reference (Крок 4, 2026-12-21): сюди ж переходять два хвости Кроку 4:
        (a) перенесення публікацій УСЕРЕДИНУ бізнес-транзакцій (зараз виклики
        post-commit) і (b) архітектурне рішення per-context atomic publish на
@@ -354,7 +369,7 @@
   <!-- Cross-reference (Крок 5, 2026-12-21): сюди ж переходять два хвости
        Кроку 5: (a) Inventory stock-decrement consumer (post-commit
        втрачає in-transaction атомарність списання — Stage 33 reservation
-       saga замість legacy in-tx хендлера; див. нотатку підайтема
+       saga замість legacy in-tx хендлера; див. нотатку про
        Inventory у Кроці 5) і (b) dedup-вікно legacy NULL-Reference рухів:
        StockReturnService дедуплікує за Reference `ORD-{orderId}`, а рухи,
        писані легасі-хендлером ДО деплою Кроку 5, Reference не мають —
@@ -362,8 +377,58 @@
        подвійне повернення стоку. Рішення (backfill-міграція Reference
        для legacy-рухів або свідомий skip реплею) ухвалити ДО перемикання
        Mode=Broker / видалення MediatR-обробників. -->
+   <!-- Виконано (2026-12-22, 30.6.3–30.6.5): мігровані Core
+        (CatalogService ×1), Inventory (×2), Sales (×3 + новий
+        OrderSubmitted post-commit, рішення D3) і Purchasing (×1 — додано
+        до списку плану: PurchaseOrderService публікує
+        PurchaseOrderReceived). Finance/CRM публікаторів не мають — N/A
+        (там лише консюмери/синхронні сервіси). In-transaction
+        OrderCreatedEvent/OrderCancelledEvent (rollback coupling із
+        Sales-транзакцією) свідомо лишилися на raw IMediator.Publish до
+        Stage 33 reservation saga. -->
+   <!-- Хвіст Кроку 4 (a+b) закрито рішенням D1: Stage 23 журнал —
+        єдиний durable outbox в усіх режимах; in-tx atomic publish і
+        composite scoped bus context → Stage 33+ (per-context таблиці MT
+        дрематють дотепер). -->
+   <!-- Хвіст Кроку 5: (a) stock-decrement consumer → Stage 33 (без
+        змін); (b) dedup-вікно legacy NULL-Reference рухів закрито
+        м'яким guard-ом (рішення D2, 30.6.4): дедуп StockReturnService
+        тепер також збігається з легасі-сигнатурою (Reference == null &&
+        Type == Inbound && TargetWarehouseId == null && SourceWarehouseId
+        == склад && CreatedBy == "Замовлення #{orderId}"); без backfill-
+        міграції; видаляється після Stage 33+. -->
 * [ ] Після стабілізації в тестах і dev — перемкнути `Mode=Broker` і видалити MediatR-обробники міжконтекстних подій (залишити лише внутрішньомодульні).
-* [ ] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
+   <!-- Відкладено свідомо (рішення D5): це операція перемикання, а не код
+        Кроку 6 — виконується після Кроку 7 (retry/DLQ стабілізовані).
+        Чек-лист перемикання: (1) спершу спорожнити журнал (усі рядки з
+        ProcessedAt або усунені) — інакше перемикання втратить MediatR-
+        половину для ще не доставлених рядків; (2) Mode=Broker +
+        RabbitMq:Enabled=true у dev; (3) спостерігати [Audit]-рядки
+        брокер-половини; (4) видалення міжконтекстних хендлерів — окремий
+        пізніший крок: OrderCreatedEventHandler лишається до Stage 33
+        (in-tx атомарність списання); ПІСЛЯ видалення InProcess більше НЕ
+        є валідним аварійним поверненням (знадобиться відновлення
+        хендлерів або повторний drain журналу). -->
+* [x] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
+   <!-- Виконано (2026-12-22, 30.6.6) з уточненням механізму:
+        AuditNotificationPublisher — MediatR INotificationPublisher, і він
+        фізично не бачить bus-повідомлень. Брокер-половина аудитується
+        диспетчерами Bus/Dual (BrokerAuditLog у ERP.Messaging) у тому
+        самому форматі «[Audit] Publishing …» з кореляцією
+        MessageId/CorrelationId/TraceId (TraceId — з фонової Activity,
+        коли є; інакше «—»). У Dual-режимі обидва рядки з'являються в
+        порядку виконання половин. -->
+   <!-- Тести Кроку 6 (30.6.7): IntegrationEventBridgeTests — field-by-field
+        відповідність міппінгів + документровані відхилення + видимі
+        retryable-помилки на невідомі enum-значення; ContractDispatcherTests
+        — матриця доставки (InProcess резолвить Core-міст; Broker —
+        отримання на шині без MediatR у контейнері; Dual — обидва halves,
+        bus-only факт лише на шині; in-memory harness, патерн Кроку 5);
+        OutboxEnqueueTests — журнальна відповідність (тип рядка = CLR-ім'я
+        контракту, payload коректно десереалізується у контракт). Оновлені
+        ствердження на типи рядків (прямі EnqueueAsync-тести лишилися
+        легасі-перевірками зворотної сумісності). Повний бекенд-сюіт
+        385/385. -->
 
 ---
 

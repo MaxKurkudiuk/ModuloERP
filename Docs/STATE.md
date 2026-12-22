@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–4 committed + Крок 5 implemented 2026-12-21 — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Крок 6; tests 352/352 green; Крок 5 implemented 2026-12-21 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green, commit awaits approval; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 5 commit, then Крок 6 dual-publish)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–6 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 7 retry/DLQ)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -63,9 +63,10 @@ see below; branch `features/stage-29_CI-CD-monitoring` created from the merged m
 stage merged into master via PR #19 on 2026-12-21).
 Stage 30 plan: `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (Крок 1 RabbitMQ
 infrastructure + Крок 2 `ERP.Contracts` + Крок 3 `ERP.Messaging` + Крок 4 bus
-outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency implemented
-2026-12-21 (commit pending) — see below; branch
-`features/stage-30_RabbitMQ-Event-Bus` created from master after the Stage 29 merge).
+outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency committed
+30.5.1–30.5.8 + Крок 6 dual-publish implemented 2026-12-22 (30.6.1–30.6.7) —
+see below; branch `features/stage-30_RabbitMQ-Event-Bus` created from master
+after the Stage 29 merge).
 The frontend-wide `erp-* styling refactor is documented further down.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
@@ -306,7 +307,7 @@ The frontend-wide `erp-* styling refactor is documented further down.
   stale-dev-DB caveat documented above.
 - **Next step:** Крок 5 — Inbox та ідемпотентність консьюмерів.
 
-### Крок 5 — Inbox та ідемпотентність консьюмерів (2026-12-21, implemented; commit awaits approval)
+### Крок 5 — Inbox та ідемпотентність консьюмерів (2026-12-21, committed 30.5.1–30.5.8)
 
 User-approved scope: the «13 — live-parity» option = **14 consumers** (the label
 was a miscount; the description governs): Finance 2 (invoice + fiscal receipt),
@@ -401,8 +402,91 @@ not parity).
   усіх 5 сервісів з git-оригіналами, мапінг контрактів, ідемпотентність/race,
   транзакції, CancellationToken, DI, drain-паритет, тести та доку — перевірені
   без зауважень.
-- **Next step:** commit 30.5.x (split awaits approval), then Крок 6
-  dual-publish.
+- **Next step:** committed 30.5.1–30.5.8; Крок 6 dual-publish landed
+  2026-12-22 (see below).
+
+### Крок 6 — Перехідний режим (dual-publish) (2026-12-22, committed 30.6.1–30.6.8)
+
+User-approved commit split 30.6.1–30.6.8 with the review subagent at the end of
+the series. Five architecture decisions approved before implementation:
+
+- **D1** — Stage 23 journal stays the single durable outbox in every mode:
+  `IEventPublisher` is mode-independent (always journals the contract — one
+  journal format); delivery branches in `OutboxProcessor` (legacy rows →
+  MediatR unchanged, backward compat with rows written before the publisher
+  migration; contract rows → `IOutboxContractDispatcher`). MT per-context
+  bus-outbox tables stay dormant until Stage 33+; in-tx atomic publish
+  deferred to the same point (closes the Крок 4 tail a+b).
+- **D2** — soft guard in `StockReturnService`: dedup also matches the legacy
+  signature (`Reference == null && Inbound && TargetWarehouseId == null &&
+  SourceWarehouseId == склад && CreatedBy == "Замовлення #{orderId}"`); no
+  backfill migration; removable after Stage 33+ (closes the Крок 5 tail b).
+- **D3** — `OrderSubmittedIntegrationEvent` published post-commit from
+  `CreateOrderAsync`; bridge mapping = intentional no-op (bus-only fact for
+  the Stage 33 saga); in-transaction `OrderCreatedEvent`/`OrderCancelledEvent`
+  stay on raw MediatR (rollback coupling).
+- **D4** — migrated Core (×1), Inventory (×2), Sales (×3 + OrderSubmitted),
+  Purchasing (×1 — added to the plan's context list); Finance/CRM have no
+  publishers (N/A).
+- **D5** — Mode=Broker switchover + cross-context handler removal = follow-up
+  AFTER Крок 7; switchover checklist lives in the plan.
+
+- **30.6.1** (`92b25f3`): `ERP.Core/Messaging/` — `IEventPublisher`/
+  `EventPublisher` (journals via `IOutbox`), `IIntegrationEventBridge`/
+  `IntegrationEventBridge` (7 mappings + documented deviations),
+  `IOutboxContractDispatcher`/`BridgeOutboxContractDispatcher`; ERP.Core →
+  ERP.Contracts reference; `CoreExtension` registrations (publisher scoped,
+  bridge singleton).
+- **30.6.2** (`047cf89`): `OutboxProcessor` splits rows on the stored type
+  (`TryDeserializeContract`; the legacy path is untouched; an unresolvable
+  type still fails loudly — retry + Admin, never a silent drop);
+  `BusOutboxContractDispatcher` (`IPublishEndpoint.Publish(object, Type, ct)`
+  — signature verified against the 8.5.13 abstractions) and
+  `DualOutboxContractDispatcher` (MediatR half first, then bus; the retry
+  contract is the Крок 5 business-level idempotency); `MessagingExtension`
+  registers the right dispatcher per effective mode (kill-switch semantics:
+  `Mode != InProcess && RabbitMq:Enabled`); ERP.Messaging → ERP.Core
+  reference (one-directional).
+- **30.6.3–30.6.5** (`9e7f9b9`, `a058d63`, `c3bfe46`): publish-point
+  migration — Catalog ×1, Inventory ×2, Purchasing ×1 (+ D2 guard + test),
+  Sales ×3 + the new OrderSubmitted fact. Every call site keeps its
+  try/catch + warning-log repair pattern; Sales row-type assertions moved to
+  the contract names in the same commit (green tree per commit); direct
+  `EnqueueAsync` tests stay as legacy back-compat checks. Explicit
+  ERP.Contracts references added to the Sales/Purchasing csprojs.
+- **30.6.6** (`714c0a1`): broker-side audit — `BrokerAuditLog`
+  (`[Audit] Publishing … to broker` with MessageId/CorrelationId/TraceId,
+  Activity fallback «—»); Dual audit lines land in execution order;
+  `AuditNotificationPublisher` doc records the scope split (it only ever sees
+  the MediatR half). detect-changes flagged a critical risk — the known
+  `DispatchAsync` name-collision artifact (Delivery/Fiscal flows share the
+  method name); text search confirmed the dispatchers are referenced only by
+  their DI registration.
+- **30.6.7** (`cc58afa`): tests — `IntegrationEventBridgeTests` (9: field-by-
+  field fidelity + documented deviations + visible retryable errors on
+  unknown enum values; pure unit), `ContractDispatcherTests` (3: InProcess
+  fixture host resolves the Core bridge; Broker reaches the bus with no
+  MediatR in the container; Dual runs both halves while a bus-only fact
+  reaches only the bus — in-memory harness, Крок 5 pattern),
+  `OutboxEnqueueTests` journal fidelity (row type = contract CLR name,
+  payload round-trips through the contract shape). Full backend suite
+  **385/385** (baseline 371 + 14 new).
+- **Review (verdict APPROVED, 🔴0/🟠0/🟡0/⚪2):** both lows are docs hygiene —
+  the plan item-4 checkbox/note (addressed by this docs commit) and the
+  STATE.md Крок 6 section (this section). D1–D5 conformance, bridge fidelity
+  vs legacy payloads, mode/kill-switch semantics, legacy-row backward compat,
+  audit correlation, Dual double-execution idempotency and test assertions
+  verified without findings.
+- **Carry-overs:** (a) Mode=Broker switchover + cross-context handler removal
+  → after Крок 7 (D5 checklist in the plan; note: after handler removal
+  InProcess ceases to be a valid fallback); (b) in-tx atomic publish /
+  composite scoped bus context → Stage 33+ (D1); (c) D2 guard removal →
+  after Stage 33+; (d) NU1903 (`Microsoft.Bcl.Cryptography` 10.0.2 via
+  `MassTransit.EntityFrameworkCore` 8.5.13) — pre-existing since Крок 4,
+  explicit pin vs suppression still undecided; (e) detect-changes
+  name-collision artifacts (`DispatchAsync`, `CreateOrder_*` prefixes inflate
+  risk) — re-run + targeted text search is the established procedure.
+- **Next step:** Крок 7 — retry/DLQ (plan), then Крок 8 frontend (optional).
 
 ## Stage 29 — CI/CD & monitoring
 
