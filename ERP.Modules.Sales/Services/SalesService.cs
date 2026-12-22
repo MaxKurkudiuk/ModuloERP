@@ -388,8 +388,11 @@ public class SalesService(
     /// <summary>
     /// Updates only the payment status of an order, without touching the
     /// logistics status (<see cref="OrderStatus"/>) and without creating
-    /// any stock movements. Used by Finance when an invoice is marked
-    /// paid or cancelled.
+    /// any stock movements. Stage 31 Крок 2 (ADR 0003): Sales-internal —
+    /// the Finance invoice paid/voided events land through the Sales
+    /// consumers (<c>SalesInvoicePaidConsumer</c>/<c>SalesInvoiceVoidedConsumer</c>),
+    /// which call this method; a real change republishes
+    /// <see cref="PaymentStatusChangedIntegrationEvent"/> for Analytics/CRM.
     /// </summary>
     public async Task<OrderDetailsDto> UpdateOrderPaymentStatusAsync(int id, PaymentStatus status)
     {
@@ -400,6 +403,8 @@ public class SalesService(
 
         if (order.PaymentStatus == status)
         {
+            // Same status is a no-op (idempotent event redeliveries): no
+            // write and no republish.
             return await GetOrderAsync(id);
         }
 
@@ -411,8 +416,32 @@ public class SalesService(
                 $"з {order.PaymentStatus} у {status}.");
         }
 
+        var previousPaymentStatus = order.PaymentStatus;
         order.PaymentStatus = status;
         await _salesDb.SaveChangesAsync();
+
+        // Stage 31 Крок 2 (ADR 0003): the payment-status fact leaves as an
+        // integration event (Analytics/CRM consume it; the InProcess bridge
+        // maps it to nothing — bus-only). Post-commit best effort: a
+        // publish failure must not turn the committed change into a 500.
+        try
+        {
+            await _publisher.PublishAsync(new PaymentStatusChangedIntegrationEvent
+            {
+                OrderId = order.Id,
+                CustomerId = order.CustomerId,
+                OldPaymentStatus = previousPaymentStatus.ToString(),
+                NewPaymentStatus = status.ToString(),
+                OccurredAt = DateTime.UtcNow,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish PaymentStatusChangedIntegrationEvent for order {OrderId}.",
+                order.Id);
+        }
 
         return await GetOrderAsync(id);
     }
