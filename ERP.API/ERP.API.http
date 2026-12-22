@@ -379,6 +379,31 @@ Authorization: Bearer {{token}}
 DELETE {{ERP.API_HostAddress}}/api/core/outbox/processed?olderThanDays=7
 Authorization: Bearer {{token}}
 
+### --- Messaging: queues & DLQ (Stage 30 Крок 7) ---
+# Admin-only broker monitoring/recovery (Admin token). Reads go through the
+# RabbitMQ Management API (http://localhost:15672); DLQ peek/replay/discard
+# talk AMQP. Queue names are {service}-{consumer}, e.g.
+# erp-api-finance-order-committed (+ _error for the dead-letter queue).
+# Broker unreachable -> 503 with a Ukrainian message (never a raw 500).
+
+### Queues with ready/unacked depth, consumer counts and the isErrorQueue flag
+GET {{ERP.API_HostAddress}}/api/core/messaging/queues
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Peek one queue (non-destructive: held messages are requeued; unknown queue -> 404)
+GET {{ERP.API_HostAddress}}/api/core/messaging/dlq?queue=erp-api-finance-order-committed_error
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Re-publish a dead-lettered message to its original consumer queue (unknown id -> 404)
+POST {{ERP.API_HostAddress}}/api/core/messaging/dlq/00000000-0000-0000-0000-000000000000/replay
+Authorization: Bearer {{token}}
+
+### Drop a message from the dead-letter queues without replaying it (unknown id -> 404)
+POST {{ERP.API_HostAddress}}/api/core/messaging/dlq/00000000-0000-0000-0000-000000000000/discard
+Authorization: Bearer {{token}}
+
 ### --- Admin user management (Stage 25) ---
 # Admin only: a Manager/WarehouseWorker token gets 403, no token gets 401.
 # Numeric status: 0 Active, 1 PendingApproval, 2 Blocked; role: 0 Admin,

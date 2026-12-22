@@ -434,14 +434,31 @@
 
 ## 🛠 Крок 7. Помилки, retry, DLQ
 
-* [ ] Налаштувати retry: immediate (3 спроби, 100–500 мс) + exponential (5 спроб), потім — `_error`-черга.
-* [ ] Налаштувати `ConfigureEndpoints` так, щоб DLQ не губились: `UseMessageRetry`, `UseCircuitBreaker`, `UseTimeout`.
-* [ ] Додати адмін-ендпоінти (`Admin` лише) для перегляду та повторної обробки:
+* [x] Налаштувати retry: immediate (3 спроби, 100–500 мс) + exponential (5 спроб), потім — `_error`-черга.
+* [x] Налаштувати `ConfigureEndpoints` так, щоб DLQ не губились: `UseMessageRetry`, `UseCircuitBreaker`, `UseTimeout`.
+* [x] Додати адмін-ендпоінти (`Admin` лише) для перегляду та повторної обробки:
   * `GET /api/core/messaging/queues` — черги, кількість ready/unacked, consumers;
   * `GET /api/core/messaging/dlq?queue=` — повідомлення з помилками;
   * `POST /api/core/messaging/dlq/{id}/replay` — повторна публікація;
   * `POST /api/core/messaging/dlq/{id}/discard` — видалення.
-* [ ] Переконатися, що DLQ-ендпоінти використовують існуючий стиль помилок українською (`Не вдалося...`) і не ламають RBAC (`Admin`/`Manager` за потребою).
+* [x] Переконатися, що DLQ-ендпоінти використовують існуючий стиль помилок українською (`Не вдалося...`) і не ламають RBAC (`Admin`/`Manager` за потребою).
+
+<!-- Реалізація Кроку 7 (30.7.1–30.7.3). D1: уніфікований retry — в
+     IRetryConfigurator один slot політики (кожен виклик Immediate/Exponential/
+     Intervals замінює попередній; верифіковано у v8.5.13), тож immediate +
+     exponential фази зливаються в один масив Intervals (100/300/500 мс +
+     1000..16000 мс = 8 ретраїв), вичерпання → _error (knob
+     RabbitMqOptions.RetryIntervalsMs). D2: читання черг/DLQ — через
+     Management HTTP API (порт 15672, ті самі облікові дані, що й AMQP);
+     replay/discard — AMQP basic.get scan по _error-чергах (FIFO без random
+     access за MessageId; peek нетоксичний — unacked повертаються requeue у
+     finally). D3: circuit breaker + per-message timeout — knobs
+     (CircuitBreaker*, ConsumerTimeoutSeconds) з консервативними дефолтами;
+     CB — захист від каскаду (fault rethrow, повідомлення не губиться),
+     primary DLQ-шлях — retry → _error. Admin-шар: ERP.Messaging/Admin
+     (IMessagingAdminService + MessagingAdminService + DTO) +
+     MessagingController (Admin-only; недоступний брокер →
+     MessagingUnavailableException → 503 українською замість сирого 500). -->
 
 ---
 
@@ -455,18 +472,59 @@
 
 ## 🧪 План тестів (backend)
 
-* [ ] `MessagingPublishTests`:
+* [x] `MessagingPublishTests`:
   * створення замовлення → повідомлення в RabbitMQ з правильним типом/routing key і `MessageId`;
   * відкат транзакції (недостатньо товару) → жодного повідомлення;
   * `Mode=InProcess` не публікує в брокер (зворотна сумісність).
-* [ ] `MessagingConsumeTests`:
+* [x] `MessagingConsumeTests`:
   * Finance створює інвойс з `OrderCommittedIntegrationEvent` рівно один раз;
   * повторна доставка того ж `MessageId` не створює другий інвойс (Inbox + `Invoices.OrderId`);
   * Inventory-списання не подвоюється при повторі.
-* [ ] `MessagingRetryTests`: збій consumer-а → retry → `_error`-черга; повторна обробка з DLQ відновлює стан.
-* [ ] `MessagingHealthTests`: `/health/ready` unhealthy при вимкненому брокері; healthy після підйому.
-* [ ] Тести з Testcontainers: PostgreSQL + RabbitMQ (`Testcontainers.RabbitMq`), ізоляція черг унікальним префіксом на тест-клас.
-* [ ] Оновити наявні тести, що розраховують на синхронний `IMediator.Publish`: дочекатися обробки (polling/`IBusControl`), не використовувати `Thread.Sleep`.
+* [x] `MessagingRetryTests`: збій consumer-а → retry → `_error`-черга; повторна обробка з DLQ відновлює стан.
+* [x] `MessagingHealthTests`: `/health/ready` unhealthy при вимкненому брокері; healthy після підйому.
+* [x] Тести з Testcontainers: PostgreSQL + RabbitMQ (`Testcontainers.RabbitMq`), ізоляція черг унікальним префіксом на тест-клас.
+* [x] Оновити наявні тести, що розраховують на синхронний `IMediator.Publish`: дочекатися обробки (polling/`IBusControl`), не використовувати `Thread.Sleep`.
+
+<!-- Реалізація тестів Кроку 7 (30.7.5–30.7.6). Архітектура:TestFixture
+      компонує спільний брокер Testcontainers.RabbitMq (те саме зображення,
+      що й compose); ізоляція черг — унікальний RabbitMq:ServiceName на
+      тест-клас (новий knob RabbitMqOptions.ServiceName, дефолт erp-api).
+      MessagingTestSupport: конструктор broker-фабрики (дзеркалить герметичну
+      конфігурацію TestFixture + RabbitMq-секція + швидкий retry 3×50 мс),
+      drain Stage 23 журналу, фабрика production MessagingAdminService та
+      WaitUntilAsync (polling 250 мс замість Thread.Sleep).
+
+      Retry: окрема шина + виділений FlakyConsumer — production-консьюмери
+      свідомо ковтають помилки (політика Крок 5 ack-after-log), тож
+      детерміноване джерело збою лише тимчасове; replay/discard — через
+      production MessagingAdminService. _error-черга MassTransit
+      декларується брокером ліньки (перший dead-letter), тому очікування
+      спершу опитує Management API на її існування, інакше basic.get
+      faults канал (404).
+
+      Publish: спостерігач — окрема capture-шина на OrderSubmitted-
+      IntegrationEvent (єдиний факт замовлення без production-консьюмера).
+      Дослідження конвенції MT: обмінник на тип = {Namespace}:{TypeName}
+      (fanout, порожній routing key); envelope містить вкладений об'єкт
+      message з контрактним messageId (camelCase) — ExtractMessageId
+      admin-сервісу оновлено під цю структуру (AMQP-властивість MessageId
+      для MT-обгорнутих повідомлень — transport id, не контрактний).
+
+      Consume: ідемпотентність бізнес-рівня (Invoices.OrderId — check-first
+      в InvoiceCreationService; Reference ORD-{orderId} — check-first у
+      StockReturnService + legacy-сигнатурний guard). Повторна доставка =
+      ре-публікація контракту з журналу (той самий MessageId) через
+      IPublishEndpoint; MT inbox dedup — відома прогалина (Stage 33+),
+      тести фіксують саме бізнес-контракт.
+
+      Health: виділений контейнер (спільний брокер обслуговує інші класи),
+      цикл stop → probe (Unhealthy, connection refused) → start → probe
+      (Healthy). Testcontainers перепризначає випадкові host-порти після
+      рестарту, тому фабрика (конфігурація заморожена при створенні)
+      перебудовується проти нового endpoint. Per-entry статус — ім'я
+      HealthStatus (Unhealthy), не словник Management UI (Down/Up).
+
+      Підсумок: 395/395 (базові 385 InProcess + 10 нових брокерних). -->
 
 ---
 
