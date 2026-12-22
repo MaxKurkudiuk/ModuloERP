@@ -115,21 +115,20 @@ Verified against the code on 2026-12-22 (branch point `99cda2c`):
 | Coupling | Where | Covered by |
 |---|---|---|
 | Finance → Sales **write** (`Order.PaymentStatus`) | `InvoiceService` injects `SalesDbContext` + `ISalesService`; calls `UpdateOrderPaymentStatusAsync` | Крок 2 (ADR 0003) |
-| Finance → Sales **enum** | `FinanceOrderStatusChangedConsumer` parses the contract status string into `ERP.Modules.Sales.Entities.OrderStatus` | Крок 2 (contract-owned status values) |
-| Finance → Sales (fiscal) | `FiscalService` injects `ISalesService` — **not explicit in any Крок 2 checkbox; review during Крок 2** | Крок 2 (gap flagged) |
-| Analytics → Core/Inventory/Sales DbContexts | `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) and `ReadModelStatusService` (Core+Inventory) inject foreign DbContexts | Крок 3 |
-| Inventory/Sales → `core."Items"` direct reads | `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`, `SalesService.CreateOrderAsync` | Крок 4 (`ICatalogReader`/projection) |
-| CRM → Sales | `OrderEventService`, `CustomerMetricsService`, `CustomerReconciliationService` (incl. `Sales.Data`), `CustomerOrder`, `CustomerOrderProjection` use `ERP.Modules.Sales.Entities` | **not covered by Крок 2–4 — see gap note** |
-| Delivery → Sales | `ShipmentStatusService`, `DeliveryService` use `ERP.Modules.Sales.Entities` + `.Services` | **not covered — gap note** |
-| Purchasing → Inventory | `ReorderService`, `PurchaseOrderService` use `ERP.Modules.Inventory.Data` | **not covered — gap note** |
+| Finance → Sales **enum** | `FinanceOrderStatusChangedConsumer` and `OrderStatusChangedCommittedEventHandler` parse the contract status string into `ERP.Modules.Sales.Entities.OrderStatus` | Крок 2 (contract-owned status values) |
+| Finance → Sales (fiscal) | `FiscalService` injects `ISalesService` (`GetOrderAsync`) | Крок 2 (explicit checkbox, plan updated 2026-12-22) |
+| Analytics → Core/Inventory/Sales DbContexts | `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) and `ReadModelStatusService` (Core+Inventory) inject foreign DbContexts; queries/consumers/entities also import Inventory/Sales types | Крок 3 |
+| Inventory/Sales/Purchasing → `core."Items"` direct reads | `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`, `SalesService.CreateOrderAsync`; `SupplierService`, `PurchaseOrderService`, `ReorderService` (Purchasing) | Крок 4 (`ICatalogReader`/projection) |
+| CRM → Sales | `OrderEventService`, `CustomerMetricsService`, `CustomerReconciliationService` (incl. `Sales.Data`), `CustomerOrder`, `CustomerOrderProjection` use `ERP.Modules.Sales.Entities` | Крок 4 (added 2026-12-22) |
+| Delivery → Sales | `ShipmentStatusService`, `DeliveryService` use `ERP.Modules.Sales.Entities` + `.Services` (`ISalesService`) | Крок 4 (added 2026-12-22) |
+| Purchasing → Inventory | `ReorderService`, `PurchaseOrderService` use `ERP.Modules.Inventory.Data` | Крок 4 (added 2026-12-22) |
 
-> **Plan gap (flagged 2026-12-22):** Крок 5 (architecture tests: no
-> `ModuleA → ModuleB` references) and the readiness criteria forbid **all**
-> module-to-module references, but Крок 2–4 only detail the Finance, Analytics
-> and catalog couplings. The CRM → Sales, Delivery → Sales and
-> Purchasing → Inventory references need a decoupling mechanism (same patterns:
-> events/projections for effects, `ICatalogReader`-style contracts for reads) —
-> refine the Stage 31 plan (new step or extended Крок 2–4 scope) before Крок 5.
+> **Plan refinement (2026-12-22):** the Stage 31 plan's Крок 4 was extended to
+> cover the residual couplings — CRM → Sales, Delivery → Sales and
+> Purchasing → Inventory — plus the direct `CoreDbContext` catalog reads in
+> Purchasing; `FiscalService → ISalesService` is now an explicit Крок 2
+> checkbox. The Крок 5 architecture tests guard all zero-`ModuleA → ModuleB`
+> references at once.
 
 ---
 

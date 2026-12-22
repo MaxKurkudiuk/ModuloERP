@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); open items: рішення користувача щодо прогалини плану — CRM → Sales, Delivery → Sales, Purchasing → Inventory не покриті Кроком 2–4 (новий крок чи розширення Крок 2–4 перед Кроком 5), FiscalService → ISalesService — gap-нотатка для Кроку 2; next: Крок 2 (Finance ⇄ Sales); Context-Map.md + ADR 0002–0004 — committed 31.1)
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (не закомічено): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; next: Крок 2 (Finance ⇄ Sales))
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -95,18 +95,16 @@ The frontend-wide `erp-* styling refactor is documented further down.
   окремими БД), `0003-eventual-consistency-payment-status.md` (чому Finance
   не пише в Sales і як UI це витримує), `0004-contracts-versioning.md`
   (правила еволюції подій).
-- **Plan gap (flagged 2026-12-22, рішення за користувачем):** Крок 5
-  (arch-тести «жодного ModuleA → ModuleB») та критерії готовності забороняють
-  УСІ міжмодульні посилання, але Крок 2–4 деталізують лише Finance/Analytics/
-  каталог. Посилання CRM → Sales, Delivery → Sales, Purchasing → Inventory не
-  покриті жодним кроком — потрібне уточнення плану (новий крок або розширення
-  Крок 2–4) перед Кроком 5. Зафіксовано в Context-Map.md (debt table + gap
-  note).
-- **Gap-нотатка для Кроку 2:** `FiscalService` (Finance) інжектить
-  `ISalesService` — не винесено окремим чекбоксом Кроку 2 (зафіксовано в debt
-  table Context-Map.md).
-- **Next step:** рішення користувача щодо прогалини плану → Крок 2 (Finance ⇄
-  Sales).
+- **Plan refinement 2026-12-22 (not committed yet):** gap closed by extending
+  Крок 4 — CRM → Sales, Delivery → Sales, Purchasing → Inventory plus
+  purchasing catalog reads (`CoreDbContext` → `ICatalogReader`/projection);
+  `FiscalService → ISalesService` and Finance enum usage are explicit Крок 2
+  checkboxes; `AnalyticsService` replaced with the real `ReadModel*` services
+  and analytics query names; route table updated to the real module owners;
+  tests/readiness updated. `Context-Map.md` debt table/refinement note
+  aligned. The changes are in the working tree (plan file + Context-Map +
+  STATE), not committed.
+- **Next step:** Крок 2 (Finance ⇄ Sales).
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 

@@ -1,8 +1,16 @@
 # 📋 План: межі сервісів і розв'язання модулів (Stage 31)
 
-Перед фізичним виокремленням сервісів треба прибрати код, який тримає модулі разом: прямі посилання Finance → Sales (запис `Order.PaymentStatus`), Analytics → `CoreDbContext`/`InventoryDbContext`/`SalesDbContext`, Inventory/Sales → `CoreDbContext`, а також in-process обробники, що змінюють чужі дані. Цей етап фіксує **context map**, переводить усі міжконтекстні взаємодії на контракти + шину і вводить архітектурні тести, які не дадуть зв'язності повернутися.
+Перед фізичним виокремленням сервісів треба прибрати код, який тримає модулі разом: прямі посилання Finance → Sales (запис `Order.PaymentStatus`, `ISalesService`), Analytics → `CoreDbContext`/`InventoryDbContext`/`SalesDbContext`, Inventory/Sales/Purchasing → `CoreDbContext` (каталог), CRM/Delivery → Sales, Purchasing → Inventory, а також in-process обробники, що змінюють чужі дані. Цей етап фіксує **context map**, переводить усі міжконтекстні взаємодії на контракти + шину і вводить архітектурні тести, які не дадуть зв'язності повернутися.
 
-> **Стан на старт (після Stage 30):** RabbitMQ + MassTransit працюють; `ERP.Contracts` і `ERP.Messaging` існують; міжконтекстні події йдуть через outbox/inbox. Але `InvoiceService` досі інжектить `SalesDbContext`/`ISalesService` і напряму оновлює `sales."Orders"."PaymentStatus"`; `AnalyticsService` інжектить три DbContext-и й робить read-joins; `InventoryService`/`SalesService` читають `core."Items"` напряму.
+> **Стан на старт (після Stage 30).** RabbitMQ + MassTransit працюють; `ERP.Contracts` (16 інтеграційних подій + конверт `IntegrationEvent`) і `ERP.Messaging` існують; у `Dual`-режимі контракти йдуть через outbox/inbox, а `IntegrationEventBridge` перекладає їх у legacy MediatR-події (невідомий тип контракту → `null`, невідоме enum-значення → retryable `InvalidOperationException`). `docker-compose.yml` вмикає `Messaging__Mode: "Dual"` для контейнера API (коміт 31.0), дефолт застосунку — `InProcess`.
+>
+> **Фактичний борг зв'язності на 2026-12-22** (перевірено по коду; деталі й таблиця — `Docs/Architecture/Context-Map.md`):
+> * **Finance ↔ Sales:** `InvoiceService` інжектить `SalesDbContext` + `ISalesService` (читає `sales."Orders"` у sync і пише `PaymentStatus` через `UpdateOrderPaymentStatusAsync`); `FiscalService` інжектить `ISalesService` (`GetOrderAsync`); `FinanceOrderStatusChangedConsumer` та `OrderStatusChangedCommittedEventHandler` парсять статус у Sales `OrderStatus`; csproj посилається на Sales.
+> * **Analytics → Core/Inventory/Sales:** `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales), `ReadModelStatusService` (Core+Inventory) інжектять чужі DbContext-и; запити/консьюмери/сутності тягнуть типи Sales/Inventory; csproj посилається на Inventory+Sales. (Сервісу `AnalyticsService` вже немає — його видалено у Stage 22.)
+> * **Каталог (`core."Items"`):** прямі `CoreDbContext`-читання в `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`, `SalesService.CreateOrderAsync` і в Purchasing (`SupplierService`, `PurchaseOrderService`, `ReorderService`).
+> * **CRM ↔ Sales:** `CustomerReconciliationService` інжектить `SalesDbContext`; `OrderEventService`, `CustomerMetricsService`, `CustomerOrder`, `CustomerOrderProjection` використовують `ERP.Modules.Sales.Entities` (`Order`, `OrderStatus`).
+> * **Delivery ↔ Sales:** `DeliveryService` інжектить `ISalesService` (`GetOrderAsync`, `UpdateOrderDeliveryAsync`, `UpdateOrderStatusAsync`); `ShipmentStatusService` використовує Sales `OrderStatus`.
+> * **Purchasing ↔ Inventory:** `ReorderService`, `PurchaseOrderService` інжектять `InventoryDbContext` (склади/залишки).
 
 ---
 
@@ -10,8 +18,9 @@
 
 * **Один контекст = один власник даних.** Кожен модуль читає/пише лише свою схему. Чужі дані — через API-контракт або локальну проєкцію, наповнену подіями.
 * **Finance більше не пише в Sales.** Оплата інвойсу публікує `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent`; Sales-консьюмер оновлює `PaymentStatus`. UI отримує `202 Accepted` або оптимістичний статус і перечитує інвойс; остаточна узгодженість — за секунди.
-* **Analytics — тільки read models.** Жодних `CoreDbContext`/`InventoryDbContext`/`SalesDbContext` у `AnalyticsService`. Усі KPI та low-stock рахуються з `analytics`-проєкцій, які наповнюються подіями (Stage 22 + 30).
-* **Каталог — через абстракцію.** `ICatalogReader` (контракт) з in-process реалізацією зараз і HTTP-реалізацією після Stage 32/34. Додатково — локальна проєкція `ItemSnapshot` для тих, кому потрібні назви/ціни без синхронного виклику.
+* **Analytics — тільки read models.** Жодних `CoreDbContext`/`InventoryDbContext`/`SalesDbContext` у `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService`, `ReadModelStatusService` чи analytics-запитах. Усі KPI та low-stock рахуються з `analytics`-проєкцій, які наповнюються подіями (Stage 22 + 30).
+* **Каталог — через абстракцію.** `ICatalogReader` (контракт) з in-process реалізацією зараз і HTTP-реалізацією після Stage 32/34; усі прямі `CoreDbContext`-читання каталогу (Inventory, Sales, Purchasing) переходять на нього/проєкцію. Додатково — локальна проєкція `ItemSnapshot` для тих, кому потрібні назви/ціни без синхронного виклику.
+* **Залишкові зв'язки — у Кроці 4.** CRM → Sales, Delivery → Sales і Purchasing → Inventory закриваються тими самими патернами: власні проєкції з подій, контракти читання/запису в `ERP.Contracts`, події для синхронізації замість прямих сервісних викликів; жодних `ProjectReference` між модулями.
 * **Контракти замість `ProjectReference` між модулями.** Дозволені посилання: `Module → ERP.Core`, `Module → ERP.Contracts`, `Module → ERP.Messaging`. Заборонено: `ModuleA → ModuleB`.
 * **API-контракти стабільні.** Маршрути `/api/...` не змінюються; фіксуємо таблицю «маршрут → майбутній сервіс», щоб gateway у Stage 32 мав готову карту.
 * **Українські тексти, доступи.** Повідомлення про помилки — українською; нові адмін-ендпоінти — лише `Admin`; UI не змінюється.
@@ -44,48 +53,53 @@ supplier, conformist, published language + supplementary shared kernel/ACL),
 Carry-over 31.0 landed (коміт afa4a73): `docker-compose.yml` erp_api env
 `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт
 застосунку лишається InProcess).
-⚠ Прогалина плану (flagged, рішення за користувачем): Крок 5 (arch-тести
-«жодного ModuleA → ModuleB») та критерії готовності забороняють УСІ
-міжмодульні посилання, але Крок 2–4 деталізують лише Finance/Analytics/
-каталог. Посилання CRM → Sales, Delivery → Sales, Purchasing → Inventory не
-покриті жодним кроком — потрібне уточнення плану (новий крок або розширення
-Крок 2–4) перед Кроком 5. Зафіксовано в Context-Map.md (debt table + gap note).
-Gap-нотатка для Кроку 2: `FiscalService` (Finance) інжектить `ISalesService`
-— не винесено окремим чекбоксом Кроку 2 (зафіксовано в debt table
-Context-Map.md).
+Прогалину плану закрито 2026-12-22: Крок 4 розширено на залишкові зв'язки
+CRM → Sales, Delivery → Sales, Purchasing → Inventory та прямі читання
+каталогу з Purchasing; `FiscalService` → `ISalesService` винесено окремим
+чекбоксом Кроку 2. Нумерацію Кроків 5–6 не змінено (архітектурні тести —
+Крок 5).
 -->
 
 ---
 
 ## 🔗 Крок 2. Розв'язання Finance ↔ Sales
 
-* [ ] Прибрати з `InvoiceService` залежності `SalesDbContext` і `ISalesService`.
+* [ ] Прибрати з `InvoiceService` залежності `SalesDbContext` і `ISalesService` (усі `using ERP.Modules.Sales.*`): sync інвойсів (`SyncInvoicesAsync`) знаходить пропущені замовлення через Finance-проєкцію/контракт читання, а не читає `sales."Orders"` напряму.
+* [ ] Прибрати з `FiscalService` ін'єкцію `ISalesService`: дані замовлення (`TotalAmount`, `CustomerName`) брати з Finance-проєкції (напр., з `OrderCommittedIntegrationEvent`/інвойсу) або контракту читання.
+* [ ] Замінити `Sales.Entities.OrderStatus` у `FinanceOrderStatusChangedConsumer` та `OrderStatusChangedCommittedEventHandler` на contract-owned статус (порівняння `"Paid"` за `OrderStatusChangedIntegrationEvent.NewStatus`, без залежності від Sales).
+* [ ] Прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.Finance.csproj`.
 * [ ] Публікувати події в тій самій транзакції, що й зміна інвойсу (bus outbox):
-  * `InvoicePaidIntegrationEvent { InvoiceId, OrderId, PaidAt, Amount, Currency }`;
-  * `InvoiceVoidedIntegrationEvent { InvoiceId, OrderId, VoidedAt, Reason }`.
-* [ ] Додати в `ERP.Services`/Sales-консьюмер `InvoicePaidConsumer` і `InvoiceVoidedConsumer`:
+  * `InvoicePaidIntegrationEvent { InvoiceId, OrderId, Amount, Currency }`;
+  * `InvoiceVoidedIntegrationEvent { InvoiceId, OrderId, Reason }`.
+  * `PaidAt`/`VoidedAt` окремими полями не дублювати — момент факту несе `IntegrationEvent.OccurredAt` (ADR 0004).
+* [ ] Додати в `ERP.Modules.Sales` консьюмери `InvoicePaidConsumer` і `InvoiceVoidedConsumer`:
   * `Paid` → `Order.PaymentStatus = Paid`;
   * `Voided`/`Refunded` → `Unpaid` (або `Refunded`, якщо додано в enum);
   * ідемпотентність за `(OrderId, InvoiceId, EventType)`.
+* [ ] Після зміни `PaymentStatus` Sales публікує `PaymentStatusChangedIntegrationEvent` (outbox), щоб Analytics/CRM отримували результат без прямого читання Sales.
 * [ ] `PATCH /api/finance/invoices/{id}/status`: повертати `200` з оновленим інвойсом, але **не** гарантувати синхронне оновлення замовлення; додати в DTO поле `paymentSyncPending` (або еквівалент), щоб UI міг показати «Синхронізація…».
-* [ ] Прибрати з `InvoiceService` прямий виклик `UpdateOrderPaymentStatusAsync`; метод у `ISalesService` залишити для внутрішнього використання Sales (або видалити, якщо не потрібен).
+* [ ] Прибрати з `InvoiceService` прямий виклик `UpdateOrderPaymentStatusAsync`; метод у `ISalesService` лишити для внутрішнього використання Sales (або видалити, якщо не потрібен).
 * [ ] Оновити тест `CancelPendingOrder_InvoiceBecomesVoid` та інші тести оплати: перевіряти подію + стан після обробки консьюмером.
 
 ---
 
 ## 📊 Крок 3. Analytics без чужих DbContext
 
-* [ ] Прибрати з `AnalyticsService` ін'єкції `CoreDbContext`, `InventoryDbContext`, `SalesDbContext` і `using ERP.Modules.Sales.Entities`.
-* [ ] Перевести `GET /api/analytics/summary` і `GET /api/analytics/low-stock` на `AnalyticsDbContext`:
+* [ ] Прибрати з Analytics ін'єкції чужих DbContext-ів: `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) і `ReadModelStatusService` (Core+Inventory) не мають залежати від `CoreDbContext`/`InventoryDbContext`/`SalesDbContext`.
+* [ ] Прибрати з analytics-коду `using ERP.Modules.Sales.*` / `using ERP.Modules.Inventory.*` (запити, консьюмери, event handlers, `OrderReadModel`, `StockMovementReadModel`) — власні DTO/контракти замість типів сусідів.
+* [ ] Перевести analytics-запити (`GetDashboardSummaryQuery`, `GetLowStockQuery`, `GetSalesDynamicsQuery`, `GetOrdersByWarehouseQuery`, `GetStockLevelsQuery`, `GetStockMovementsQuery`, `GetReadModelStatusQuery`) на `AnalyticsDbContext`:
   * KPI: кількість товарів/складів/активних замовлень — з `ItemReadModels`, `WarehouseReadModels`, `OrderReadModels`;
   * low-stock — з `StockLevelReadModels`.
-* [ ] Переконатися, що проєкції оновлюються подіями (`ItemChangedIntegrationEvent`, `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent`) і після рестарту відновлюються (replay).
+* [ ] Переконатися, що проєкції оновлюються подіями (`ItemChangedIntegrationEvent`, `StockLevelChangedIntegrationEvent`, `OrderCommittedIntegrationEvent`, `OrderStatusChangedIntegrationEvent`, `OrderCancelledIntegrationEvent`, `WarehouseChangedIntegrationEvent`, `PurchaseOrderReceivedIntegrationEvent`) і після рестарту відновлюються (replay); якщо payload події бракує для проєкції (напр., `StockLevelChangedIntegrationEvent` несе лише ключ) — розширити контракт backward-compatible полем або читати через контракт, не через чужий DbContext.
+* [ ] `ReadModelRebuildService`/`ReadModelReconciliationService`/`ReadModelStatusService` переводяться на власні проєкції + журнал подій/контракти читання (без читання Inventory/Sales/Core БД).
 * [ ] Додати `GET /api/analytics/rebuild` (лише `Admin`) для повного перерахунку проєкцій з журналу подій/джерел — інструмент для перевірки узгодженості.
 * [ ] Прибрати з `ERP.Modules.Analytics.csproj` посилання на `ERP.Modules.Inventory` і `ERP.Modules.Sales`; залишити лише `ERP.Core` (для спільних примітивів) і `ERP.Contracts`.
 
 ---
 
-## 📚 Крок 4. Каталог і залишки через контракти
+## 📚 Крок 4. Каталог, залишки та залишкові зв'язки через контракти
+
+### Каталог і `ICatalogReader`
 
 * [ ] Визначити в `ERP.Contracts`:
   ```csharp
@@ -98,17 +112,37 @@ Context-Map.md).
   public sealed record CatalogItemSnapshot(int Id, string Code, string Name, decimal BasePrice);
   ```
 * [ ] Додати in-process реалізацію `CoreCatalogReader` (зараз) і HTTP-реалізацію `HttpCatalogReader` (після Stage 32/34) з Polly-політиками (timeout 2 с, retry 2, circuit breaker).
-* [ ] Додати `ItemSnapshot`-проєкцію в Inventory/Sales (опційно), щоб уникнути синхронного виклику під час створення замовлення: наповнюється `ItemChangedIntegrationEvent`, використовується для назв і цін, а «свіжість» перевіряється при коміті.
-* [ ] Замінити прямі `CoreDbContext`-запити в `InventoryService.GetStocksByWarehouseAsync` та `SalesService.CreateOrderAsync` на `ICatalogReader`/проєкцію.
+* [ ] Додати `ItemSnapshot`-проєкцію в Inventory/Sales/Purchasing (опційно), щоб уникнути синхронного виклику під час створення замовлення: наповнюється `ItemChangedIntegrationEvent`, використовується для назв і цін, а «свіжість» перевіряється при коміті.
+* [ ] Замінити прямі `CoreDbContext`-запити на `ICatalogReader`/проєкцію і прибрати `CoreDbContext` з:
+  * Inventory — `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`;
+  * Sales — `SalesService.CreateOrderAsync`;
+  * Purchasing — `SupplierService`, `PurchaseOrderService`, `ReorderService`.
 * [ ] Задокументувати, які дані каталогу є «довідниковими» (name/code/price snapshot) і як обробляється зміна ціни під час оформлення (історична ціна знімається на момент створення замовлення).
+
+### Залишкові зв'язки (додано 2026-12-22)
+
+* [ ] **CRM → Sales:** прибрати `SalesDbContext` і `Sales.Entities` з CRM:
+  * `CustomerReconciliationService` звіряє/перебудовує CRM-проєкцію (`CustomerOrders`) з журналу CRM-подій або контракту читання замовлень Sales, а не читає `sales."Orders"` напряму;
+  * `OrderEventService`, `CustomerMetricsService`, `CustomerOrderProjection`, `CustomerOrder` переходять на CRM-власний статус/contract-status string замість `Sales.Entities.OrderStatus`/`Order`;
+  * прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.CRM.csproj`.
+* [ ] **Delivery → Sales:** прибрати `ISalesService` і `Sales.Entities` з Delivery:
+  * читання замовлення (для створення відправлення) — через контракт читання або локальну проєкцію з `OrderCommittedIntegrationEvent`/`OrderStatusChangedIntegrationEvent`;
+  * запис у Sales (трекінг, провайдер, вартість доставки, статус `Shipped`) — події Delivery → Sales + Sales-консьюмер замість синхронних `UpdateOrderDeliveryAsync`/`UpdateOrderStatusAsync`;
+  * `ShipmentStatusService` не використовує `Sales.Entities.OrderStatus` (contract-status string/власний enum);
+  * прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.Delivery.csproj`.
+* [ ] **Purchasing → Inventory:** прибрати `InventoryDbContext` з `ReorderService` і `PurchaseOrderService`:
+  * проєкція складів/залишків у Purchasing наповнюється `WarehouseChangedIntegrationEvent`/`StockLevelChangedIntegrationEvent` (за потреби розширити payload quantity) або контрактом читання Inventory;
+  * перевірка існування складу/товару — з проєкції/`ICatalogReader`, а не з `InventoryDbContext`;
+  * прибрати `ProjectReference` на `ERP.Modules.Inventory` з `ERP.Modules.Purchasing.csproj`.
+* [ ] Нові/розширені контракти — immutable records у `ERP.Contracts` без залежностей (ADR 0004), з outbox-публікацією в транзакції зміни; оновити `Context-Map.md`/ADR за фактичною реалізацією.
 
 ---
 
 ## 🧱 Крок 5. Архітектурні тести та заборонні правила
 
 * [ ] Додати проєкт `ERP.ArchitectureTests` (xUnit + `NetArchTest.Rules`):
-  * `ERP.Modules.*` не посилаються на інші `ERP.Modules.*`;
-  * `ERP.Modules.*.Services` не залежать від `DbContext` інших модулів;
+  * `ERP.Modules.*` не посилаються на інші `ERP.Modules.*` (зокрема Analytics ↛ Inventory/Sales, Finance/CRM/Delivery ↛ Sales, Purchasing ↛ Inventory);
+  * `ERP.Modules.*.Services` не залежать від `DbContext` інших модулів (Core, Inventory, Sales тощо);
   * `ERP.Contracts` не залежить від EF Core, MediatR, MassTransit;
   * усі integration events успадковують `IntegrationEvent`;
   * контролери не містять бізнес-логіки (лише виклик сервісу/валідатора).
@@ -124,13 +158,14 @@ Context-Map.md).
 
 | Маршрут | Майбутній сервіс | Поточний модуль |
 |---|---|---|
-| `/api/auth/*`, `/api/profile/*`, `/api/items/*` | Core | `ERP.Core` / Controllers |
+| `/api/auth/*`, `/api/profile/*`, `/api/users/*`, `/api/items/*`, `/api/core/*` | Core | `ERP.Core` / `ERP.API/Controllers` |
 | `/api/warehouses/*`, `/api/stocks/*` | Inventory | `ERP.Modules.Inventory` |
 | `/api/orders/*` | Sales | `ERP.Modules.Sales` |
-| `/api/finance/*` | Finance | `ERP.Modules.Finance` |
+| `/api/finance/*`, `/api/fiscal/*` | Finance | `ERP.Modules.Finance` |
 | `/api/analytics/*` | Analytics | `ERP.Modules.Analytics` |
-| `/api/purchasing/*` | Purchasing | Stage 20 |
-| `/api/crm/*` | CRM | Stage 21 |
+| `/api/purchasing/*` | Purchasing | `ERP.Modules.Purchasing` |
+| `/api/crm/*` | CRM | `ERP.Modules.CRM` |
+| `/api/delivery/*` | Delivery | `ERP.Modules.Delivery` |
 
 * [ ] Зафіксувати єдині формати помилок (`ProblemDetails` або поточний `ValidationProblem`) і коди: `400`, `401/403`, `404`, `409` (конфлікт стану/залишку), `422` (валідація бізнес-правил), `503` (недоступний downstream).
 * [ ] Додати заголовок `X-Correlation-Id` (генерується gateway/клієнтом, протягується в логи й повідомлення).
@@ -141,25 +176,27 @@ Context-Map.md).
 
 * [ ] `ArchitectureTests`: усі правила Кроку 5 зелені.
 * [ ] `FinanceSalesDecouplingTests`:
-  * оплата інвойсу → подія `InvoicePaidIntegrationEvent` → `Order.PaymentStatus = Paid` (після обробки);
+  * оплата інвойсу → подія `InvoicePaidIntegrationEvent` → `Order.PaymentStatus = Paid` (після обробки) → `PaymentStatusChangedIntegrationEvent`;
   * сторно → `Unpaid`; повторна подія не змінює стан;
-  * Finance не має `SalesDbContext` (перевірка рефлексією/компіляцією).
-* [ ] `AnalyticsReadModelTests`: KPI/low-stock рахуються лише з проєкцій; після `rebuild` цифри збігаються з еталоном.
-* [ ] `CatalogContractTests`: `ICatalogReader` повертає актуальні name/price; HTTP-реалізація коректно деградує при таймауті.
+  * `FiscalService` і `InvoiceService` не залежать від `ISalesService`/`SalesDbContext`; `FiscalService` працює з Finance-проєкцією/контрактом.
+* [ ] `AnalyticsReadModelTests`: KPI/low-stock рахуються лише з проєкцій; rebuild/reconciliation не читають чужі DbContext-и; після `rebuild` цифри збігаються з еталоном.
+* [ ] `CatalogContractTests`: `ICatalogReader` повертає актуальні name/price; `ItemSnapshot`/проєкція оновлюється `ItemChangedIntegrationEvent`; HTTP-реалізація коректно деградує при таймауті; Inventory/Sales/Purchasing не інжектять `CoreDbContext`.
+* [ ] `ResidualBoundaryTests`: CRM reconciliation/metrics працюють без `SalesDbContext`/`Sales.Entities`; події Delivery оновлюють замовлення в Sales без `ISalesService`; Purchasing будує склади/залишки з подій Inventory без `InventoryDbContext`.
 * [ ] Регресія: усі наявні інтеграційні тести зелені після прибирання прямих залежностей.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: context map, правило «модулі не посилаються один на одного», нові події, `ICatalogReader`.
-* [ ] Оновити `Docs/Architecture/Context-Map.md` і ADR після фактичної реалізації.
-* [ ] Оновити `ARCHITECTURE.md`: правило «модулі не посилаються один на одного» (arch-тести), Finance→Sales через події, Analytics — лише власні проєкції, каталог через `ICatalogReader`, карта «маршрут → майбутній сервіс».
+* [ ] Оновити `README.md`: context map, правило «модулі не посилаються один на одного», нові події (включно з Delivery → Sales і Sales `PaymentStatusChanged`), `ICatalogReader` і контракти читання.
+* [ ] Оновити `Docs/Architecture/Context-Map.md` і ADR після фактичної реалізації (debt table → закриті пункти, нові контракти/події).
+* [ ] Оновити `ARCHITECTURE.md`: правило «модулі не посилаються один на одного» (arch-тести), Finance→Sales через події, Analytics — лише власні проєкції, каталог через `ICatalogReader`, CRM/Delivery/Purchasing — через контракти/проєкції, карта «маршрут → майбутній сервіс».
 * [ ] Ручний E2E:
   1. оплатити інвойс → замовлення отримує `Paid` (перевірити в UI «Продажі»);
   2. сторнувати інвойс → `PaymentStatus` повертається;
   3. dashboard показує ті самі KPI, що й до змін;
-  4. `dotnet test` (включно з architecture tests) зелений.
+  4. створити відправлення/оновити трекінг → замовлення отримує доставку й `Shipped`; CRM-метрики/звірка, Purchasing reorder і фіскальний чек працюють без прямих посилань;
+  5. `dotnet test` (включно з architecture tests) зелений.
 * [ ] `ng test`, `ng build` — без змін (фронтенд не редагується).
 
 ---
@@ -177,9 +214,10 @@ Context-Map.md).
 ## ✅ Критерії готовності
 
 * [ ] Жоден модуль не посилається на інший модуль (лише `ERP.Core`, `ERP.Contracts`, `ERP.Messaging`).
-* [ ] Finance не має `SalesDbContext`/`ISalesService`; оплата/сторно синхронізують Sales через події.
-* [ ] Analytics працює виключно з `AnalyticsDbContext`; жодних read-joins у чужі схеми.
-* [ ] Inventory/Sales отримують дані каталогу через `ICatalogReader`/проєкцію.
+* [ ] Finance не має `SalesDbContext`/`ISalesService`/типів Sales (`InvoiceService`, `FiscalService`, консьюмери); оплата/сторно синхронізують Sales через події, Sales публікує `PaymentStatusChangedIntegrationEvent`.
+* [ ] Analytics працює виключно з `AnalyticsDbContext` (усі `ReadModel*` і запити); жодних read-joins у чужі схеми.
+* [ ] Inventory, Sales і Purchasing отримують дані каталогу через `ICatalogReader`/проєкцію; жоден із них не інжектить `CoreDbContext`.
+* [ ] CRM/Delivery не посилаються на Sales, Purchasing — на Inventory; їхні взаємодії — через контракти/події/проєкції.
 * [ ] Architecture tests проходять у CI.
 * [ ] Є context map, ADR і карта маршрутів «маршрут → майбутній сервіс».
 * [ ] Усі наявні тести зелені; зовнішні API-контракти не зламані.
