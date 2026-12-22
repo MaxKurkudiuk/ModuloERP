@@ -21,10 +21,12 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
-  # Stage 30 (Крок 1): RabbitMQ — the external event bus planned for the
-  # Stage 30–38 migration. Nothing connects to it yet (MassTransit wiring
-  # lands in Крок 3); the broker + volume exist now so the infrastructure is
-  # ready and observable (Management UI) ahead of the event-bus work.
+  # Stage 30 (Крок 1): RabbitMQ — the external event bus for the Stage
+  # 30–38 migration. The bus wiring landed in Крок 3+, but the default
+  # Messaging:Mode=InProcess means the API never connects to it; the Крок 7
+  # Admin queue/DLQ endpoints do (RabbitMq__Host on erp_api below), so the
+  # broker + volume stay for observability (Management UI) and dead-letter
+  # recovery.
   rabbitmq:
     image: rabbitmq:4-management-alpine
     container_name: erp_rabbitmq
@@ -66,6 +68,12 @@ services:
       DatabaseSettings__Password: "erp_secure_password123"
       # Dev fallback — override via JWT_SECRET (or .env) for anything else.
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+      # Stage 30 Крок 7: broker endpoint for the Admin queue/DLQ endpoints
+      # (/api/core/messaging/*). The bus itself stays off under the default
+      # Messaging:Mode=InProcess; keep in sync with the rabbitmq service
+      # credentials above (dev-only, deliberate non-secret).
+      RabbitMq__Host: "erp_rabbitmq"
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-erp_dev_password}
     depends_on:
       erp_db:
         condition: service_healthy

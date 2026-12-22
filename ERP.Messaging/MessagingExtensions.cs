@@ -18,13 +18,6 @@ namespace ERP.Messaging;
 /// </summary>
 public static class MessagingExtensions
 {
-    /// <summary>
-    /// Service token for queue names ({service}-{consumer}); the kebab-case
-    /// formatter joins it with its own separator. Matches the compose service
-    /// name <c>erp_api</c>.
-    /// </summary>
-    private const string ServiceName = "erp-api";
-
     public static IServiceCollection AddErpMessaging(
         this IServiceCollection services, IConfiguration configuration,
         params Action<IBusRegistrationConfigurator>[] busRegistrations)
@@ -41,24 +34,34 @@ public static class MessagingExtensions
         var messaging = configuration
             .GetSection(MessagingOptions.SectionName).Get<MessagingOptions>() ?? new();
 
+        // Fail fast on a config typo: the unchecked (ushort) casts in the bus
+        // and in the admin service would otherwise wrap silently (70000 → 4464),
+        // and a degenerate retry schedule only fails mid-flight. The admin
+        // service reads these options in every mode (InProcess included), so
+        // the checks run before the bus-enabled early return below.
+        if (rabbitMq.Port is < 1 or > 65535)
+            throw new InvalidOperationException(
+                $"Некоректний RabbitMq:Port = {rabbitMq.Port} — очікується діапазон 1–65535.");
+        if (rabbitMq.ManagementPort is < 1 or > 65535)
+            throw new InvalidOperationException(
+                $"Некоректний RabbitMq:ManagementPort = {rabbitMq.ManagementPort} — очікується діапазон 1–65535.");
+        if (rabbitMq.RetryIntervalsMs.Length == 0 || rabbitMq.RetryIntervalsMs.Any(ms => ms < 0))
+            throw new InvalidOperationException(
+                "Некоректний RabbitMq:RetryIntervalsMs — очікується непорожній масив невід'ємних затримок у мілісекундах.");
+
         // InProcess is the default and the emergency switch; RabbitMq:Enabled
         // is the kill switch on top of it. Both leave the MediatR-only flow
         // (and the integration tests) untouched.
         if (messaging.Mode == MessagingMode.InProcess || !rabbitMq.Enabled)
             return services;
 
-        // Fail fast on a config typo: the unchecked (ushort) casts below and in
-        // the health check would otherwise wrap silently (70000 → 4464).
-        if (rabbitMq.Port is < 1 or > 65535)
-            throw new InvalidOperationException(
-                $"Некоректний RabbitMq:Port = {rabbitMq.Port} — очікується діапазон 1–65535.");
-
         services.AddMassTransit(x =>
         {
             // SetEndpointNameFormatter (not the parameterless kebab-case
             // helper): the prefix token keeps queue names namespaced per
-            // service ({service}-{consumer}).
-            x.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(ServiceName));
+            // service ({service}-{consumer}); RabbitMq:ServiceName carries it
+            // (Крок 7: tests override it per class for queue isolation).
+            x.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(rabbitMq.ServiceName));
 
             // Крок 4+ contributions (EF outbox per context, Крок 5 consumers)
             // compose inside this single call — MassTransit allows only one
@@ -75,11 +78,30 @@ public static class MessagingExtensions
                 });
 
                 cfg.PrefetchCount = rabbitMq.PrefetchCount;
-                cfg.UseMessageRetry(r => r.Exponential(
-                    rabbitMq.RetryLimit,
-                    TimeSpan.FromSeconds(1),
-                    TimeSpan.FromSeconds(30),
-                    TimeSpan.FromSeconds(2)));
+
+                // Stage 30 Крок 7: one unified retry schedule. IRetryConfigurator
+                // holds a single policy slot (each Immediate/Exponential/Intervals
+                // call replaces it — verified against v8.5.13), so the plan's
+                // immediate + exponential phases collapse into one Intervals array.
+                // Exhausted retries move the message to the _error queue (the
+                // default RabbitMQ error transport), never dropping it.
+                cfg.UseMessageRetry(r => r.Intervals(
+                    rabbitMq.RetryIntervalsMs
+                        .Select(ms => TimeSpan.FromMilliseconds(ms))
+                        .ToArray()));
+
+                // Cascade guard + per-message timeout. Both fault into the same
+                // retry/_error path: the circuit breaker rethrows (source-verified
+                // — CircuitBreakerFilter never swallows a message), so a failing
+                // consumer degrades to the DLQ instead of stalling or losing work.
+                cfg.UseCircuitBreaker(cb =>
+                {
+                    cb.TrackingPeriod = TimeSpan.FromSeconds(rabbitMq.CircuitBreakerTrackingPeriodSeconds);
+                    cb.ActiveThreshold = rabbitMq.CircuitBreakerActiveThreshold;
+                    cb.TripThreshold = rabbitMq.CircuitBreakerTripThreshold;
+                    cb.ResetInterval = TimeSpan.FromSeconds(rabbitMq.CircuitBreakerResetIntervalSeconds);
+                });
+                cfg.UseTimeout(t => t.Timeout = TimeSpan.FromSeconds(rabbitMq.ConsumerTimeoutSeconds));
 
                 cfg.ConfigureEndpoints(ctx);
             });
