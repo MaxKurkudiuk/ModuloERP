@@ -16,6 +16,12 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
     // Stage 28 step 3: fiscal receipts (ПРРО) issued when an order moves to Paid.
     public DbSet<FiscalReceipt> FiscalReceipts { get; set; }
 
+    // Stage 31 Крок 2 (ADR 0003): Finance-local projection of committed sales
+    // orders — the /sync repair source and the fiscal data source that replace
+    // the removed direct reads of the sales schema.
+    public DbSet<CommittedOrder> CommittedOrders { get; set; }
+    public DbSet<CommittedOrderLine> CommittedOrderLines { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
