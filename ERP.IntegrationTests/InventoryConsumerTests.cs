@@ -131,6 +131,59 @@ public class InventoryConsumerTests(TestFixture fixture)
     }
 
     [Fact]
+    public async Task OrderCancelled_LegacyNullReferenceMovement_BlocksDoubleReturn()
+    {
+        // Крок 5 tail (decision D2): movements written by the legacy
+        // OrderCancelledEventHandler carry no Reference. A replay of the same
+        // cancellation fact through the consumer must not double-return the
+        // stock, so the soft guard also matches the legacy signature
+        // (warehouse + actor, no Reference).
+        var (warehouseId, itemId) = await SeedWarehouseWithStockAsync(quantity: 10);
+        var orderId = Interlocked.Increment(ref _orderIdCounter);
+
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+            db.StockMovements.Add(new StockMovement
+            {
+                SourceWarehouseId = warehouseId,
+                TargetWarehouseId = null,
+                ItemId = itemId,
+                Type = StockMovementType.Inbound,
+                Quantity = 5,
+                Reference = null,
+                CreatedBy = $"Замовлення #{orderId}",
+                CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<IStockReturnService>();
+            await service.ReturnOrderStockAsync(
+                orderId, warehouseId, [new StockReturnLine(itemId, 5)]);
+        }
+
+        using (var scope = _fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+            // Stock untouched: the legacy movement already returned it.
+            var stock = await db.Stocks.AsNoTracking()
+                .SingleAsync(s => s.WarehouseId == warehouseId && s.ItemId == itemId);
+            Assert.Equal(10, stock.Quantity);
+
+            // Still exactly one movement for the order — no second row under
+            // either signature.
+            var movements = await db.StockMovements.AsNoTracking()
+                .CountAsync(m => m.Reference == $"ORD-{orderId}"
+                    || (m.Reference == null && m.CreatedBy == $"Замовлення #{orderId}"));
+            Assert.Equal(1, movements);
+        }
+    }
+
+    [Fact]
     public async Task OrderCancelled_DuplicateItemLines_AreMergedPerItem()
     {
         // The unique (Reference, ItemId) index allows one movement per item

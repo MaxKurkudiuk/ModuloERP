@@ -11,6 +11,8 @@ namespace ERP.Modules.Inventory.Services;
 /// service checks it first, which is what makes the post-commit consumer path
 /// idempotent (the legacy in-transaction path relied on the Sales rollback
 /// instead). Duplicate item lines are merged per item — see the interface doc.
+/// Крок 5 tail (decision D2): the dedup also matches the legacy signature
+/// (movements written before the Крок 5 deploy carry no Reference).
 /// </remarks>
 public class StockReturnService(InventoryDbContext inventoryContext) : IStockReturnService
 {
@@ -25,8 +27,26 @@ public class StockReturnService(InventoryDbContext inventoryContext) : IStockRet
         // Idempotency first: a cancellation is posted once per order, even if the
         // warehouse was deleted meanwhile (the stock is already back).
         var reference = $"ORD-{orderId}";
+        var createdBy = $"Замовлення #{orderId}";
         var alreadyPosted = await _inventoryContext.StockMovements
             .AnyAsync(m => m.Reference == reference, cancellationToken);
+
+        if (!alreadyPosted)
+        {
+            // Крок 5 tail (decision D2): the legacy OrderCancelledEventHandler
+            // wrote inbound movements without a Reference, so replaying old
+            // cancellation facts through the broker consumer would double-
+            // return stock. The soft guard also matches the legacy signature
+            // (same warehouse + actor, no Reference); no backfill migration —
+            // removable once the dedup window closes (Stage 33+).
+            alreadyPosted = await _inventoryContext.StockMovements
+                .AnyAsync(m => m.Reference == null
+                    && m.Type == StockMovementType.Inbound
+                    && m.TargetWarehouseId == null
+                    && m.SourceWarehouseId == warehouseId
+                    && m.CreatedBy == createdBy, cancellationToken);
+        }
+
         if (alreadyPosted)
         {
             return;
@@ -40,7 +60,6 @@ public class StockReturnService(InventoryDbContext inventoryContext) : IStockRet
         }
 
         var now = DateTime.UtcNow;
-        var createdBy = $"Замовлення #{orderId}";
 
         foreach (var group in items.GroupBy(i => i.ItemId))
         {
