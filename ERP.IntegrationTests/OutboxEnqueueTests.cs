@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using ERP.Contracts.Sales;
 using ERP.Core.Data;
 using ERP.Modules.Sales.Entities;
@@ -109,6 +110,42 @@ public class OutboxEnqueueTests(TestFixture fixture)
         Assert.Contains(rows, r => r.Type == typeof(OrderCancelledIntegrationEvent).FullName);
         Assert.Contains(rows, r => r.Type == typeof(OrderStatusChangedIntegrationEvent).FullName);
         Assert.All(rows, r => Assert.NotNull(r.ProcessedAt));
+
+        await CleanupOutboxAsync(db, orderId, itemId);
+    }
+
+    [Fact]
+    public async Task CreateOrder_JournalsContractRowsWithVerifiablePayloads()
+    {
+        // Stage 30 Крок 6: IEventPublisher journals the contract itself
+        // (decision D1) — the row type is the contract's CLR name and the
+        // payload round-trips through the contract shape, not the legacy
+        // notification. The bus-only creation fact (decision D3) rides the
+        // same journal.
+        var client = _fixture.Client;
+        await ReadModelTestSupport.LoginAsManagerAsync(_fixture, client);
+
+        var (orderId, _, itemId) = await CreateStockedOrderAsync(client, quantity: 2);
+
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+
+        var rows = await db.OutboxMessages
+            .AsNoTracking()
+            .Where(m => m.Payload.Contains(OrderPayloadFragment(orderId)))
+            .ToListAsync();
+
+        var committed = rows.Single(m =>
+            m.Type == typeof(OrderCommittedIntegrationEvent).FullName);
+        var committedPayload = JsonSerializer.Deserialize<OrderCommittedIntegrationEvent>(
+            committed.Payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.NotNull(committedPayload);
+        Assert.Equal(orderId, committedPayload.OrderId);
+        Assert.Equal(2, committedPayload.Items.Sum(i => i.Quantity));
+        Assert.Contains(itemId, committedPayload.Items.Select(i => i.ItemId));
+        Assert.Contains(rows, m =>
+            m.Type == typeof(OrderSubmittedIntegrationEvent).FullName);
 
         await CleanupOutboxAsync(db, orderId, itemId);
     }
