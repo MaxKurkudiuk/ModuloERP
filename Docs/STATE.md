@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–6 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: Крок 7 retry/DLQ)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–7 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: development paused by the user (2026-12-22) — resume with Крок 8 (optional frontend) or the D5 Mode=Broker switchover)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -487,6 +487,104 @@ the series. Five architecture decisions approved before implementation:
   name-collision artifacts (`DispatchAsync`, `CreateOrder_*` prefixes inflate
   risk) — re-run + targeted text search is the established procedure.
 - **Next step:** Крок 7 — retry/DLQ (plan), then Крок 8 frontend (optional).
+
+### Крок 7 — Помилки, retry, DLQ (2026-12-22, committed 30.7.1–30.7.6)
+
+User-approved commit split 30.7.1–30.7.6 with the review subagent at the end of
+the series. Four architecture decisions approved before implementation:
+
+- **D1** — single unified retry: `IRetryConfigurator` holds one policy slot
+  (each Immediate/Exponential/Intervals call replaces the previous one —
+  verified against v8.5.13), so the plan's immediate + exponential phases
+  collapse into one `Intervals` array (`RabbitMqOptions.RetryIntervalsMs`
+  default 100/300/500/1000…16000 = 8 retries → `_error`). `RetryLimit` removed.
+- **D2** — queue/DLQ reads via the Management HTTP API (15672, same AMQP
+  credentials); replay/discard via AMQP `basic.get` scan (FIFO, no random
+  access by id; the peek is non-destructive — unacked hold + requeue in finally).
+- **D3** — circuit breaker + per-message timeout as configurable knobs
+  (conservative defaults; the CB rethrows onto the retry/_error path — the
+  primary DLQ path stays retry → `_error`).
+- **D4** — all four broker test classes land in Крок 7 via
+  Testcontainers.RabbitMq, unique queue prefix per test class
+  (`RabbitMqOptions.ServiceName` knob, default `erp-api`).
+
+- **30.7.1**: `RabbitMqOptions` rewritten (removed `RetryLimit`; added
+  `ManagementPort`, `RetryIntervalsMs`, `CircuitBreaker*`,
+  `ConsumerTimeoutSeconds`; later `ServiceName`); `MessagingExtensions`
+  unified retry + CB + timeout; `appsettings.json` RabbitMq section.
+- **30.7.2**: `ERP.Messaging/Admin/` — `IMessagingAdminService` +
+  `MessagingAdminService` (Management API queue reads; AMQP peek/replay/
+  discard; broker-failure guard `GuardAsync`/`IsBrokerFailure` →
+  `MessagingUnavailableException`) + DTOs (`QueueSnapshotDto`,
+  `DlqMessageDto` with `MessageType`/`RoutingKey`).
+- **30.7.3**: `MessagingController` — 4 Admin-only endpoints
+  (`api/core/messaging`: queues, dlq?queue=, dlq/{id}/replay, dlq/{id}/discard)
+  with Ukrainian 400/404/503 texts; `IMessagingAdminService` registered
+  Singleton unconditionally (InProcess gets an honest broker-unreachable 503,
+  not a missing-service 500); `ExceptionHandlingMiddleware` maps the new
+  exception type.
+- **30.7.4**: docs — plan checklist + implementation comment; README API
+  table + 4 messaging endpoint rows; `ERP.API.http` examples.
+- **30.7.5–30.7.6 tests (10)**: `TestFixture` composes a shared RabbitMQ
+  container (`rabbitmq:4-management-alpine`; the management port needs
+  `WithPortBinding(15672, assignRandomHostPort: true)` — the 4.16.0
+  (hostPort, containerPort) overload has the arguments the other way around);
+  `MessagingTestSupport` (broker factory builder mirroring the TestFixture
+  hermetic config, outbox drain, admin-service factory, `WaitUntilAsync`
+  polling, sale-context seeding, journaled-contract loading);
+  `MessagingRetryTests` (3 — standalone bus + dedicated `FlakyConsumer`,
+  because production consumers swallow errors by design; replay/discard
+  through the production admin service); `MessagingPublishTests` (3 —
+  standalone capture bus on `OrderSubmittedIntegrationEvent`, the one order
+  fact without a production consumer; InProcess negative case);
+  `MessagingConsumeTests` (3 — invoice exactly once + redelivery idempotency
+  via `Invoices.OrderId` / the `ORD-{orderId}` Reference; redelivery =
+  re-publishing the journaled contract with the same MessageId);
+  `MessagingHealthTests` (1 — dedicated container stop/start cycle around
+  `/health/ready` probes).
+- **Findings (broker tests)**: (1) MT wraps top-level messages in an envelope
+  — the contract `messageId` (camelCase) lives in the nested `message` object
+  while the AMQP `MessageId` property is the transport id →
+  `ExtractMessageId` prefers the nested contract id; `ResolveMessageType`
+  strips the `urn:message:` prefix from the envelope `messageType`.
+  (2) The type-exchange convention is `{Namespace}:{TypeName}` fanout
+  (empty routing key — asserted). (3) MT's `{queue}_error` queue is declared
+  lazily by the broker on the first dead-letter → waits poll the Management
+  API for its existence before the first `basic.get` (404 faults the channel).
+  (4) Testcontainers reassigns the random host ports on container restart →
+  the health test rebuilds its factory against the new endpoint.
+  (5) Per-entry health status is the `HealthStatus` name (`Unhealthy`), not
+  the Management UI vocabulary (`Down`/`Up`). (6) `ConsumeContext.RoutingKey`
+  is a `RoutingKeyExtensions` method — call it as `context.RoutingKey()`.
+- **Verification:** full backend suite **395/395** (baseline 385 + 10 new
+  broker tests); the InProcess default is untouched (the fixture broker sits
+  idle for the existing suites).
+- **Review:** subagent verdict **APPROVED** (🔴 0, 🟠 0, 🟡 2, ⚪ 4) — all
+  findings addressed before committing: (1) `ExceptionHandlingMiddleware`
+  gained a defense-in-depth 503 arm for `MessagingUnavailableException` (the
+  controller stays the primary mapper with the Ukrainian text); (2) compose
+  `erp_api` gets `RabbitMq__Host=erp_rabbitmq` + `RabbitMq__Password` so the
+  Admin endpoints work on the containerized dev stack (stale compose comment
+  updated too — `docker-compose.yml` joins the 30.7.1 config slice); (3) knob
+  validation moved before the bus-enabled early return and extended
+  (`ManagementPort` range, non-empty non-negative `RetryIntervalsMs`) — the
+  admin service reads these options in every mode; (4) the finally requeue now
+  uses `CancellationToken.None` (a client disconnect can't skip the cleanup or
+  mask the original exception; the broker requeues unacked deliveries on
+  channel close anyway); (5) stale «inbox dedup lands in Крок 7» comments
+  corrected to «deferred to Stage 33+»; (6) plan-comment typo fixed. Suite
+  re-run after the fixes: **395/395**.
+- **Carry-overs:** (a) MT inbox dedup per endpoint NOT wired — the
+  `finance.InboxState` table exists from the migration but is unused; Крок 5's
+  business-level idempotency is the active layer and the consume tests pin
+  exactly that contract → Stage 33+; (b) Mode=Broker switchover + handler
+  removal after Крок 7 (D5 checklist in the plan); (c) NU1903
+  (`Microsoft.Bcl.Cryptography` 10.0.2) still undecided; (d) Крок 8 frontend
+  DLQ page optional.
+- **Next step:** none — development paused by the user (2026-12-22).
+  Resume options: Крок 8 (optional frontend DLQ page) or the D5
+  Mode=Broker switchover. `.opencode/opencode.jsonc` stays uncommitted
+  until after Stage 30. Branch is 38 commits ahead of master, unpushed.
 
 ## Stage 29 — CI/CD & monitoring
 
