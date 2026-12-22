@@ -15,6 +15,10 @@
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.13" />
     <!-- Used directly by the broker health check. -->
     <PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
+    <!-- CVE-2026-128145 (NU1903): pin the patched Microsoft.Bcl.Cryptography
+         (transitive via System.IdentityModel.Tokens.Jwt ->
+         Microsoft.IdentityModel.Tokens 8.23.0; <=10.0.15 affected). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.12" />

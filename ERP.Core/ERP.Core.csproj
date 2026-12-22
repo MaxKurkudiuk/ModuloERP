@@ -12,6 +12,11 @@
     <PackageReference Include="MediatR" Version="14.2.0" />
     <!-- Stage 30 (Крок 4): bus outbox entities in the EF model (OnModelCreating). -->
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.13" />
+    <!-- CVE-2026-128145 (NU1903): System.IdentityModel.Tokens.Jwt 8.23.0 ->
+         Microsoft.IdentityModel.Tokens resolves Microsoft.Bcl.Cryptography
+         10.0.2 (<=10.0.15 affected); pin the patched 10.0.16 so every
+         consumer of ERP.Core inherits it. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.16" />
