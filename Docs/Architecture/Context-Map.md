@@ -1,0 +1,175 @@
+# Context Map — ModuloERP
+
+**Status:** Stage 31 Крок 1 (2026-12-22). Living document — update after each
+decoupling step (Крок 2–5) and before the Stage 32 service split.
+**Related:** `Docs/ADR/0001-rabbitmq-masstransit.md`, `0002-database-per-service.md`,
+`0003-eventual-consistency-payment-status.md`, `0004-contracts-versioning.md`,
+`Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md`, `ARCHITECTURE.md`.
+
+Purpose: one context = one data owner; every cross-context interaction goes
+through contracts + the event bus (or, after Stage 32/34, a read contract over
+HTTP). This map is the baseline the Stage 31 decoupling steps work against and
+the guard the Крок 5 architecture tests enforce.
+
+---
+
+## Contexts
+
+| Context | Schema | Responsibility | Owned tables | Published events | Consumed events |
+|---|---|---|---|---|---|
+| **Core / Identity** | `core` | Users, JWT auth/roles, product catalog, shared kernel (outbox journal, `IEventPublisher`, legacy MediatR events) | `Users`, `Items`, `OutboxMessages` | `ItemChanged` | — |
+| **Inventory** | `inventory` | Warehouses, stock levels, stock movements (receipt, write-off, return) | `Warehouses`, `Stocks`, `StockMovements` | `WarehouseChanged`, `StockLevelChanged` | `OrderCancelled`, `PurchaseOrderReceived` (+ legacy in-tx `OrderCreatedEvent` via MediatR until Stage 33) |
+| **Sales** | `sales` | Customer orders, order lines, order lifecycle, payment status | `Orders`, `OrderItems` | `OrderCommitted`, `OrderSubmitted`, `OrderCancelled`, `OrderStatusChanged` | — (Крок 2 adds `InvoicePaid` / `InvoiceVoided` consumers) |
+| **Finance** | `finance` | Invoices, financial transactions, currency rates, fiscal receipts (ПРРО) | `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts` | — (Крок 2 activates `InvoicePaid` / `InvoiceVoided`) | `OrderCommitted` (invoice creation, idempotent per order), `OrderStatusChanged` (fiscal receipt on `Paid`) |
+| **Analytics** | `analytics` | Read-only KPI projections (no DbContext of other contexts — target state) | `ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints` | — | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `PurchaseOrderReceived`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged` |
+| **Purchasing** | `purchasing` | Suppliers, supplier items, purchase orders, reorder rules | `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules` | `PurchaseOrderReceived` | — |
+| **CRM** | `crm` | Customers, interactions, customer-order projections, loyalty, discount rules | `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules` | — (`CustomerRegistered` dormant) | `OrderCommitted`, `OrderStatusChanged` |
+| **Delivery** | `delivery` | Delivery providers, shipments, tracking | `DeliveryProviders`, `Shipments`, `ShipmentTrackings` | — | `OrderStatusChanged` |
+
+Notes:
+
+- Event names above are shorthand for `…IntegrationEvent` in `ERP.Contracts`
+  (folders `Core/`, `Inventory/`, `Sales/`, `Finance/`, `Purchasing/`).
+- Cross-cutting infrastructure: the Stage 23 publish journal is the single
+  `core."OutboxMessages"` table used by every context; the Stage 30
+  MassTransit bus-outbox tables (infrastructure, not domain data) exist in the
+  five publishing contexts (core, sales, inventory, finance, purchasing).
+- 14 bus consumers exist today (Analytics 7, CRM 2, Finance 2, Inventory 2,
+  Delivery 1); every consumer mirrors a legacy MediatR handler through an
+  extracted shared service (Stage 30 Крок 5).
+
+### Contract status (16 events)
+
+| Status | Events |
+|---|---|
+| **Active** (published + consumed) | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `PurchaseOrderReceived`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged` |
+| **Published, no consumer yet** | `OrderSubmitted` (reserved fact; the bridge maps it to `null` — no legacy counterpart) |
+| **Dormant** (contract exists, no publisher/consumer) | `PaymentStatusChanged` (Sales), `StockMovementRecorded`, `StockReserved`, `StockReservationFailed` (Inventory — Stage 33 saga), `InvoiceIssued`, `InvoicePaid`, `InvoiceVoided` (Finance — activated by Крок 2), `CustomerRegistered` (CRM domain, lives in `Contracts/Core`) |
+
+---
+
+## Relationship types
+
+* **Customer / Supplier** — the calling context depends on another context's
+  capability. Canonical example: **Sales → Inventory** (an order needs stock
+  availability). Today the dependency is expressed as an in-transaction legacy
+  event (`OrderCreatedEvent` → stock decrement) plus the bus `OrderCancelled`
+  (restock); the target state is the Stage 33 reservation saga (reserve →
+  confirm → release) with `StockReserved` / `StockReservationFailed`.
+  **Purchasing → Inventory** is the supplier-side counterpart: receipts arrive
+  as the published fact `PurchaseOrderReceived`.
+* **Conformist** — every module → **ERP.Contracts**: downstream contexts
+  conform to the upstream's published language without negotiation. Contracts
+  are immutable records of primitives and own DTOs with zero project/package
+  references; consumers accept events as-is and never demand changes from the
+  publisher.
+* **Published Language** — the integration events themselves are the shared
+  language across contexts: one envelope (`MessageId`, `OccurredAt` as the
+  single fact timestamp, `CorrelationId`, `CausationId`), versioning rules in
+  ADR 0004.
+
+Supplementary patterns present in the codebase:
+
+* **Shared Kernel** — `ERP.Core` (users, catalog `Items`, journal, legacy
+  events, `IEventPublisher`) is referenced by every module. It is a coupling
+  point by design; Крок 4 shrinks its runtime exposure (catalog reads move
+  behind `ICatalogReader`).
+* **Anti-Corruption Layer** — `IntegrationEventBridge` (ERP.Core) translates
+  contracts into legacy MediatR events for the in-process half during the
+  transition (`Dual` mode). Version drift is deliberately visible, never
+  silent: an unknown contract *type* maps to `null` (no legacy counterpart —
+  e.g. `OrderSubmitted`; the dispatcher logs and closes the journal row),
+  while an unknown enum *value* throws a retryable `InvalidOperationException`
+  (journal retry, Admin sees the error) — both pinned by
+  `IntegrationEventBridgeTests`. The bridge is removed when the legacy
+  handlers go (Stage 33, D5 Phase 2).
+
+---
+
+## Forbidden links
+
+Target rules for the decoupled system — the current violations are inventoried
+in the debt table below; enforcement moves from convention to build at Крок 5
+(architecture tests).
+
+1. **No shared-database access across contexts.** A module reads/writes only
+   its own schema. Cross-context identifiers are plain integers (`ItemId`,
+   `OrderId`, …) — never cross-schema FKs, never another module's
+   `DbContext` injection. Enforced from Крок 5 by architecture tests
+   (Services must not reference foreign DbContexts).
+2. **No `ModuleA → ModuleB` project references.** Allowed references:
+   `Module → ERP.Core`, `Module → ERP.Contracts`, `Module → ERP.Messaging`
+   (`ERP.API` references all modules as the composition host — that is not a
+   module-to-module link).
+3. **No synchronous cross-module service calls.** No `ISalesService`-style
+   injection across boundaries; cross-context effects are contract events on
+   the bus (at-least-once + business idempotency) or, after Stage 32/34, read
+   contracts over HTTP (`ICatalogReader` HTTP implementation).
+
+---
+
+## Current coupling debt (to remove in Stage 31)
+
+Verified against the code on 2026-12-22 (branch point `99cda2c`):
+
+| Coupling | Where | Covered by |
+|---|---|---|
+| Finance → Sales **write** (`Order.PaymentStatus`) | `InvoiceService` injects `SalesDbContext` + `ISalesService`; calls `UpdateOrderPaymentStatusAsync` | Крок 2 (ADR 0003) |
+| Finance → Sales **enum** | `FinanceOrderStatusChangedConsumer` parses the contract status string into `ERP.Modules.Sales.Entities.OrderStatus` | Крок 2 (contract-owned status values) |
+| Finance → Sales (fiscal) | `FiscalService` injects `ISalesService` — **not explicit in any Крок 2 checkbox; review during Крок 2** | Крок 2 (gap flagged) |
+| Analytics → Core/Inventory/Sales DbContexts | `ReadModelProjector`, `ReadModelRebuildService`, `ReadModelReconciliationService` (Core+Inventory+Sales) and `ReadModelStatusService` (Core+Inventory) inject foreign DbContexts | Крок 3 |
+| Inventory/Sales → `core."Items"` direct reads | `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`, `SalesService.CreateOrderAsync` | Крок 4 (`ICatalogReader`/projection) |
+| CRM → Sales | `OrderEventService`, `CustomerMetricsService`, `CustomerReconciliationService` (incl. `Sales.Data`), `CustomerOrder`, `CustomerOrderProjection` use `ERP.Modules.Sales.Entities` | **not covered by Крок 2–4 — see gap note** |
+| Delivery → Sales | `ShipmentStatusService`, `DeliveryService` use `ERP.Modules.Sales.Entities` + `.Services` | **not covered — gap note** |
+| Purchasing → Inventory | `ReorderService`, `PurchaseOrderService` use `ERP.Modules.Inventory.Data` | **not covered — gap note** |
+
+> **Plan gap (flagged 2026-12-22):** Крок 5 (architecture tests: no
+> `ModuleA → ModuleB` references) and the readiness criteria forbid **all**
+> module-to-module references, but Крок 2–4 only detail the Finance, Analytics
+> and catalog couplings. The CRM → Sales, Delivery → Sales and
+> Purchasing → Inventory references need a decoupling mechanism (same patterns:
+> events/projections for effects, `ICatalogReader`-style contracts for reads) —
+> refine the Stage 31 plan (new step or extended Крок 2–4 scope) before Крок 5.
+
+---
+
+## Словник термінів домену (Ukrainian)
+
+Єдине джерело термінології для документів, коментарів та UI. У разі розбіжностей
+цей словник має пріоритет.
+
+* **Замовлення** — два різні документи, які не слід плутати:
+  * **Замовлення клієнта** (`sales."Orders"` + `OrderItems`) — замовлення
+    клієнта в контексті Sales. Життєвий цикл `OrderStatus`:
+    `Pending` (очікує оплати) → `Paid` (оплачено) → `Shipped`
+    (відвантажено/доставлено), або `Cancelled` (скасовано). Окреме поле
+    `PaymentStatus`: `Unpaid` / `Paid` / `Cancelled` — синхронізується з
+    Finance подіями (Крок 2, ADR 0003).
+  * **Замовлення постачальнику** (`purchasing."PurchaseOrders"`) — замовлення
+    на поповнення запасів у постачальника (контекст Purchasing), власний
+    життєвий цикл (Draft → Ordered → Received, або Cancelled; Received і
+    Cancelled — термінальні).
+* **Резерв (reservation)** — попереднє утримання залишків під замовлення:
+  гарантує доступність товару від моменту резервування до відвантаження або
+  скасування. Нині сток списується в тій самій транзакції, що й створення
+  замовлення (legacy `OrderCreatedEvent` → рух складу); повна saga
+  (резерв → підтвердження → звільнення за таймаутом) з подіями `StockReserved`
+  / `StockReservationFailed` — Stage 33 (контракти вже зарезервовані).
+* **Інвойс (invoice)** — фінансовий документ контексту Finance
+  (`finance."Invoices"` + `InvoiceItems`), створений з проведеного замовлення
+  ідемпотентно за `OrderId`. Життєвий цикл `InvoiceStatus`: `Issued` →
+  `Paid` / `Void` / `Refunded`. Стан оплати інвойсу передається в Sales
+  подіями `InvoicePaidIntegrationEvent` / `InvoiceVoidedIntegrationEvent`
+  (Крок 2); остаточна узгодженість — за секунди, не синхронно.
+* **Проведення (commit)** — момент зафіксування замовлення в обліку: після
+  комміту транзакції створення публікується `OrderCommittedIntegrationEvent`
+  (інвойс, проєкції CRM/Analytics); списання стоку відбувається у транзакції
+  створення (in-tx MediatR `OrderCreatedEvent` — до Stage 33). В обліковому
+  сенсі «проведення» — внесення документа в регістри без можливості відкату.
+* **Рух складу (stock movement)** — незмінний запис зміни залишків у
+  `inventory."StockMovements"` (прихід, списання, повернення, корекція):
+  `ItemId`, `SourceWarehouseId`/`TargetWarehouseId` (залежно від напрямку
+  руху), `Quantity`, `Reference`. `Reference` — природний
+  ключ ідемпотентності (напр. `ORD-81` — замовлення, `PO-6` — замовлення
+  постачальнику): повторна доставка тієї самої події не створює дублікатного
+  руху. Агрегація рухів — основа `Stocks` (залишків) та аудиту.

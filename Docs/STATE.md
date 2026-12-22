@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–8 + D5 Phase 1 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 8 implemented 2026-12-22 — Admin RabbitMQ queue/DLQ monitor `/admin/messaging` (depths via Management API, DLQ peek for _error queues only, payload modal, replay/discard + confirmation modal, Ukrainian broker errors verbatim via extended readErrorMessage), review+frontend subagents APPROVED (race-guard + aria fixes), 22 page specs, frontend suite 660/660; committed 30.8.1–30.8.4 (2026-12-22); Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: D5 Phase 1 complete 2026-12-22 (TestFixture pin committed 30.9.1; dev stabilization in Messaging:Mode=Dual verified via scenarios A–D — stock/invoice/CRM exactly-once dedup, both [Audit] halves, outbox/queues/health clean; /metrics queue-metrics criterion deferred to Stage 37; results in the plan appendix); Phase 2 switchover awaits go-ahead at Stage 33 per `Docs/plans/2026-12-22-d5-broker-switchover.md`; user decision 2026-12-22 — keep `.opencode/opencode.jsonc` + root `AGENTS.md` (subagent rules) uncommitted for now, ask the user about committing them after Stage 30 completes; Stage 30 docs & final verification complete 2026-12-22 — ADR `0001-rabbitmq-masstransit.md` created, `ARCHITECTURE.md` bus sections added, manual E2E 4/4 passed (incl. live broker stop/start with exactly-once delivery), final tests green (backend 395/395, frontend 660/660, `ng build` clean); README/ERP.API.http already covered; branch `features/stage-30_RabbitMQ-Event-Bus` 48 commits ahead of master, pushed to origin — Stage 30 merge/PR is the user's call)
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); open items: рішення користувача щодо прогалини плану — CRM → Sales, Delivery → Sales, Purchasing → Inventory не покриті Кроком 2–4 (новий крок чи розширення Крок 2–4 перед Кроком 5), FiscalService → ISalesService — gap-нотатка для Кроку 2; next: Крок 2 (Finance ⇄ Sales); Context-Map.md + ADR 0002–0004 — committed 31.1)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -67,10 +67,46 @@ outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency committed
 30.5.1–30.5.8 + Крок 6 dual-publish implemented 2026-12-22 (30.6.1–30.6.7) —
 see below; branch `features/stage-30_RabbitMQ-Event-Bus` created from master
 after the Stage 29 merge).
+Stage 31 plan: `Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md` (Крок 1
+Context map + ADR complete 2026-12-22 — see below; branch
+`features/stage-31_Service-Boundaries-Decoupling` created from master after the
+Stage 30 merge, PR #20).
 Pending obligations: Stage 33 (Sales service + saga) carries Stage 30 D5 Phase 2 —
 `Docs/plans/2026-12-22-d5-broker-switchover.md` (switchover to `Messaging:Mode=Broker`
 + removal of 15 cross-context handlers after the reservation saga).
 The frontend-wide `erp-* styling refactor is documented further down.
+
+## Stage 31 — Service boundaries & decoupling
+
+### Крок 1 — Context map і ADR (2026-12-22; committed 31.1)
+
+- **Carry-over `31.0` (коміт afa4a73 на гілці Stage 31):** `docker-compose.yml`
+  erp_api env `Messaging__Mode: "Dual"` + коментар — контейнер API працює в
+  Dual, дефолт застосунку лишається InProcess. Landed як окремий коміт Stage 31
+  (не fold-ився в жоден Stage 30 коміт — дотримано відкладення Stage 30).
+- **`Docs/Architecture/Context-Map.md` (new):** таблиця 8 контекстів (схеми,
+  ownership-таблиці, published/consumed events); статуси 16 контрактів
+  (7 active / 1 published-no-consumer / 8 dormant); типи зв'язків
+  (customer/supplier, conformist, published language + supplementary shared
+  kernel/ACL); заборонені зв'язки; таблиця поточних боргів зв'язності з
+  покриттям за Кроками; словник термінів домену українською (замовлення,
+  резерв, інвойс, проведення, рух складу) — у складі Context-Map.md.
+- **ADR (new):** `Docs/ADR/0002-database-per-service.md` (чому схеми стають
+  окремими БД), `0003-eventual-consistency-payment-status.md` (чому Finance
+  не пише в Sales і як UI це витримує), `0004-contracts-versioning.md`
+  (правила еволюції подій).
+- **Plan gap (flagged 2026-12-22, рішення за користувачем):** Крок 5
+  (arch-тести «жодного ModuleA → ModuleB») та критерії готовності забороняють
+  УСІ міжмодульні посилання, але Крок 2–4 деталізують лише Finance/Analytics/
+  каталог. Посилання CRM → Sales, Delivery → Sales, Purchasing → Inventory не
+  покриті жодним кроком — потрібне уточнення плану (новий крок або розширення
+  Крок 2–4) перед Кроком 5. Зафіксовано в Context-Map.md (debt table + gap
+  note).
+- **Gap-нотатка для Кроку 2:** `FiscalService` (Finance) інжектить
+  `ISalesService` — не винесено окремим чекбоксом Кроку 2 (зафіксовано в debt
+  table Context-Map.md).
+- **Next step:** рішення користувача щодо прогалини плану → Крок 2 (Finance ⇄
+  Sales).
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 

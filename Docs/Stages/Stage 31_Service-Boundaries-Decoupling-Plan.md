@@ -20,15 +20,40 @@
 
 ## 🗺 Крок 1. Context map і ADR
 
-* [ ] Створити `Docs/Architecture/Context-Map.md`:
+* [x] Створити `Docs/Architecture/Context-Map.md`:
   * таблиця контекстів (Core/Identity, Inventory, Sales, Finance, Analytics, Purchasing, CRM, Delivery), їх відповідальність, власні таблиці, публіковані/споживані події;
   * типи зв'язків: *customer/supplier* (Sales → Inventory), *conformist* (усі → Contracts), *published language* (integration events);
   * заборонені зв'язки (shared database, direct calls у чужі DbContext).
-* [ ] Додати ADR:
+* [x] Додати ADR:
   * `Docs/ADR/0002-database-per-service.md` — чому схеми стають окремими БД;
   * `Docs/ADR/0003-eventual-consistency-payment-status.md` — чому Finance не пише в Sales і як UI це витримує;
   * `Docs/ADR/0004-contracts-versioning.md` — правила еволюції подій.
-* [ ] Зафіксувати словник термінів (українською) для домену: замовлення, резерв, інвойс, проведення, рух складу.
+* [x] Зафіксувати словник термінів (українською) для домену: замовлення, резерв, інвойс, проведення, рух складу.
+
+<!--
+Крок 1 виконано 2026-12-22 (гілка features/stage-31_Service-Boundaries-Decoupling).
+Створено: `Docs/Architecture/Context-Map.md` — таблиця 8 контекстів (схеми,
+ownership-таблиці, published/consumed events), статуси 16 контрактів
+(7 active / 1 published-no-consumer / 8 dormant), типи зв'язків (customer/
+supplier, conformist, published language + supplementary shared kernel/ACL),
+заборонені зв'язки, інвентар поточних боргів зв'язності (debt table) з
+покриттям за Кроками, словник термінів (українською: замовлення, резерв,
+інвойс, проведення, рух складу) — у складі Context-Map.md; ADR
+`0002-database-per-service.md`,
+`0003-eventual-consistency-payment-status.md`, `0004-contracts-versioning.md`.
+Carry-over 31.0 landed (коміт afa4a73): `docker-compose.yml` erp_api env
+`Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт
+застосунку лишається InProcess).
+⚠ Прогалина плану (flagged, рішення за користувачем): Крок 5 (arch-тести
+«жодного ModuleA → ModuleB») та критерії готовності забороняють УСІ
+міжмодульні посилання, але Крок 2–4 деталізують лише Finance/Analytics/
+каталог. Посилання CRM → Sales, Delivery → Sales, Purchasing → Inventory не
+покриті жодним кроком — потрібне уточнення плану (новий крок або розширення
+Крок 2–4) перед Кроком 5. Зафіксовано в Context-Map.md (debt table + gap note).
+Gap-нотатка для Кроку 2: `FiscalService` (Finance) інжектить `ISalesService`
+— не винесено окремим чекбоксом Кроку 2 (зафіксовано в debt table
+Context-Map.md).
+-->
 
 ---
 
