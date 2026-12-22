@@ -6,6 +6,7 @@ using ERP.Core.Entities;
 using ERP.Core.Events;
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Enums;
+using ERP.Modules.Finance.Services;
 using ERP.Modules.Sales.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -254,6 +255,25 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
         var customerId = await _fixture.CreateCustomerAsync($"Пізно {Guid.NewGuid():N}");
         var orderId = await _fixture.SeedSalesOrderAsync(
             customerId, 500m, OrderStatus.Paid, DateTime.UtcNow.AddMinutes(-1));
+
+        // Stage 31 Крок 2 (ADR 0003): the fiscal handler reads Finance's own
+        // committed-order projection. The seeded order has no event trail, so
+        // the projection row the OrderCommitted event would have produced is
+        // seeded here too — CRM still never saw the committed event.
+        using (var seedScope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var projectionService = seedScope.ServiceProvider
+                .GetRequiredService<ICommittedOrderProjectionService>();
+            await projectionService.RecordAsync(new CommittedOrderProjectionData
+            {
+                OrderId = orderId,
+                CustomerName = "Тестовий клієнт",
+                CustomerInfo = """{"name":"Тест","phone":"+380000000000"}""",
+                Subtotal = 500m,
+                TotalAmount = 500m,
+                CommittedAt = DateTime.UtcNow.AddMinutes(-1),
+            });
+        }
 
         // Simulate the out-of-order case: CRM never saw OrderCommittedEvent.
         var client = await ManagerClientAsync();
