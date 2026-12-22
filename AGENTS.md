@@ -26,8 +26,11 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
 
 Cross-schema references (`ItemId`, `OrderId`, etc.) are plain integers; do not add FKs
 between module schemas. Cross-module side effects generally flow through MediatR events,
-but read-only cross-context queries are normal (`AnalyticsService`; `InvoiceService` also
-references Sales to sync invoices and update `Order.PaymentStatus`).
+but read-only cross-context queries are normal (`AnalyticsService`). Since Stage 31
+Крок 2 (ADR 0003) Finance no longer references Sales: invoice payment facts travel as
+`InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` (Sales consumers apply
+them), and Finance keeps its own `CommittedOrders` projection instead of reading
+`sales."Orders"`.
 
 ## Setup and run
 
