@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (не закомічено): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (коміти 31.2.x підготовлені, ще не зроблені): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; next: коміти 31.2.x (після схвалення), далі Крок 3 (Analytics без чужих DbContext))
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (закомічено у 31.1.1, fda5b07): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (закомічено 31.2.1–31.2.9, dc0f021..fbd05ff): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; індекс GitNexus перебудовано (свіжий; detect-changes на чистому дереві = «No changes detected»); план Кроку 3 вирівняно із кодом 2026-12-22 (правка — у коміті 31.3.1); next: старт реалізації Кроку 3 (Analytics без чужих DbContext))
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -69,7 +69,8 @@ see below; branch `features/stage-30_RabbitMQ-Event-Bus` created from master
 after the Stage 29 merge).
 Stage 31 plan: `Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md` (Крок 1
 Context map + ADR complete 2026-12-22 — see below; Крок 2 Finance ⇄ Sales (ADR 0003)
-complete 2026-12-22, коміти 31.2.x підготовлені — see below; branch
+complete 2026-12-22, закомічено 31.2.1–31.2.9 (dc0f021..fbd05ff) — see below;
+Крок 3 план вирівняно із кодом 2026-12-22; branch
 `features/stage-31_Service-Boundaries-Decoupling` created from master after the
 Stage 30 merge, PR #20).
 Pending obligations: Stage 33 (Sales service + saga) carries Stage 30 D5 Phase 2 —
@@ -111,7 +112,7 @@ The frontend-wide `erp-* styling refactor is documented further down.
   STATE), not committed.
 - **Next step:** Крок 2 (Finance ⇄ Sales).
 
-### Крок 2 — Розв'язання Finance ↔ Sales (2026-12-22; коміти 31.2.x підготовлені, ще не зроблені)
+### Крок 2 — Розв'язання Finance ↔ Sales (2026-12-22; закомічено 31.2.1–31.2.9, dc0f021..fbd05ff)
 
 - **Finance повністю розв'язано від Sales (ADR 0003):** `ERP.Modules.Finance.csproj`
   більше не посилається на `ERP.Modules.Sales`; `InvoiceService` не інжектить
@@ -197,8 +198,8 @@ The frontend-wide `erp-* styling refactor is documented further down.
   втраченого платіжного факту (reconcile Paid-інвойсів ↔ PaymentStatus /
   re-publish); (d) legacy-замовлення без рядка проєкції — ручна процедура
   (re-publish OrderCommitted / ручний INSERT).
-- **Next step:** коміти 31.2.x (після схвалення користувача), далі Крок 3 —
-  Analytics без чужих DbContext.
+- **Next step:** Крок 3 — Analytics без чужих DbContext (план вирівняно
+  із кодом 2026-12-22; старт реалізації).
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 
