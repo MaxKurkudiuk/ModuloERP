@@ -645,7 +645,10 @@ the series. Four architecture decisions approved before implementation:
   `AGENTS.md`/`.opencode` question; then Stage 31. Technical carry-over
   (not urgent): refresh the Dockerfile base image before deploy — floating
   `aspnet:10.0` must carry runtime >=10.0.16 (`docker compose pull` /
-  cache-less rebuild or pin the tag to a >=10.0.16 layer).
+  cache-less rebuild or pin the tag to a >=10.0.16 layer). Deferred to
+  the start of Stage 31 (user decision 2026-12-22): `docker-compose.yml`
+  erp_api env `Messaging__Mode=Dual` — left uncommitted in the working
+  tree on purpose; do not fold it into any Stage 30 commit.
 
 ## Stage 29 — CI/CD & monitoring
 
