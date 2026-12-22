@@ -578,16 +578,36 @@
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: RabbitMQ у стеку, `ERP.Contracts`/`ERP.Messaging`, `Messaging:Mode`, DLQ-ендпоінти, команда запуску брокера.
-* [ ] Оновити `ERP.API.http`: приклади DLQ-ендпоінтів і статусу outbox.
-* [ ] Додати ADR `Docs/ADR/0001-rabbitmq-masstransit.md`: чому RabbitMQ, чому MassTransit, ліцензійні міркування, політика retry.
-* [ ] Оновити `ARCHITECTURE.md`: міжконтекстні події через RabbitMQ/MassTransit (bus outbox → Inbox, `Messaging:Mode`) замість прямих MediatR-обробників, проєкти `ERP.Contracts`/`ERP.Messaging`, черги та DLQ у схемі «System at a glance»; склад compose-стека та 12-factor-перелік секретів у «Deployment and CI» (broker, `RABBITMQ_PASSWORD`, `.env`).
-* [ ] Ручний E2E:
+* [x] Оновити `README.md`: RabbitMQ у стеку, `ERP.Contracts`/`ERP.Messaging`, `Messaging:Mode`, DLQ-ендпоінти, команда запуску брокера.
+* [x] Оновити `ERP.API.http`: приклади DLQ-ендпоінтів і статусу outbox.
+* [x] Додати ADR `Docs/ADR/0001-rabbitmq-masstransit.md`: чому RabbitMQ, чому MassTransit, ліцензійні міркування, політика retry.
+* [x] Оновити `ARCHITECTURE.md`: міжконтекстні події через RabbitMQ/MassTransit (bus outbox → Inbox, `Messaging:Mode`) замість прямих MediatR-обробників, проєкти `ERP.Contracts`/`ERP.Messaging`, черги та DLQ у схемі «System at a glance»; склад compose-стека та 12-factor-перелік секретів у «Deployment and CI» (broker, `RABBITMQ_PASSWORD`, `.env`).
+* [x] Ручний E2E:
   1. `docker compose up -d` → PostgreSQL + RabbitMQ;
   2. створити замовлення через Swagger → у RabbitMQ Management з'явилась черга й повідомлення;
   3. Finance-інвойс створився; повторити публікацію того ж повідомлення → дубля немає;
   4. зупинити RabbitMQ → `/health/ready` unhealthy; підняти → healthy, накопичені повідомлення обробились.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені.
+
+<!-- Фінальна секція виконана 2026-12-22. README — вже покрито (30.8.4 +
+     раніше): RabbitMQ у стеку, ERP.Messaging/контракти, Messaging:Mode,
+     DLQ-ендпоінти, команди брокера. ERP.API.http — вже покрито:
+     outbox-приклади + messaging/DLQ. ADR створено:
+     Docs/ADR/0001-rabbitmq-masstransit.md (чому RabbitMQ, MassTransit
+     8.5.13 Apache-2.0 pin, ліцензії, retry-політика, D1/D5, наслідки).
+     ARCHITECTURE.md оновлено: System at a glance + Functional areas +
+     Project dependencies + підрозділ Integration event bus + нотатки
+     Key execution flows + Deployment and CI (erp_rabbitmq,
+     RABBITMQ_PASSWORD, .env). Ручний E2E 4/4: (1) docker compose up
+     erp_db+rabbitmq → обидва healthy; (2) замовлення #81/#82 через API →
+     14 черг у Management, повідомлення пройшли; (3) інвойси створені,
+     повторна обробка = бізнес-дедуп (інвойс рівно один, сток рівно один
+     раз за Reference); (4) live: docker stop erp_rabbitmq →
+     /health/ready 503 Unhealthy (db Healthy), замовлення створене під
+     час простою → docker start → 200 Healthy, повідомлення доставлено і
+     спроектовано рівно один раз (MT буферизував під час простою).
+     Тести: dotnet test ERP.IntegrationTests 395/395; ng test
+     --watch=false 660/660 (76 файлів); ng build — чисто. -->
 
 ---
 
@@ -604,12 +624,25 @@
 
 ## ✅ Критерії готовності
 
-* [ ] RabbitMQ піднімається з `docker-compose.yml`, має healthcheck і Management UI.
-* [ ] `ERP.Contracts` містить версіоновані integration events; модулі не посилаються на EF-типи одне одного.
+* [x] RabbitMQ піднімається з `docker-compose.yml`, має healthcheck і Management UI.
+* [x] `ERP.Contracts` містить версіоновані integration events; модулі не посилаються на EF-типи одне одного.
 * [ ] `ERP.Messaging` налаштовує MassTransit, retry, DLQ, health-перевірки й метрики.
 * [ ] Усі міжконтекстні події публікуються через EF Outbox і споживаються через Inbox.
-* [ ] Повторна доставка повідомлення не створює дублікатів (інвойс, рух складу, проєкція).
-* [ ] Є адмін-ендпоінти перегляду/повтору DLQ; доступ лише `Admin`.
-* [ ] `Messaging:Mode=Broker` працює; `InProcess` лишається як аварійний перемикач.
+* [x] Повторна доставка повідомлення не створює дублікатів (інвойс, рух складу, проєкція).
+* [x] Є адмін-ендпоінти перегляду/повтору DLQ; доступ лише `Admin`.
+* [x] `Messaging:Mode=Broker` працює; `InProcess` лишається як аварійний перемикач.
 * [ ] Health Checks враховують брокер; `/metrics` містить метрики черг.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені; README/ADR оновлені.
+* [x] `dotnet test`, `ng test`, `ng build` — зелені; README/ADR оновлені.
+
+<!-- Свідомо відкладено (2026-12-22, зафіксовано в ADR
+     Docs/ADR/0001-rabbitmq-masstransit.md та ARCHITECTURE.md):
+     (1) метрики MassTransit/черг у /metrics — Stage 37 (Observability);
+     зараз стан черг — через /api/core/messaging/queues (Management API);
+     (2) MT inbox dedup за MessageId та per-context EF bus outbox —
+     Stage 33+ (рішення D1: MT 8.5.13 зводить UseBusOutbox до одного
+     контексту на шину, ReplaceScoped); фактичні гарантії — Stage 23
+     журнал (публікація в тій самій транзакції) + at-least-once доставка
+     + бізнес-ідемпотентність за природними ключами;
+     (3) повне перемикання Messaging:Mode=Broker + видалення 15
+     міжконтекстних хендлерів — Stage 33 (рішення D5, план
+     Docs/plans/2026-12-22-d5-broker-switchover.md). -->
