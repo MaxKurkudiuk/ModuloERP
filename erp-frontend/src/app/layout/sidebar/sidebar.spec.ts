@@ -48,17 +48,21 @@ describe('Sidebar', () => {
   it('shows the admin links only for an administrator', () => {
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
     expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-messaging')).toBeNull();
 
     setRole('Admin');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-messaging')).not.toBeNull();
 
     setRole('Manager');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
     expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-messaging')).toBeNull();
 
     setRole('WarehouseWorker');
     expect(fixture.nativeElement.querySelector('#nav-admin-users')).toBeNull();
     expect(fixture.nativeElement.querySelector('#nav-admin-outbox')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#nav-admin-messaging')).toBeNull();
   });
 });

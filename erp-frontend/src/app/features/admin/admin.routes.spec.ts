@@ -1,6 +1,7 @@
 import { ADMIN_ROUTES } from './admin.routes';
 
-// Locks the /admin route table; the outbox page is added in Stage 25 Step 6.
+// Locks the /admin route table; the outbox page is added in Stage 25 Step 6
+// and the RabbitMQ queues page (messaging) in Stage 30 Крок 8.
 describe('ADMIN_ROUTES', () => {
   function route(path: string) {
     return ADMIN_ROUTES.find((r) => r.path === path);
@@ -18,6 +19,13 @@ describe('ADMIN_ROUTES', () => {
     expect(outbox).toBeDefined();
     expect(outbox?.title).toBe('Черга повідомлень');
     expect(outbox?.component).toBeDefined();
+  });
+
+  it('mounts the messaging page under /admin/messaging', () => {
+    const messaging = route('messaging');
+    expect(messaging).toBeDefined();
+    expect(messaging?.title).toBe('Черги RabbitMQ');
+    expect(messaging?.component).toBeDefined();
   });
 
   it('redirects /admin to the user list', () => {
