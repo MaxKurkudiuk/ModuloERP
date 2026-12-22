@@ -1,186 +1,228 @@
 # 📋 План: Sales-сервіс і Saga оформлення замовлення (Stage 33)
 
-Виокремлення Sales — найризикованіша частина міграції, бо оформлення замовлення зачіпає склад і фінанси. Замість розподіленої транзакції вводиться **`OrderFulfillmentSaga`** (MassTransit State Machine): Sales публікує команду резервування, Inventory відповідає `StockReserved`/`StockReservationFailed`, saga фіксує стан, а компенсації звільняють резерв. Sales отримує власну БД `erp_sales`, власний хост і маршрут `/api/orders/*` через gateway.
+Виокремлення Sales — найризикованіша частина міграції, бо оформлення замовлення зачіпає склад і фінанси. Замість розподіленої транзакції вводиться **`OrderFulfillmentSaga`** (MassTransit State Machine): Sales створює замовлення як durable draft, надсилає Inventory команду резервування, Inventory відповідає `StockReserved`/`StockReservationFailed`, saga фіксує стан і надсилає компенсації. Sales отримує власну БД `erp_sales`, власний хост **`ERP.Services.Sales`** і маршрути `/api/orders/*` (плюс аліаси `/api/v1/orders/*` зі Stage 31) через gateway.
 
-> **Стан на старт (після Stage 32):** `ERP.Gateway` працює, Inventory-сервіс має власну БД і споживає події замовлень. Sales досі в монолозі: `SalesService.CreateOrderAsync` відкриває транзакцію, зберігає `Order`/`OrderItem`, публікує `OrderCreatedEvent` (Inventory списує залишок синхронно/через подію), потім `OrderCommittedEvent` (Finance виставляє інвойс). `PaymentStatus` оновлюється Sales-консьюмером подій Finance (Stage 31).
-
-> **📌 Вхідні зобов'язання з Stage 30 (рішення D5, 2026-12-22):** цей етап несе Фазу 2
-> плану `Docs/plans/2026-12-22-d5-broker-switchover.md` — перемикання `Messaging:Mode=Broker`,
-> видалення 15 міжконтекстних MediatR-хендлерів і доля `InProcess`. Виконувати після того,
-> як сага (Крок 2–3) прибере in-tx `ERP.Modules.Inventory/EventHandlers/OrderCreatedEventHandler.cs`.
-> Деталі та чек-лист — у секції «🔁 Вхідні зобов'язання Stage 30 — D5 Phase 2».
+> **Стан на старт (обов'язкова передумова — Stage 31 і Stage 32 завершені).** `ERP.Gateway` (YARP) маршрутизує `/api/*` і `/api/v1/*` між монолітом та винесеними сервісами, має JWT/CORS/rate-limit/correlation-id, `/health/*`, `/metrics` і rollback-прапорці. `ERP.Services.Inventory` працює з власною БД `erp_inventory`, власним сервісним outbox, Inventory-власними read-запитами залишків/журналу, споживає `OrderCancelledIntegrationEvent` (`InventoryOrderCancelledConsumer` → `IStockReturnService`, `Reference="ORD-{orderId}"`) і `PurchaseOrderReceivedIntegrationEvent` (`InventoryPurchaseOrderReceivedConsumer` → `IStockReceiptService`, `Reference="PO-{id}"`). Stage 31 Кроки 2–6 закрили Finance ↔ Sales (події `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent`, Sales-консьюмери, `PaymentStatusChangedIntegrationEvent`, ADR 0003), Analytics — на власних проєкціях, `ICatalogReader`/`ItemSnapshot`, решту зв'язків (CRM/Delivery/Purchasing) і `ERP.ArchitectureTests`; є `/api/v1`-аліаси та `Docs/Architecture/Api-Route-Ownership.md`. Моноліт на перехідний період дивиться своїм `InventoryDbContext` у `erp_inventory` й досі тримає legacy in-tx `OrderCreatedEventHandler` (він потрібен для rollback до Stage 33 cleanup).
+>
+> **Фактичний стан коду на 2026-12-22 (перевірено; на гілці Stage 31 виконано лише Крок 1, Stage 32 ще не реалізовано):**
+> * **Sales у монолозі:** `ERP.API/Controllers/OrdersController.cs` (`[Route("api/[controller]")]`): `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders`, `PATCH /api/orders/{id}/status`; читання доступні будь-якому автентифікованому користувачу, `PATCH status` — лише `Admin,Manager`. `ERP.Modules.Sales`: `SalesDbContext` (схема `sales`); `Order`/`OrderItem`; enums `OrderStatus` (`Pending=0, Paid=1, Shipped=2, Cancelled=3`; `Shipped`/`Cancelled` термінальні), `PaymentStatus` (`Unpaid=0, Paid=1, Cancelled=2`; окремий вимір від `OrderStatus`), `DeliveryStatus`; `CreateOrderDto`/`OrderDetailsDto`, `CreateOrderValidator`, `UpdateOrderStatusValidator`; `SalesService` з `CreateOrderAsync`, `GetOrdersAsync`, `GetOrderAsync`, `UpdateOrderStatusAsync`, `UpdateOrderPaymentStatusAsync`, `UpdateOrderDeliveryAsync`; 5 міграцій (`InitialSales`, `OrderWarehouseAndRefund`, `AddPaymentStatusToOrders`, `ReplaceCustomerInfoWithCrm`, `AddDeliveryFieldsToOrders`) + `20261221145145_AddMassTransitOutbox` (таблиці `sales."OutboxMessage"`, `"OutboxState"`, `"InboxState"` вже створені, але `UseBusOutbox` не увімкнено через обмеження одного bus у монолозі). Глобального `JsonStringEnumConverter` немає — статуси в HTTP-контракті числові.
+> * **Поточний `SalesService.CreateOrderAsync`:** відкриває транзакцію `SalesDbContext`, читає ціни з `CoreDbContext.Items`, отримує quote через `ICustomerDirectory.GetForOrderAsync` (контракт у `ERP.Core.Contracts`; реалізація — CRM `CustomerDirectory` над `CrmDbContext`), створює `Order`/`OrderItem` і зберігає, **усередині транзакції** публікує MediatR `OrderCreatedEvent` → `ERP.Modules.Inventory/EventHandlers/OrderCreatedEventHandler` списує `Stocks` і пише `StockMovements` (`Outbound`, `CreatedBy="Замовлення #{orderId}"`, **`Reference=null`**) або кидає `InsufficientStockException` (409, rollback). Після commit через `IEventPublisher` публікує `OrderCommittedIntegrationEvent` (Finance `FinanceOrderCommittedConsumer` → `IInvoiceCreationService.CreateForOrderAsync`, ідемпотентно за `Invoices.OrderId`; CRM/Analytics) і `OrderSubmittedIntegrationEvent` (споживачів немає; `IntegrationEventBridge` мапить його в `null`). Обидві події зараз публікуються одразу після commit, бо залишок уже списано в тій самій транзакції.
+> * **Поточне скасування/оплата:** `PATCH /api/orders/{id}/status` (`Pending→Paid/Cancelled`, `Paid→Shipped/Cancelled`; повтор того самого статусу — no-op) у транзакції для `Cancelled` виставляє `RefundRequired = wasPaid`, `PaymentStatus = Unpaid`, публікує MediatR `OrderCancelledEvent` → `OrderCancelledEventHandler` → `IStockReturnService.ReturnOrderStockAsync` (`Reference="ORD-{orderId}"`), після commit — `OrderCancelledIntegrationEvent` (ще один шлях повернення через `InventoryOrderCancelledConsumer`, dedup за `ORD-{orderId}` + legacy NULL-Reference guard) і `OrderStatusChangedIntegrationEvent` (CRM/Analytics/Delivery; Finance `FinanceOrderStatusChangedConsumer` виставляє фіскальний чек при `NewStatus == "Paid"` через `IFiscalService`). `UpdateOrderPaymentStatusAsync` зараз викликає Finance `InvoiceService` напряму (Stage 31 Крок 2 прибирає це й публікує `InvoicePaid`/`InvoiceVoided`; зараз обидва контракти dormant). `UpdateOrderDeliveryAsync` напряму викликає Delivery (Stage 31 Крок 4 переводить на події Delivery → Sales). `OrderStatusChangedCommittedEvent`/`OrderCommittedEvent` тощо — legacy MediatR-події `ERP.Core/Events` для D5 Phase 2.
+> * **Контракти:** реально існують `OrderSubmittedIntegrationEvent { OrderId, WarehouseId, List<OrderLineSnapshot> Items }`, `OrderCommittedIntegrationEvent`, `OrderCancelledIntegrationEvent { OrderId, WarehouseId, WasPaid, TotalAmount, Items }`, `OrderStatusChangedIntegrationEvent { OrderId, CustomerId, OldStatus, NewStatus, TotalAmount, PointsRedeemed }`, dormant `PaymentStatusChangedIntegrationEvent`; Inventory — `StockReservedIntegrationEvent { OrderId, WarehouseId }` і `StockReservationFailedIntegrationEvent { OrderId, WarehouseId, Reason }` (dormant, без publisher/consumer), `StockLevelChangedIntegrationEvent` (key-only), `StockMovementRecordedIntegrationEvent` (dormant); Finance — `InvoiceIssued`/`InvoicePaid`/`InvoiceVoided` (dormant до Stage 31 Кроку 2). `ReserveStockCommand`, `ReleaseStockCommand`, `RefundRequested`, `RefundCompleted`, `OrderShipped`, `ReservationId`, `UnavailableLine`, `IdempotencyRecords`/`SagaStates` **ще не існують** — це нові елементи Stage 33.
+> * **Inventory/шина:** `StockMovement` має унікальний індекс `(Reference, ItemId) WHERE Reference IS NOT NULL`; legacy order-created рухи мають `Reference=NULL`. `IStockReturnService` (`ORD-{orderId}`, merge duplicate item lines, legacy NULL guard) та `IStockReceiptService` (`PO-{id}`) уже використовуються і legacy-хендлерами, і консьюмерами. `StockMovementType`: `Inbound`, `Outbound`, `Transfer`; `Stock.Quantity` — єдине джерело доступної кількості. `Messaging:Mode` за замовчуванням `InProcess`, у `docker-compose.yml` для `erp_api` — `Dual`; D5 Phase 2 (дефолт `Broker`, 15 міжконтекстних хендлерів + `OrderCreatedEventHandler`) ще не виконано — деталі нижче.
+> * **Frontend/інфра:** `erp-frontend` `SalesService` викликає `orders` через `ApiService` (`window.__ERP_API_URL__` або `https://localhost:7001/api`; у контейнері nginx проксує `/api/` на gateway). `POST` очікує `OrderDetails` (успішний `2xx`), показує український текст на 409, не надсилає `Idempotency-Key` і не вміє polling/202 — UI «Продажі» в Stage 33 не змінюється. `ApiService` не використовує `/api/v1`.
 
 ---
 
 ## 🧭 Ключові рішення етапу
 
-* **Saga замість транзакції на кілька БД.** `OrderFulfillmentSaga` зберігає стан у `sales."SagaStates"` і керує кроками: submit → reserve → commit → (payment) → ship/cancel. Кожен крок — команда/подія з ідемпотентним обробником.
-* **Сумісність поведінки.** Історично залишок зменшувався під час створення замовлення. Резерв **одразу конфіксується** в межах кроку submit, тому для користувача нічого не змінюється; резерв потрібен, щоб мати що компенсувати при збої саги.
-* **`Idempotency-Key` на `POST /api/orders`.** Повторний запит з тим самим ключем повертає те саме замовлення (унікальний індекс `(UserId, IdempotencyKey)`), а не створює дубль.
-* **Синхронний UX, асинхронна реалізація.** API чекає результату резервування до 5 с (request/response), повертає `201` або `409`; якщо Inventory повільний — `202` + `orderId`, UI опитує статус.
-* **Таймаути й компенсації.** Сага має `SubmitTimeout` (30 с) → `ReleaseStockCommand` + `Cancelled`. Скасування paid-замовлення ініціює `RefundRequested` для Finance (окремо від сторно інвойсу).
-* **Гроші — не в Sales.** `PaymentStatus` у Sales — це проєкція подій Finance (`InvoicePaid`/`InvoiceVoided`), а не джерело істини.
-* **Українські тексти, доступи, світла тема.** Повідомлення про 409 — українською, як зараз; `PATCH status` — лише `Admin`/`Manager`; UI «Продажі» не змінюється.
+* **Saga замінює in-tx транзакцію між Sales та Inventory.** `OrderFulfillmentSaga` зберігає стан у `sales."SagaStates"` (EF saga repository) і керує життєвим циклом резерву: запит → резерв → підтвердження → скасування/звільнення. Кожен крок — команда або подія з ідемпотентним обробником; MassTransit дає retry/DLQ/таймаути.
+* **Паритет поведінки для користувача.** Залишок, як і зараз, зменшується одразу на етапі резерву (не пізніше commit/оплати). Reservation-запис потрібен для компенсації та аудиту, а не для відкладеного списання: `Stocks.Quantity` лишається єдиним джерелом залишку; резерв не віднімає кількість удруге.
+* **`Idempotency-Key` на `POST /api/orders` (опційний).** Заголовок підтримується; якщо його немає, сервер генерує внутрішній ключ (сумісність зі старим UI). Повтор із тим самим `(UserId, Idempotency-Key)` і тим самим тілом повертає збережену відповідь/замовлення; інше тіло з тим самим ключем — 409.
+* **Синхронний UX, асинхронна реалізація.** API чекає результату резерву до 5 с; успіх — `201` + `OrderDetailsDto`; нестача — `409` з українським `ProblemDetails` і без нового замовлення/руху (паритет із rollback); таймаут — `202` + `OrderDetailsDto` у тілі + `Location: /api/orders/{id}` (наявний Angular сприймає `2xx` як успіх, тому UI не змінюється; за потреби додається необов'язкове поле `reservationPending`). Повний polling-UI — поза межами Stage 33.
+* **Заборона `OrderSubmitted`/`OrderCommitted` до резерву.** На відміну від поточної реалізації, контракти для Finance/CRM/Analytics публікуються лише після `StockReserved` (у saga-кроці підтвердження). Інакше Finance створив би інвойс для відхиленого замовлення. При відмові резерву draft-замовлення прибирається з `Orders` (як колишній rollback), `IdempotencyRecords` зберігає результат 409; жодних `OrderSubmitted`/`OrderCommitted`/`StockMovement`.
+* **Saga не змішує `OrderStatus` і `PaymentStatus`.** `OrderStatus` (`Pending → Paid → Shipped` / `Cancelled`) змінюється через `PATCH status` (`Admin/Manager`) і `OrderStatusChangedIntegrationEvent`, як зараз. `PaymentStatus` (`Unpaid`/`Paid`/`Cancelled`) — окрема проєкція Finance-подій `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` за ADR 0003/Stage 31; вона не змінює `OrderStatus` і не рухає залишки. Сага оркеструє резерв/коміт/скасування/відвантаження, а не платіжний статус.
+* **Скасування та повернення залишку — один ідемпотентний шлях.** `ReleaseStockCommand` повертає залишок лише для резерву, який реально списав stock (status `Reserved/Active`), через наявний `IStockReturnService` із `Reference="ORD-{orderId}"`; повторний `ReleaseStockCommand` або `InventoryOrderCancelledConsumer` на ту саму подію — no-op завдяки `ORD-{orderId}` (і legacy NULL-guard для старих замовлень). `StockReservationFailed`/відхилений резерв ніколи не повертає залишок. Для резерву використовується окремий `Reference="ORDER-{orderId}"` (Outbound), щоб не конфліктувати з унікальним `(Reference, ItemId)` для `ORD-{orderId}` (Inbound).
+* **Гроші — не в Sales; рефанди не автоматизуються.** `RefundRequired = true` при скасуванні `Paid`-замовлення і `WasPaid=true` в `OrderCancelledIntegrationEvent` зберігаються. Автоматичне сторно інвойсу чи `RefundRequested`/`RefundCompleted` не вводиться: анулювання інвойсу залишається явною дією Finance (наявна поведінка), а рефанд-провайдери — поза Stage 33.
+* **Сервіс незалежний від моноліту, але на перехідний період має shared DB для rollback.** `ERP.Services.Sales` не реєструє `CoreDbContext` й не посилається на інші модулі. Ціни/назви/коди каталогу — через `ICatalogReader` (HTTP у сервісі) або `ItemSnapshot`; quote клієнта — HTTP-клієнт `ICustomerDirectory` до існуючого `POST /api/crm/customers/{id}/quote`; події Delivery → Sales зі Stage 31 Кроку 4 споживаються сервісом. На період cutover монолітний `SalesDbContext` тимчасово також дивиться в `erp_sales`, щоб rollback-прапорець повертав старі контролери на ті самі дані (без розщеплення БД).
+* **Українські тексти, доступи, світла тема.** Повідомлення про 409/400 — українською, як зараз; `PATCH status` — лише `Admin`/`Manager`; глобального `JsonStringEnumConverter` не додаємо (числові enum-и в API зберігаються). UI «Продажі» не змінюється.
 
 ---
 
-## 🏗 Крок 1. `ERP.Services.Sales` і власна БД
+## 🏗 Крок 1. `ERP.Services.Sales` і власна БД `erp_sales`
 
-* [ ] Створити web-проєкт `ERP.Services.Sales`; посилання: `ERP.Modules.Sales`, `ERP.Contracts`, `ERP.Messaging`; без `ERP.Core.Data` та інших модулів.
-* [ ] `Program.cs`: `ConfigureSales()`, `ConfigureDbContext<SalesDbContext>` з `ConnectionStrings:Sales`, `AddErpMessaging()`, `AddHealthChecks()`, Swagger.
-* [ ] `SalesDbContext` → `Database=erp_sales`, `HasDefaultSchema("sales")`; додати `SagaStates`, `IdempotencyRecords`.
-* [ ] Перенести `OrdersController` (list/details/create/PATCH status) у сервіс; зберегти маршрути та коди відповіді.
-* [ ] Перенести `SalesService`, валідатори (`CreateOrderValidator`, `UpdateOrderStatusValidator`) і DTO (`OrderDetailsDto`, `OrderQuery`).
-* [ ] `ICatalogReader`: HTTP-реалізація до Core/моноліту на перехідний період; ціна фіксується на момент створення (`OrderItem.BasePrice`), як зараз.
-* [ ] Перенести `sales`-дані: `pg_dump --schema=sales modulo_erp_db | psql erp_sales`; перевірити кількості/суми, `Orders.TotalAmount = sum(OrderItems.LineTotal)`.
+* [ ] Створити web-проєкт `ERP.Services.Sales` (`net10.0`) у `ModuloERP.slnx`; посилання: `ERP.Modules.Sales`, `ERP.Contracts`, `ERP.Messaging`. Не реєструвати `CoreDbContext`; транзитивний `ERP.Core` з `ERP.Modules.Sales` допустимий лише як shared kernel (інтерфейси/атрибути/винятки/legacy DTO), без доступу до `core`-таблиць. Додати новий csproj до restore-`COPY`-списку кореневого `Dockerfile`.
+* [ ] `Program.cs`: окремий composition root — `ConfigureSales()`-еквівалент (перенести реєстрації в спільний extension, щоб моноліт і сервіс не дублювали `ISalesService`/валідатори/DTO), `SalesDbContext` з `ConnectionStrings:Sales` (`Host=...;Database=erp_sales;...`; пароль із `DatabaseSettings:Password` user-secret, як у `ERP.API`), JWT-auth з тими самими `JwtSettings` (defense in depth), `AddErpMessaging`, Swagger (`ERP.Services.Sales.xml`), `/health/live|ready` (БД + RabbitMQ), `/metrics`, `X-Service-Version`, `ExceptionHandlingMiddleware` з тими самими мапінгами (`KeyNotFoundException` → 404, `InvalidOperationException`/валідація → 400/`ValidationProblem`, `InsufficientStockException` → 409, `FiscalApiException` тощо — українські тексти). CORS не потрібен: трафік іде через gateway/внутрішню мережу.
+* [ ] `SalesDbContext`: схема `sales` без змін; перенести наявні 5 міграцій + `AddMassTransitOutbox`; додати міграцію Stage 33:
+  * `sales."IdempotencyRecords"` (`Id`, `UserId`, `IdempotencyKey`, `RequestHash`, `OrderId`, `ResponseStatus`, `ResponseBody`, `CreatedAt`) з унікальним `(UserId, IdempotencyKey)`;
+  * `sales."SagaStates"` (MassTransit EF saga: `CorrelationId`/`OrderId`, `CurrentState`, `RowVersion`, службові поля saga; індекси `CorrelationId`, `CurrentState`, `UpdatedAt`);
+  * `Orders."CancellationReason"` (nullable, український текст для saga/timeout-скасувань; необов'язкове поле DTO);
+  * за потреби індекси для `ReservationStatus`/`PaymentStatus`-проєкцій; `Order` не отримує нових значень `OrderStatus` (числова сумісність API).
+* [ ] Перенести з `ERP.API/Controllers/OrdersController.cs` і `ERP.Modules.Sales` контролер, DTO, валідатори, `SalesService`, `ISalesService`, сутності/конфігурації. Маршрути зберігаються: `/api/orders`, `/api/orders/{id}`, `/api/orders/{id}/status` (версіоновані `/api/v1/...` — gateway-transform зі Stage 31). Прибрати з `SalesService` залежність від `CoreDbContext.Items`: ціни/коди/назви — через `ICatalogReader` (batch `GetItemsAsync`) або локальну `ItemSnapshot`-проєкцію; `ItemCode`/`ItemName` у `OrderDetailsDto` — `"-"` за відсутності, як зараз. `PriceAtSale` фіксується на момент створення замовлення.
+* [ ] Замінити in-process `ICustomerDirectory` на HTTP-клієнт у `ERP.Services.Sales` (Polly timeout ~2 с, retry 2, circuit breaker): `POST {Crm:BaseUrl}/api/crm/customers/{customerId}/quote` з `{ subtotal, redeemPoints }` → `CustomerQuoteDto` → `OrderCustomerQuote`; 404/400 CRM прокидати як поточні `KeyNotFoundException`/доменні помилки з українським текстом. У монолозі `ICustomerDirectory` лишається in-process для rollback-шляху; сервіс не посилається на `ERP.Modules.CRM`.
+* [ ] **Власний outbox сервісу:** зареєструвати `AddEntityFrameworkOutbox<SalesDbContext>` (UsePostgres(false) не потрібен — один service/один DbContext; перевірити підсумкову конфігурацію) + `UseBusOutbox`; `IEventPublisher`-сумісний адаптер публікує контракти через `IPublishEndpoint` у транзакції зміни. `core."OutboxMessages"`/`OutboxProcessor`/`CoreDbContext` сервісом не використовуються. Увімкнути `Messaging:Mode=Broker`/`Dual` для сервісу; `RabbitMq:ServiceName = "erp-sales"` (унікальні черги).
+* [ ] Перенести/додати консьюмери, які належать Sales: `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` (Stage 31 Крок 2 оновлює `PaymentStatus` і публікує `PaymentStatusChangedIntegrationEvent`), події Delivery → Sales зі Stage 31 Кроку 4 (трекінг/вартість/`Shipped`), а також `ISagaBus`/саги Stage 33 (Крок 3). Валідатори/DTO `OrderDetailsDto` не ламати.
+* [ ] **Дані:** перенести схему `sales` у `erp_sales` (`pg_dump --schema=sales --no-owner --no-privileges modulo_erp_db | psql erp_sales` або еквівалент), застосувати нові міграції, виставити послідовності (`setval(pg_get_serial_sequence('sales."Orders"', 'Id'), max("Id"))` і `OrderItems`), перевірити кількості, суми `Orders.TotalAmount = SUM(OrderItems.Quantity * PriceAtSale)`, `max(Id)`, `__EFMigrationsHistory`. На період cutover `ERP.API` `SalesDbContext` також налаштовується на `erp_sales` (як `InventoryDbContext` у Stage 32), щоб rollback-маршрут працював із тими самими даними; стара схема в `modulo_erp_db` — read-only архів до Stage 38.
+* [ ] Оновити `Docs/Architecture/Context-Map.md`: Sales — `ERP.Services.Sales`/`erp_sales`, власний outbox, нові контракти/команди Stage 33; `Api-Route-Ownership.md` — `/api/orders/*` → Sales.
 
 ---
 
 ## 🔄 Крок 2. Команди та події Inventory для саги
 
-* [ ] Додати в `ERP.Contracts/Inventory`:
+* [ ] Додати в `ERP.Contracts/Inventory` (immutable records, лише примітиви/власні DTO; після активації — лише backward-compatible зміни за ADR 0004):
   ```csharp
-  public sealed record ReserveStockCommand(Guid CorrelationId, int OrderId, int WarehouseId, IReadOnlyList<ReservedLine> Lines);
-  public sealed record ReleaseStockCommand(Guid CorrelationId, int OrderId, string Reason);
-  public sealed record StockReservedIntegrationEvent(int OrderId, Guid ReservationId, DateTime ReservedAt);
-  public sealed record StockReservationFailedIntegrationEvent(int OrderId, string Reason, IReadOnlyList<UnavailableLine> Lines);
+  public sealed record ReserveStockCommand
+  {
+      public int OrderId { get; init; }
+      public int WarehouseId { get; init; }
+      public List<StockReservationLine> Items { get; init; } = new();
+  }
+
+  public sealed record ReleaseStockCommand
+  {
+      public int OrderId { get; init; }
+      public string Reason { get; init; } = string.Empty;
+  }
+
+  public sealed record StockReservationLine
+  {
+      public int ItemId { get; init; }
+      public int Quantity { get; init; }
+  }
+
+  public sealed record UnavailableStockLine
+  {
+      public int ItemId { get; init; }
+      public int RequestedQuantity { get; init; }
+      public int AvailableQuantity { get; init; }
+  }
   ```
-* [ ] У `ERP.Services.Inventory`: `Reservations` (`ReservationId`, `OrderId`, `WarehouseId`, `Status`, `ExpiresAt`, `CreatedAt`) + `ReservationLines`; унікальність `(OrderId, Status='Active')`.
-* [ ] `ReserveStockConsumer`: у транзакції перевіряє доступну кількість (`Quantity - active reservations`), створює резерв, **одразу** списує залишок і пише `StockMovement` (`Outbound`, `Reference=ORDER-{id}`) — поведінка, сумісна з поточною.
-* [ ] `ReleaseStockConsumer`: якщо резерв активний — звільняє; якщо вже сконфікований і замовлення скасовано — повертає залишок (`Inbound`, `Reference=CANCEL-{id}`); ідемпотентно за `(OrderId, Reason)`.
-* [ ] Публікувати `StockReserved`/`StockReservationFailed` після коміту (bus outbox).
-* [ ] Оновити `StockLevelChangedIntegrationEvent`, щоб Analytics бачив і резерви/звільнення.
+  Команди — прості повідомлення (не обов'язково `IntegrationEvent`); кореляцію ведуть MassTransit headers/`CorrelationId`/`MessageId`. `StockReservedIntegrationEvent` (`OrderId`, `WarehouseId`; за потреби додати `ReservationId`/`ReservedAt` до активації, поки контракт dormant) і `StockReservationFailedIntegrationEvent` (`OrderId`, `WarehouseId`, `Reason`; за потреби `List<UnavailableStockLine>`) активуються тут як факти після commit Inventory-транзакції. `OrderSubmittedIntegrationEvent` лишається фактом (не командою саги); сагу стартує внутрішній запит Sales.
+* [ ] **Схема резервів у `ERP.Modules.Inventory`/`erp_inventory`:** міграція з таблицями `inventory."Reservations"` (`Id`/`ReservationId`, `OrderId`, `WarehouseId`, `Status` — `Reserved`/`Released`/`Failed`, `Reason`, `CreatedAt`, `UpdatedAt`, `ReleasedAt`) і `inventory."ReservationLines"` (`ReservationId`, `ItemId`, `Quantity`, `UnitPrice`/`Name` за потреби аудиту). Унікальність по `OrderId` (одне замовлення — один життєвий цикл резерву) та індекс за `Status`; без cross-schema FK. `Inventory.Services.Inventory`/`StockReturnService`/`StockReceiptService` лишаються; реєстрації сервісів — у спільному Inventory-extension.
+* [ ] **`ReserveStockConsumer`** (`ReserveStockCommand`): в одній транзакції `InventoryDbContext`:
+  * idempotency за `OrderId`: якщо reservation уже `Reserved` — підтвердити (`StockReservedIntegrationEvent`/ack) без повторного руху; якщо `Failed`/`Released` — no-op/повторна відповідь відповідного результату; якщо `Reserved` — `StockReserved` replay;
+  * перевірити існування складу (`KeyNotFoundException`-семантика як зараз) і кількості **по `Stocks.Quantity`** (не віднімати active reservations вдруге); для конкурентних замовлень — рядкове блокування/атомарне `UPDATE ... WHERE "Quantity" >= @qty` або еквівалент, щоб два замовлення не пішли в мінус;
+  * якщо всі позиції доступні: створити `Reserved` reservation + `ReservationLines`, зменшити `Stocks.Quantity` по кожній позиції, додати `StockMovement` (`Outbound`, `SourceWarehouseId=WarehouseId`, `CreatedBy="Замовлення #{orderId}"`, **`Reference="ORDER-{orderId}"`**, один рух на item після merge duplicate lines) — усе в одній транзакції; опублікувати `StockReservedIntegrationEvent` і `StockLevelChangedIntegrationEvent` (key-only) через сервісний bus outbox;
+  * якщо хоч однієї позиції не вистачає: **не** змінювати `Stocks` і не писати `StockMovement`; зафіксувати `Failed`-результат (reservation/result row з причиною українською, напр. `"Недостатньо товару на складі."` або наявний текст `InsufficientStockException`) і опублікувати `StockReservationFailedIntegrationEvent` через outbox; повторна доставка команди не дублює подію/стан.
+  * (якщо `OrderId` уже має active reservation, нова команда не створює другий резерв).
+* [ ] **`ReleaseStockConsumer`** (`ReleaseStockCommand`): idempotency за `OrderId`/`Reason`; якщо reservation `Reserved` (залишок реально списаний) — викликати/повторити логіку `IStockReturnService.ReturnOrderStockAsync` (merge per item, `Inbound`, `Reference="ORD-{orderId}"`, legacy NULL-Reference guard зберігається) і перевести reservation у `Released` в одній транзакції; якщо `Failed` — no-op (залишок не повертати); якщо `Released` — no-op; опублікувати `StockLevelChangedIntegrationEvent` для зачеплених `(WarehouseId, ItemId)` після commit. Не використовувати `CANCEL-{id}`/новий reference для повернення, щоб не дублювати наявний `InventoryOrderCancelledConsumer` (`ORD-{orderId}`) і не лякати унікальний індекс.
+* [ ] **Сумісність з наявним `InventoryOrderCancelledConsumer`:** після появи резервів консьюмер має бути reservation-aware — для замовлення з reservation повертати залишок лише коли reservation `Reserved`/підтверджений (decrement відбувся), для legacy-замовлень без reservation — зберегти поточну поведінку `ORD-{orderId}` + NULL guard (щоб не зламати `InventoryConsumerTests` і старі замовлення). `ReleaseStockCommand` і цей консьюмер можуть обидва прийти на одну відміну — обидва йдуть через `IStockReturnService` з тим самим `ORD-{orderId}`, тому рух створюється рівно один раз.
+* [ ] **Публікації залишків:** для reserve/release додати `StockLevelChangedIntegrationEvent` (key-only, як у adjust/transfer); за потреби `StockMovementRecordedIntegrationEvent` (dormant контракт) для Analytics-журналу; не читати `InventoryDbContext` з Analytics (Stage 31). `WarehouseChanged`/`StockLevelChanged` і далі йдуть через outbox сервісу після commit.
+* [ ] **Прибрати legacy in-tx `OrderCreatedEventHandler`** із моноліту після того, як saga-потік проходить тести (він більше не потрібен для нових замовлень; до завершення rollback-вікна можна лишати його як тимчасовий fallback для старого монолітного маршруту — див. Крок 6). `OrderCancelledEventHandler`/`PurchaseOrderReceivedEventHandler` прибрати в межах D5 Phase 2 після підтвердження консьюмерів.
+* [ ] Оновити документацію контрактів/семантики: `Reference="ORDER-{id}"` (Outbound резерв), `"ORD-{id}"` (Inbound повернення), `"PO-{id}"` (Inbound приймання PO); `StockReserved/Failed` — активні; `StockMovementRecorded` — за рішенням Analytics.
 
 ---
 
 ## 🧩 Крок 3. `OrderFulfillmentSaga`
 
-* [ ] Додати `OrderFulfillmentSaga : MassTransitStateMachine<OrderFulfillmentState>` у `ERP.Services.Sales/Sagas`.
-* [ ] Стани:
+* [ ] Додати `OrderFulfillmentSaga : MassTransitStateMachine<OrderFulfillmentState>` у `ERP.Services.Sales/Sagas`; персистенція — EF saga repository у `sales."SagaStates"` (`AddSagaStateMachine<OrderFulfillmentSaga, OrderFulfillmentState>().EntityFrameworkRepository(...)`), `CorrelationId = OrderId`; `MessageId`/`CausationId` — для трасування.
+* [ ] Стани саги (внутрішні, не плутати з `OrderStatus`/`PaymentStatus`):
   ```text
-  Submitted → StockReserving → StockReserved → AwaitingPayment → Paid → Shipped → Completed
-                            ↘ StockReservationFailed → Cancelled
-                                     (timeout) → Cancelled
+  Initial ─(OrderReservationRequested)→ Reserving ─(StockReserved)→ Reserved ─(Shipped)→ Shipped
+                                            │                            │
+                                            │                            └─(OrderCancelled)→ Cancelled
+                                            ├─(StockReservationFailed)─→ Cancelled/Failed
+                                            └─(SubmitTimeout)──────────→ Cancelled (ReleaseStockCommand)
   ```
-* [ ] Події: `OrderSubmitted`, `StockReserved`, `StockReservationFailed`, `InvoiceIssued`, `InvoicePaid`, `InvoiceVoided`, `OrderShipped`, `OrderCancelled`, `SubmitTimeout`.
+  `Reserved` = залишок зарезервований і `OrderSubmitted`/`OrderCommitted` опубліковані; `Shipped` = `OrderStatus` перейшов у `Shipped` (термінальний); `Cancelled` = скасування/timeout/відмова резерву (термінальний). `OrderStatus.Paid` і `PaymentStatus` не є станами резервування: `PATCH status` керує `OrderStatus`, Stage 31-консьюмери — `PaymentStatus`. Сага може реагувати на `OrderStatusChangedIntegrationEvent` лише для переходу `Reserved→Shipped`/отримання `Cancelled`, не змінюючи платіжну логіку.
+* [ ] Повідомлення саги: внутрішній старт `OrderReservationRequested` (публікує/надсилає API після commit draft-замовлення), `ReserveStockCommand` → Inventory, `StockReservedIntegrationEvent`, `StockReservationFailedIntegrationEvent`, `ReleaseStockCommand` → Inventory, `SubmitTimeout` (scheduled timeout 30 с на етапі `Reserving`), `OrderStatusChangedIntegrationEvent`/`OrderCancelledIntegrationEvent` (для переходів після підтвердження); події Finance (`InvoicePaid`/`InvoiceVoided`) не є тригерами резерву.
 * [ ] Поведінка:
-  * `Initially(When(OrderSubmitted)` → `Send(ReserveStockCommand)` → `StockReserving`);
-  * `StockReserved` → `Send` команда коміту/підтвердження (або одразу `AwaitingPayment`) + публікація `OrderCommittedIntegrationEvent` для Finance/Analytics/CRM;
-  * `StockReservationFailed` → `Cancelled` + українська причина для API;
-  * `OrderCancelled` у станах до `Shipped` → `ReleaseStockCommand` + `Cancelled`; після `Paid` — `RefundRequested` для Finance;
-  * `SubmitTimeout` → `ReleaseStockCommand` + `Cancelled` + лог/алерт.
-* [ ] Персистенція: EF saga repository (`AddSagaStateMachine<OrderFulfillmentSaga, OrderFulfillmentState>().EntityFrameworkRepository(...)`), таблиця `sales."SagaStates"`, індекси `CorrelationId`, `CurrentState`, `UpdatedAt`.
-* [ ] `CorrelationId` саги = `OrderId`; `MessageId`/`CausationId` — для трасування.
-* [ ] Сага не виконує бізнес-логіку сама: лише оркеструє команди/події.
+  * `When(OrderReservationRequested)` у `Initial`: зберегти `OrderId`, `WarehouseId`, `SagaStartedAt`; `Send(ReserveStockCommand)`; запланувати `SubmitTimeout` на 30 с; стан `Reserving`.
+  * `StockReserved` у `Reserving`: скасувати timeout; опублікувати через outbox/`IPublishEndpoint` `OrderSubmittedIntegrationEvent` **і** `OrderCommittedIntegrationEvent` (тільки після підтвердження резерву — Finance створює інвойс, CRM/Analytics отримують факти); перейти в `Reserved`; повідомити API-waiter (локальний TCS/канал; джерело істини — стан у БД, тож після рестарту сервісу `202`-клієнт дочитує стан через `GET /api/orders/{id}`). Повторний `StockReserved` — no-op.
+  * `StockReservationFailed` у `Reserving`: скасувати timeout; зафіксувати причину/невдалі позиції; прибрати draft-замовлення/рядки (щоб зберегти паритет «на 409 нового замовлення немає» — наявний `InsufficientStockTests`), зберегти `IdempotencyRecords` з результатом 409/українським текстом; жодних `OrderSubmitted`/`OrderCommitted`/`StockMovement`; стан `Cancelled`/`Failed`; повідомити API-waiter. Повторна подія — no-op.
+  * `SubmitTimeout` у `Reserving`: надіслати `ReleaseStockCommand` на випадок, якщо Inventory встиг зарезервувати; якщо `StockReserved` прийшов після timeout — виконати компенсацію (`ReleaseStockCommand`) і не публікувати `OrderSubmitted`/`OrderCommitted`; позначити замовлення `Cancelled`/`CancellationReason` (або прибрати, якщо воно ще не підтверджене) і залогувати/відправити алерт. Сага не має «зависати» у `Reserving`.
+  * `OrderCancelled` для підтвердженого (`Reserved`) замовлення: `Send(ReleaseStockCommand)`; `OrderCancelledIntegrationEvent` і `OrderStatusChangedIntegrationEvent` публікуються Sales у транзакції скасування (як зараз); Inventory повертає залишок рівно один раз (`ORD-{id}`); стан `Cancelled`. Для `Paid`-замовлення зберігати `RefundRequired=true`/`WasPaid=true`; invoice автоматично не анулюється.
+  * `Shipped`: термінальний стан саги; залишок більше не змінюється; `PaymentStatus` — окремо.
+* [ ] Сага не виконує бізнес-логіку сама: лише оркеструє команди/події; записи в `Orders`/`OrderItems` робить Sales-сервіс, у `Stocks`/`StockMovements` — Inventory. Компенсації — команди, не прямі зміни чужих даних.
+* [ ] Outbox/транзакційність: публікації саги та оновлення стану саги/замовлення мають узгоджуватися з outbox сервісу (у разі потреби — internal command у Sales-транзакцію замість публікації з saga-обробника). Для `ReleaseStockCommand`/`ReserveStockCommand` — retry/DLQ; повторні доставки не змінюють стан.
 
 ---
 
 ## 🌐 Крок 4. API створення замовлення
 
 * [ ] `POST /api/orders`:
-  * приймає `Idempotency-Key` (обов'язковий для нових клієнтів, опційний для старих — генерується на сервері);
-  * валідація `CreateOrderValidator` (як зараз);
-  * створює `Order` (`Pending`) + `OrderItem` в одній транзакції, зберігає `IdempotencyRecord`, стартує сагу;
-  * чекає `StockReserved`/`StockReservationFailed` до 5 с;
-  * успіх → `201` + `OrderDetailsDto` (`Pending`/`New`); нестача → `409` з українським текстом і переліком позицій; таймаут → `202` + `Location: /api/orders/{id}`.
-* [ ] `GET /api/orders` і `GET /api/orders/{id}` — з `erp_sales`; фільтри/пагінація без змін.
-* [ ] `PATCH /api/orders/{id}/status` — валідація переходів (як зараз), публікація `OrderStatusChangedIntegrationEvent`; скасування → `OrderCancelledIntegrationEvent` + сага.
-* [ ] Захист від гонок: два замовлення на останню одиницю → одне `201`, одне `409`; перевірити під навантаженням.
-* [ ] Повернення `PaymentStatus` — з проєкції подій Finance (Stage 31), з `paymentSyncPending` для UI, якщо подія ще в дорозі.
+  * приймає необов'язковий заголовок `Idempotency-Key`; якщо порожній — генерує внутрішній ключ; валідація `CreateOrderValidator` (як зараз);
+  * читає ціни/назви через `ICatalogReader`, quote — через HTTP `ICustomerDirectory`; у транзакції `SalesDbContext` створює `Order` (`Status=Pending`, `PaymentStatus=Unpaid`) + `OrderItem` (`PriceAtSale` snapshot) + `IdempotencyRecords` (хеш тіла, `OrderId`), комітить; після commit публікує внутрішній `OrderReservationRequested` через outbox;
+  * чекає результату резерву до 5 с (polling/TCS; після рестарту — стан у БД): `StockReserved` → `201 Created` + `OrderDetailsDto` (`Pending`, як зараз, `CreatedAtAction`); `StockReservationFailed` → `409 Conflict` з `ProblemDetails`/українським `detail` і переліком недоступних позицій (якщо додано `UnavailableStockLine`), нових рядків `Orders`/`StockMovements` немає; таймаут → `202 Accepted` + `OrderDetailsDto` у тілі + `Location: /api/orders/{id}` (необов'язкове поле `reservationPending=true`), щоб наявний Angular-клієнт не змінювався; якщо сага згодом відхилить резерв — замовлення прибирається/позначається, повторний GET дає 404/`Cancelled` з причиною;
+  * повтор із тим самим `Idempotency-Key` (той самий userId і тіло) повертає збережений status/body/замовлення без нового резерву/інвойсу; інше тіло з тим самим ключем — 409; конкурентні запити з одним ключем серіалізуються унікальним індексом;
+  * старі клієнти без `Idempotency-Key` працюють як раніше (сервер генерує ключ).
+* [ ] `GET /api/orders` (`?customerId=`) і `GET /api/orders/{id}` — з `erp_sales`; порядок `Id DESC`, `Include(Items)`, `ItemCode`/`ItemName` — через `ICatalogReader` (batch/`ItemSnapshot`, без N+1 HTTP; відсутній item → `"-"`); 401/403/404-семантика зберігається; читання відкрите всім автентифікованим, як зараз (`SalesAuthTests`).
+* [ ] `PATCH /api/orders/{id}/status` — `Admin/Manager`, `UpdateOrderStatusValidator`; переходи ті самі: `Pending→Paid/Cancelled`, `Paid→Shipped/Cancelled`; повтор того самого статусу — no-op; `Shipped`/`Cancelled` термінальні; `Shipped` виставляє `ShippedAt`; `Cancelled` зберігає `RefundRequired = wasPaid`, скидає `PaymentStatus = Unpaid` (як зараз/Stage 31), публікує `OrderCancelledIntegrationEvent` (`WasPaid`, `Items` key-only для Inventory) і `OrderStatusChangedIntegrationEvent` через outbox; невідомий статус/ID — 400/404, як у `OrderStatusTests`.
+* [ ] **Оплата/доставка:** `PaymentStatus` не змінюється через прямий виклик Finance — Stage 31-консьюмери `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` оновлюють його ідемпотентно та публікують `PaymentStatusChangedIntegrationEvent`; `UpdateOrderDeliveryAsync` більше не викликається з Delivery — сервіс споживає контракти Delivery → Sales зі Stage 31 Кроку 4 (трекінг, провайдер, вартість, `DeliveryStatus`, `ShippedAt`), зберігаючи поля DTO.
+* [ ] Захист від гонок: два замовлення на останню одиницю → одне `201`, інше `409`; залишок ніколи не негативний; один активний reservation на замовлення; перевірити під паралельним навантаженням (інтеграційний тест).
 
 ---
 
 ## 💳 Крок 5. Оплата, скасування, повернення
 
-* [ ] Sales-консьюмери `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` оновлюють `PaymentStatus` (ідемпотентно за `MessageId`).
-* [ ] Скасування:
-  * `New`/`Pending` → звільнити резерв, `Cancelled`;
-  * `Paid` → `RefundRequested` (команда Finance) + `Cancelled` після підтвердження `RefundCompleted`;
-  * `Shipped` → заборонено (як зараз, `409`).
-* [ ] Не торкатися залишків під час оплати інвойсу (правило з попереднього рефакторингу зберігається): рухи — лише на commit/cancel замовлення.
-* [ ] Додати `OrderCancellationReason` (укр. текст) для відображення в UI, якщо скасування ініційоване сагою.
+* [ ] Перенести в `ERP.Services.Sales` Stage 31-консьюмери `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent`: оновлення `PaymentStatus` (`Paid`/`Unpaid`, за наявності `Refunded` — за рішенням Stage 31) без зміни `OrderStatus` і без руху залишків; ідемпотентність за `MessageId`-inbox + бізнес-ключем `(OrderId, InvoiceId, EventType)`; після зміни — `PaymentStatusChangedIntegrationEvent` через outbox. Повтор/сторно не змінюють залишки.
+* [ ] Скасування `Pending`/`Paid` замовлення: saga отримує скасування й надсилає `ReleaseStockCommand`; залишок повертається через `IStockReturnService`/`StockReturnService` з `ORD-{orderId}` (legacy NULL guard збережено); `OrderCancelledIntegrationEvent`/`OrderStatusChangedIntegrationEvent` публікуються Sales-сервісом; повторний `OrderCancelled`/`Release` — no-op. `Shipped` скасувати не можна (409, як зараз). Скасування `Paid`-замовлення лише виставляє `RefundRequired`/`WasPaid`; invoice лишається issued, анулювання — явна дія Finance; автоматичних `RefundRequested`/`RefundCompleted`/платіжних провайдерів немає.
+* [ ] Не торкатися залишків під час оплати/сторно інвойсу (правило зберігається): рухи — лише на резерві/скасуванні замовлення.
+* [ ] `Order.CancellationReason` (nullable, український текст) для saga-скасувань (timeout/відмова резерву), уже створене в міграції Кроку 1 (`Orders."CancellationReason"`); за потреби додати поле до `OrderDetailsDto` (необов'язкове для старого UI).
+* [ ] **D5-сумісність:** після завершення cutover і закриття rollback-вікна видалити legacy in-tx `OrderCreatedEventHandler`; `OrderCancelledEventHandler`/`PurchaseOrderReceivedEventHandler` та інші 15 міжконтекстних MediatR-хендлерів — за планом D5 Phase 2 нижче; переконатися, що нові Sales-консьюмери не зареєстровані одночасно в монолозі й сервісі (інакше дубль обробки/подій).
 
 ---
 
 ## 🔀 Крок 6. Cutover
 
-* [ ] Запустити Sales-сервіс (5201) поряд із монолітом; gateway-маршрут `/api/v1/orders/*` → Sales.
-* [ ] Паритетний тест: створити замовлення через старий і новий шлях на однакових даних — порівняти `Order`, `OrderItems`, рухи складу, інвойс.
-* [ ] Увімкнути маршрут для 5% користувачів (feature flag/header), потім 100%.
-* [ ] Прапорець відкату: маршрут на моноліт + пауза саги (`Sales:SagaEnabled=false`), нові замовлення не стартують.
-* [ ] Після стабілізації — вимкнути Sales-контролери в монолозі; код лишається до Stage 38.
-* [ ] Reconciliation-job: порівнює `Orders` у `erp_sales` і `sales`-схемі моноліту за період cutover; алерт на розбіжність.
+* [ ] Запустити `ERP.Services.Sales` у host dev на `http://localhost:5201` (моноліт `5100`, Inventory `5101`, gateway `https://localhost:7001;http://localhost:5001`), у compose — `erp_sales` (внутрішній `:8080`, host `127.0.0.1:5201`), gateway-маршрути `sales-orders`/`sales-orders-v1` на `erp_sales:8080`; YARP-`Order` — специфічні Sales-маршрути перед catch-all `monolith`; `nginx` `erp_frontend` і далі проксує `/api/` на gateway. Оновити `prometheus/prometheus.yml` (scrape gateway + Sales `/metrics`), `docker-compose.yml`, `Dockerfile` (restore COPY для `ERP.Services.Sales.csproj`).
+* [ ] Маршрути: `/api/orders/*` → `ERP.Services.Sales`; аліаси `/api/v1/orders/*` (transform на `/api/orders/*`, як Inventory у Stage 32) → Sales; `/api/finance/*`, `/api/crm/*`, `/api/delivery/*`, `/api/analytics/*` і решта — на моноліт. Rollback-прапорець `Gateway:Routes:sales:Enabled` (`default true`): при `false` обидва Sales-маршрути переадресовуються на кластер `monolith` без перезбірки; на період cutover монолітний `SalesDbContext` дивиться в `erp_sales` (Крок 1), а legacy `OrderCreatedEventHandler`/контролери ще присутні — отже старий in-tx шлях працює на тих самих даних. Після закриття rollback-вікна й D5 Phase 2 прапорець вимикається/прибирається.
+* [ ] `Sales:SagaEnabled` (kill-switch): `false` не стартує нові саги/резерви (POST повертає контрольовану 503/409 з українським `ProblemDetails`), наявні `SagaStates` можна дочитати/завершити; не впливає на читання замовлень. Для штатного відкату використовувати `Gateway:Routes:sales:Enabled=false`.
+* [ ] **Паритет до перемикання:** порівняти старі (монолітний `ERP.API`) і новий (Sales через gateway) шляхи на однакових даних: `POST /api/orders` (201/409), `GET /api/orders`, `GET /api/orders/{id}`, `PATCH status` (`Paid`, `Shipped`, `Cancelled`, 403 для `WarehouseWorker`, 400/404), `OrderDetailsDto` поля/числові enum-и/назви товарів через `ICatalogReader`, інвойс Finance рівно один, рухи складу (`ORDER-{id}` на резерві, `ORD-{id}` на поверненні), `PaymentStatus` після `InvoicePaid`/`InvoiceVoided`. Diff/parity-скрипт або тест.
+* [ ] Canary: увімкнути Sales-маршрут частині користувачів (feature flag/заголовок) → перевірити створення/оплату/скасування/доставку → 100%; UI «Продажі», «Склад», «Історія операцій», Finance «Інвойси» працюють без змін frontend.
+* [ ] Після стабілізації вимкнути реєстрацію/маршрутизацію Sales-контролерів у монолозі (код лишається до Stage 38); прибрати дублювання реєстрацій Sales-консьюмерів; закрити rollback-вікно; виконати D5 Phase 2.
+* [ ] Моніторинг/алерти: 5xx/latency gateway → Sales, недоступний Sales (502), retry/DLQ (`ReserveStockCommand`, `ReleaseStockCommand`, `StockReserved`/`Failed`), outbox lag Sales, `SagaStates` у `Reserving` довше timeout, розбіжність проєкцій Analytics; reconciliation-job: `erp_sales.Orders` vs Analytics `OrderReadModels` (допустиме відставання), `erp_inventory.Stocks` vs `StockLevelReadModels`, перевірка відсутності нових записів у `modulo_erp_db.sales`.
+
+---
 
 ## 🔁 Вхідні зобов'язання Stage 30 — D5 Phase 2
 
-Деталі та повний чек-лист: `Docs/plans/2026-12-22-d5-broker-switchover.md` (Фаза 2,
-Stage 33). Рішення D5 ухвалено 2026-12-22 — варіант B+C (див. D5-нотатку в плані Stage 30).
+Деталі та повний чек-лист: `Docs/plans/2026-12-22-d5-broker-switchover.md` (Фаза 2, Stage 33). Рішення D5 ухвалено 2026-12-22 — варіант B+C (див. D5-нотатку в плані Stage 30).
 
-* [ ] Передумова: reservation saga (Крок 2–3) замінює in-tx списання стоку —
-      legacy-хендлер `ERP.Modules.Inventory/EventHandlers/OrderCreatedEventHandler.cs`
-      більше не потрібен.
-* [ ] Drain журналу: усі рядки `core."OutboxMessages"` мають `ProcessedAt IS NOT NULL`
-      (перевірка через `/admin/outbox`).
-* [ ] Дефолт `Messaging:Mode = Broker` у `ERP.API/appsettings.json`.
-* [ ] Видалити 15 міжконтекстних MediatR-хендлерів (`ERP.Modules.*/EventHandlers/`;
-      перелік — у плані D5).
-* [ ] Вирішити долю `InProcess` (видалити чи лишити kill-switch) і стратегію
-      інтеграційного сюїту без MediatR-хендлерів (відкрите питання в плані D5).
-* [ ] Dev-перевірка в `Broker`: `[Audit]` лише broker-half, side effects рівно один раз,
-      `/admin/messaging`, `/health/ready`; оновити D5-чекбокс у плані Stage 30,
-      `STATE.md`, `ARCHITECTURE.md`.
+* [ ] **Передумова:** reservation saga (Кроки 2–3) замінила in-tx `OrderCreatedEventHandler`; Inventory-консьюмери (`InventoryOrderCancelledConsumer`, `InventoryPurchaseOrderReceivedConsumer`) та Sales-консьюмери Stage 31 перевірені; rollback-вікно Stage 33 закрите, інакше legacy-хендлери потрібні для rollback.
+* [ ] **Drain журналу:** усі рядки `core."OutboxMessages"` мають `ProcessedAt IS NOT NULL` (перевірка через `/api/core/outbox` — адмін-ендпоінт `OutboxesController`; SQL-перевірка).
+* [ ] Дефолт `Messaging:Mode = Broker` у `ERP.API/appsettings.json` (зараз `InProcess`; `RabbitMq:Enabled` уже `true`; у `docker-compose.yml` `erp_api` — `Dual`); `OutboxEnabled` за рішенням D5. Оновити dev user-secret/документацію; перевірити `RabbitMq:ServiceName` і черги.
+* [ ] Видалити 15 міжконтекстних MediatR-хендлерів (`ERP.Modules.*/EventHandlers/`; точний перелік — у плані D5: CRM 2, Finance 3, Inventory 2, Delivery 1, Analytics 7) + `OrderCreatedEventHandler` (уже прибраний у Кроці 2); перевірити, що їхні bus-консьюмери зареєстровані й покривають усі side effects (14 консьюмерів у `MessagingExtension.ConfigureMessaging` + нові Sales-консьюмери/Inventory-консьюмери сервісів).
+* [ ] Прибрати/вирішити долю `BridgeOutboxContractDispatcher`, `IntegrationEventBridge`, `DualOutboxContractDispatcher`, `MessagingMode.InProcess` (kill-switch чи видалення), оновити `MessagingExtension`, `MessagingOptions` doc і стратегію інтеграційного suite без legacy-хендлерів (відкрите питання D5: або тестовий fixture у Broker + polling, або direct-dispatch, або гібрид; зафіксувати рішення у D5-плані).
+* [ ] Dev-перевірка в `Broker`: `[Audit]` лише broker-half, side effects рівно один раз, `/api/core/messaging` (черги/DLQ), `/health/ready`; оновити D5-чекбокс у плані Stage 30, `Docs/STATE.md`, `ARCHITECTURE.md`; якщо Phase 2 свідомо відкладено — записати рішення в STATE/плані.
 
 ---
 
 ## 🧪 План тестів
 
-* [ ] `OrderSagaTests` (MassTransit Test Harness):
-  * happy path: submit → reserve → committed → invoice issued;
-  * `StockReservationFailed` → `Cancelled`, резерв не залишився;
-  * timeout → `ReleaseStockCommand` + `Cancelled`;
-  * скасування до оплати → звільнення; після оплати → `RefundRequested`;
-  * повторна доставка кожної події не змінює стан.
-* [ ] `OrderApiTests`: `201`/`409`/`202`, idempotency key, валідація, RBAC (`WarehouseWorker` не може `PATCH status`).
-* [ ] `ConcurrencyTests`: N паралельних замовлень на 1 одиницю → рівно одне успішне.
-* [ ] `PaymentProjectionTests`: `InvoicePaid` → `Paid`; `InvoiceVoided` → `Unpaid`; повтор не дублює.
-* [ ] `SalesMigrationParityTests`: кількості/суми після копіювання збігаються.
-* [ ] E2E через gateway: створити замовлення → з'явилось у списку → склад списав → інвойс створився.
+* [ ] `OrderSagaTests` (MassTransit Test Harness, EF saga repository на Testcontainers PostgreSQL):
+  * happy path: `OrderReservationRequested` → `ReserveStockCommand` → `StockReserved` → `Reserved` + `OrderSubmitted`/`OrderCommitted` опубліковані один раз; залишок зменшено один раз; `StockMovement` Outbound з `ORDER-{id}`;
+  * `StockReservationFailed` → `Cancelled/Failed`, draft-замовлення прибрано, 0 рухів, `OrderSubmitted`/`OrderCommitted` не опубліковані, 409-результат збережено в `IdempotencyRecords`;
+  * `SubmitTimeout` → `ReleaseStockCommand` + `Cancelled`; пізній `StockReserved` після timeout не публікує order facts і компенсує резерв;
+  * скасування до оплати/після оплати: `ReleaseStockCommand` + `ORD-{id}` один рух; `RefundRequired`/`WasPaid`; автоматичного invoice void немає;
+  * повторна доставка кожної події/команди не змінює стан і не дублює рухи/події;
+  * сага переживає рестарт (стан у `SagaStates`, продовження з `Reserving`/`Reserved`).
+* [ ] `SalesReservationConsumerTests` (Inventory, окремий fixture/collection на `erp_inventory` або shared container з ізоляцією):
+  * `ReserveStockConsumer`: успішний резерв (Outbound `ORDER-{id}`, reservation `Reserved`), недостатня кількість (без зміни `Stocks`/без `StockMovement`, `StockReservationFailed` + `UnavailableStockLine`/Reason), повторна команда — no-op, merge duplicate lines, 404/невідомий склад — семантика як зараз;
+  * `ReleaseStockConsumer`: повертає залишок рівно один раз (`ORD-{id}`, Inbound), `Failed`/повторний release — no-op; `InventoryOrderCancelledConsumer` + release на ту саму відміну → один рух; legacy NULL-Reference guard збережено;
+  * `StockLevelChangedIntegrationEvent` публікується після commit для reserve/release; жодного доступу до `CoreDbContext`/`AnalyticsDbContext`.
+* [ ] `SalesApiTests` (HTTP через `WebApplicationFactory`): `201`/`409`/`202`, `Idempotency-Key` (повтор того самого тіла → той самий `Order`, інше тіло → 409, конкурентні однакові ключі), відсутній ключ працює, валідація `400`, RBAC (`WarehouseWorker` не може `PATCH status`, читання дозволене), числові enum-и/DTO, `ItemName`/`ItemCode` через `ICatalogReader` (включно з деградацією/таймаутом читача), 404/409/202-коди.
+* [ ] `SalesConcurrencyTests`: N паралельних замовлень на 1 одиницю → рівно одне `201`, решта `409`, `Stocks.Quantity=0`, один Outbound/один active reservation, без дублів інвойсів.
+* [ ] `PaymentProjectionTests`: `InvoicePaid` → `PaymentStatus=Paid`, `InvoiceVoided` → `Unpaid`, повтор не дублює і не змінює залишки; `PaymentStatusChanged` публікується один раз; `FiscalReceipt` на `Paid` (як `FinanceConsumerTests`/`FiscalReceiptTests`).
+* [ ] Регресія/існуючі набори: `SuccessfulSaleTests`, `InsufficientStockTests`, `OrderStatusTests`, `SalesAuthTests`, `FinanceInvoiceTests`, `FinanceConsumerTests`, `InventoryConsumerTests`, `ReadModelProjectionTests`, `ReadModelQueryTests`, `CrmSalesOrderTests`, `DeliveryShipmentTests`, `Outbox*`, `Messaging*`, `ContractDispatcherTests`, `IntegrationEventBridgeTests` — зелені/адаптовані під окремі сервісні fixture там, де прибрано монолітні реєстрації; `ERP.ArchitectureTests` зелені (+ правило: `ERP.Services.Sales` без `CoreDbContext`/інших модулів, gateway без бізнес-логіки).
+* [ ] `SalesCutoverTests`/`GatewayRoutingTests`: `/api/orders` і `/api/v1/orders` → Sales; решта → моноліт; `Gateway:Routes:sales:Enabled=false` → моноліт на тих самих `erp_sales`; `Sales:SagaEnabled=false` → контрольована відмова; недоступний Sales → 502 `ProblemDetails`; `X-Correlation-Id`.
+* [ ] `SalesMigrationParityTests`: кількості/суми/`TotalAmount = SUM(LineTotal)`/`max(Id)`/послідовності до і після перенесення збігаються; `scripts/verify-sales-migration.sql` (новий) проходить; `sales."SagaStates"`/`"IdempotencyRecords"`/MassTransit outbox-таблиці створені; в `modulo_erp_db.sales` немає нових записів.
+* [ ] E2E через gateway: створити замовлення → `201` → з'явилось у списку → склад списав (`ORDER-{id}`) → Finance створив інвойс рівно один; недостатня кількість → `409` без нового замовлення/руху; скасувати `Pending` → залишок повернувся (`ORD-{id}`); оплатити інвойс → `PaymentStatus=Paid` без зміни залишку; скасувати `Paid` → `RefundRequired` + повернення залишку; повтор `Idempotency-Key` → те саме замовлення; rollback-прапорець → UI працює через моноліт на `erp_sales`.
 
 ---
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: Sales-сервіс, сага, `Idempotency-Key`, схема `SagaStates`, порти, прапорці.
-* [ ] Оновити `ERP.API.http`: `POST /api/v1/orders` з `Idempotency-Key`, приклади `202`/`409`.
-* [ ] ADR `Docs/ADR/0007-order-saga.md`: чому оркестрація (а не хореографія), стани, компенсації, таймаути.
-* [ ] Оновити `ARCHITECTURE.md`: `ERP.Services.Sales` з БД `erp_sales`, `OrderFulfillmentSaga` (стан, компенсації, таймаути), `Idempotency-Key` у потокі оформлення замовлення.
-* [ ] Ручний E2E:
-  1. створити замовлення → `201`, залишок зменшився, інвойс з'явився;
-  2. замовити більше, ніж є → `409` з українським текстом, залишок не змінився;
-  3. скасувати `Paid`-замовлення → запит на повернення коштів, залишок повернувся;
-  4. повторити POST з тим самим `Idempotency-Key` → те саме замовлення, без дубля.
-* [ ] `dotnet test`, `ng test`, `ng build` — зелені.
+* [ ] Оновити `README.md` + `README.ua.md`: `ERP.Services.Sales` та `erp_sales`, сага/резерви, `Idempotency-Key`, схема `SagaStates`/`Reservations`, порти (`7001/5001` gateway, `5100` моноліт, `5101` Inventory, `5201` Sales, `5010`/compose), команди запуску, міграція/копіювання даних, прапорці `Gateway:Routes:sales:Enabled`/`Sales:SagaEnabled`, перехідне підключення моноліту до `erp_sales`, D5 switchover.
+* [ ] Оновити `ERP.API.http`: базовий URL gateway, приклади `/api/orders` і `/api/v1/orders` з `Idempotency-Key`, відповіді `201`/`409`/`202`, health/export-приклади Sales/Inventory.
+* [ ] ADR `Docs/ADR/0007-order-saga.md`: чому оркестрація (а не хореографія/2PC), стани/компенсації/таймаути, семантика резерву (негайне списання), ідемпотентність (`ORDER-`/`ORD-`, `Reservation`), межа відповідальності Sales/Inventory/Finance, rollback.
+* [ ] Оновити `ARCHITECTURE.md` і `Docs/Architecture/Context-Map.md`: `ERP.Gateway` + `ERP.Services.Inventory` + `ERP.Services.Sales` (`erp_sales`); Inventory reservations (`Reserved/Released/Failed`) і нові контракти/команди; Sales володіє `IdempotencyRecords`/`SagaStates`; зміна потоку: `OrderSubmitted`/`OrderCommitted` лише після `StockReserved`, `PaymentStatus` — проєкція Finance-подій, скасування/повернення залишку через `ORD-`; `Api-Route-Ownership.md` — Sales-маршрути; оновити словник (термін «резерв» тепер реалізовано).
+* [ ] Оновити `Docs/plans/2026-12-22-d5-broker-switchover.md` (виконані чекбокси/рішення), `Docs/Stages/Stage 30_RabbitMQ-Event-Bus-Plan.md` (D5-чекбокс), `Docs/STATE.md` (Stage 33 статус, наступний Stage 34).
+* [ ] Ручний E2E (деталі в тестах вище) + `dotnet test` (усі проєкти, включно з architecture/gateway/sales/inventory), `ng test`, `ng build` — зелені.
+* [ ] Ревʼю-субагенти за `AGENTS.md`: `architect` (контракти/команди/події/сага/outbox/DI), `security` (JWT/RBAC/Idempotency-Key/валідація/шина), `db-migrations` (резерви/`SagaStates`/`IdempotencyRecords`/копіювання `erp_sales`/`erp_inventory`), `devops` (Dockerfile/compose/gateway/nginx/CI/новий csproj), `review`; `frontend` — лише якщо перевіряється сумісність без змін UI (змін у `erp-frontend/` не планується).
 
 ---
 
 ## 🚫 Поза межами Stage 33
 
 * Розподілений 2PC/XA — використовуємо saga.
-* Автоматичний арбітраж «завислих» саг без адмін-інструмента (базовий timeout є, повний UI — Stage 38).
-* Виокремлення Finance/Analytics — Stage 34.
-* Повноцінний BFF/агрегація відповідей для UI.
-* Повернення коштів через платіжні провайдери (лише статус/подія).
+* Автоматичне сторно/рефанд інвойсу та інтеграція платіжних провайдерів (`RefundRequested`/`RefundCompleted` не вводяться; `RefundRequired` лишається флагом для Finance; invoice cancellation — явна дія Finance).
+* Автоматичний арбітраж усіх «завислих» саг без адмін-інструмента (базовий timeout є; повний UI — Stage 38).
+* Виокремлення Finance/Analytics/Core/CRM/Delivery/Purchasing — Stage 34+.
+* Повноцінний BFF/агрегація відповідей для UI, polling-UI для `202` (Stage 33 повертає `202` з тілом `OrderDetailsDto`; наявний UI працює без змін).
+* Повне видалення legacy-коду Sales/Inventory з моноліту — Stage 38 (окрім D5 Phase 2 cleanup хендлерів/`InProcess`, запланованого тут).
+* Kubernetes, повний Docker/CI-hardening, observability switch — Stage 35–37.
+* Реальні carrier/ПРРО API (лише наявні стаби в тестах).
 
 ---
 
 ## ✅ Критерії готовності
 
-* [ ] `ERP.Services.Sales` працює з `erp_sales`; міграції й дані перенесені та перевірені.
-* [ ] `OrderFulfillmentSaga` керує резервуванням, комітом і компенсаціями; стан зберігається в БД і переживає рестарт.
-* [ ] `POST /api/orders` підтримує `Idempotency-Key`, повертає `201`/`202`/`409` з українськими текстами.
-* [ ] Повторна доставка будь-якої події не створює дублів замовлень/рухів/інвойсів.
-* [ ] Оплата/сторно інвойсу синхронізують `PaymentStatus` через події; залишки не змінюються.
-* [ ] UI «Продажі» працює через gateway без змін; є прапорець відкату.
-* [ ] Stage 30 D5 Phase 2 виконано (Mode=Broker дефолт, 15 хендлерів видалено,
-      доля InProcess/сюїту вирішена) або свідомо перевідкладено з записаним рішенням.
-* [ ] Усі тести (сага, конкурентність, паритет) зелені; README/ADR оновлені.
+* [ ] `ERP.Services.Sales` працює з `erp_sales`; міграції й дані перенесені та перевірені; старі таблиці `modulo_erp_db.sales` не отримують нових записів; **немає** залежності від `CoreDbContext`/інших модулів (крім `ERP.Core` shared kernel/контрактів).
+* [ ] `OrderFulfillmentSaga` керує резервуванням, комітом і компенсаціями; `SagaStates` у БД переживають рестарт; timeout/пізні події обробляються коректно; `StockReserved`/`StockReservationFailed`/`ReserveStockCommand`/`ReleaseStockCommand` реалізовані.
+* [ ] `ReserveStockConsumer` списує залишок і створює `Outbound` з `ORDER-{id}` атомарно, `ReleaseStockConsumer` повертає залишок рівно один раз через `ORD-{id}`; недостатній залишок не змінює `Stocks` і не лишає нового замовлення/руху (паритет `InsufficientStockTests`); legacy-замовлення без reservation повертаються як раніше.
+* [ ] `POST /api/orders` підтримує `Idempotency-Key`, повертає `201`/`202`/`409` з українськими текстами; повторний ключ не створює дубль; `GET`/`PATCH` зберігають поведінку/числові enum-и/DTO; `OrderSubmitted`/`OrderCommitted` публікуються лише після `StockReserved`; Finance створює рівно один інвойс для підтвердженого замовлення.
+* [ ] `PaymentStatus` оновлюється через Stage 31-події Finance (`InvoicePaid`/`InvoiceVoided`) і `PaymentStatusChanged`; оплата/сторно не змінюють залишки; скасування `Paid` виставляє `RefundRequired`/`WasPaid`, invoice автоматично не анулюється.
+* [ ] UI «Продажі» працює через gateway без змін; прапорці `Gateway:Routes:sales:Enabled=false` (rollback на моноліт із тими самими `erp_sales`) і `Sales:SagaEnabled=false` перевірені; `/health/*`, `/metrics`, Swagger сервісу доступні.
+* [ ] Stage 30 D5 Phase 2 виконано (дефолт `Messaging:Mode=Broker`, 15 хендлерів + `OrderCreatedEventHandler` видалено, `InProcess` вирішено) **або** свідомо перевідкладено з записаним рішенням і збереженим rollback-шляхом.
+* [ ] Усі тести (сага, консьюмери, конкурентність, паритет/міграція, регресія, architecture) зелені; README/`ERP.API.http`/ARCHITECTURE/Context-Map/ADR 0007/D5-план/STATE оновлені; ревʼю-субагенти пройдені.
