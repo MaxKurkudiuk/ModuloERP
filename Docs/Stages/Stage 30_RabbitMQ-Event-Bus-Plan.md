@@ -408,7 +408,24 @@
         пізніший крок: OrderCreatedEventHandler лишається до Stage 33
         (in-tx атомарність списання); ПІСЛЯ видалення InProcess більше НЕ
         є валідним аварійним поверненням (знадобиться відновлення
-        хендлерів або повторний drain журналу). -->
+        хендлерів або повторний drain журналу).
+        Рішення ухвалено 2026-12-22 (варіант B+C): D5 відкладено на
+        Stage 33 — разом із reservation saga, яка прибере in-tx
+        OrderCreatedEventHandler. InProcess лишається дефолтом у
+        ERP.API/appsettings.json; 16 міжконтекстних хендлерів поки не
+        видаляються (при switchover — 15: 14 мають 1:1 bus-консюмерів,
+        Finance OrderCancelledCommitted — log-only). Dev-стабілізація —
+        Messaging:Mode=Dual через user-secrets (не в репо), але ПЕРШИМ
+        обов'язковий пін Messaging:Mode=InProcess (+
+        Messaging:OutboxEnabled=false, RabbitMq:Enabled=false) у
+        ERP.IntegrationTests/TestFixture.cs (WebApplicationFactory працює
+        в Development і читає user-secrets ERP.API). Сам switchover (drain
+        журналу → Broker-дефолт → видалення 15 хендлерів) + доля
+        InProcess — у Stage 33. Детальний план:
+        Docs/plans/2026-12-22-d5-broker-switchover.md (Фаза 1 —
+        стабілізація dev у Dual, Фаза 2 — Stage 33).
+        Чек-лист Фази 2 продубльовано в `Stage 33_Sales-Service-Saga-Plan.md`
+        (секція «🔁 Вхідні зобов'язання Stage 30 — D5 Phase 2» + «Критерії готовності»). -->
 * [x] Оновити `AuditNotificationPublisher` (Stage 12.1), щоб він логував і broker-повідомлення (кореляція `MessageId`/`TraceId`).
    <!-- Виконано (2026-12-22, 30.6.6) з уточненням механізму:
         AuditNotificationPublisher — MediatR INotificationPublisher, і він
@@ -468,7 +485,7 @@
 * [x] Опційно: сторінка адміністратора «Черга повідомлень» (DLQ) з `UiTable` + кнопками повтору; якщо додається — виконати правила `AGENTS.md` (унікальні `id`, `UiModal`, кнопки `gap-3 pt-2`).
 * [x] Перевірити, що помилки брокера не просочуються користувачу як 500 без зрозумілого українського тексту.
 
-<!-- Реалізація Кроку 8 (30.8.1–30.8.4, очікує go-ahead на коміти).
+<!-- Реалізація Кроку 8 (30.8.1–30.8.4, закомічено 2026-12-22).
      Нова Admin-сторінка `/admin/messaging` («Черги RabbitMQ»):
      features/admin/pages/messaging-list/ + сервіс messaging.ts + моделі
      messaging.models.ts; маршрут в admin.routes.ts (title «Черги

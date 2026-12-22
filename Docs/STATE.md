@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–7 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 8 implemented 2026-12-22 — Admin RabbitMQ queue/DLQ monitor `/admin/messaging` (depths via Management API, DLQ peek for _error queues only, payload modal, replay/discard + confirmation modal, Ukrainian broker errors verbatim via extended readErrorMessage), review+frontend subagents APPROVED (race-guard + aria fixes), 22 page specs, frontend suite 660/660; commits 30.8.1–30.8.4 await go-ahead; Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: development resumed 2026-12-22 — after the 30.8.1–30.8.4 commits, the D5 Mode=Broker switchover or a pause)
+## Current work: Stage 30 — RabbitMQ + MassTransit event bus (Крок 1–7 committed — Крок 1: `rabbitmq` compose service (loopback 5672/15672, healthcheck, `rabbitmqdata`), `RabbitMq` appsettings + user secret, `.env` hygiene, README×2, broker live-verified; Крок 2: `ERP.Contracts` project — 16 integration-event contracts + base envelope, zero dependencies, in `ModuloERP.slnx`; Крок 3: `ERP.Messaging` bus library — MassTransit 8.5.13 (Apache-2.0), `AddErpMessaging` with `Messaging:Mode` switch (default InProcess), broker readiness check; Крок 4: bus outbox per context — `AddTransactionalOutboxEntities` + `AddMassTransitOutbox` migrations in 5 contexts (applied to dev DB), `ConfigureMessaging` host wiring, per-context `GET /api/core/outbox/status` counters, rollback integration test; KEY FINDING: MT 8.5.13 collapses `UseBusOutbox` to one context per bus (`ReplaceScoped`) → in-transaction publish switch deferred to Stage 33+ (decision D1); tests 352/352 green; Крок 5 committed 30.5.1–30.5.8 — 14 live-parity consumers (5 shared services extracted from the legacy handlers → handlers became thin delegates, business-level dedup by natural keys, AddConsumers wiring in ConfigureMessaging), 19 harness tests, 371/371 green; Крок 6 implemented 2026-12-22 — dual-publish transition mode: `IEventPublisher` facade + contract→legacy bridge + mode-aware outbox dispatch (InProcess/Broker/Dual), publish points migrated (Core/Inventory/Sales/Purchasing + new OrderSubmitted fact), broker-side audit, D2 legacy-dedup guard; review subagent APPROVED; 385/385 green; committed 30.6.1–30.6.8; Крок 7 implemented 2026-12-22 — unified retry (`RetryIntervalsMs`) + circuit breaker/timeout knobs, Admin queue/DLQ endpoints (`ERP.Messaging/Admin` + `MessagingController`, 503-on-unavailable), 10 broker tests via Testcontainers.RabbitMq (retry/DLQ, publish, consume, health), review subagent APPROVED (all 6 findings addressed), 395/395 green; committed 30.7.1–30.7.6; Крок 8 implemented 2026-12-22 — Admin RabbitMQ queue/DLQ monitor `/admin/messaging` (depths via Management API, DLQ peek for _error queues only, payload modal, replay/discard + confirmation modal, Ukrainian broker errors verbatim via extended readErrorMessage), review+frontend subagents APPROVED (race-guard + aria fixes), 22 page specs, frontend suite 660/660; committed 30.8.1–30.8.4 (2026-12-22); Крок 1–4 committed 30.1.1–30.4.7; branch `features/stage-30_RabbitMQ-Event-Bus`; next: D5 decided 2026-12-22 (variant B+C) — switchover deferred to Stage 33 per plan `Docs/plans/2026-12-22-d5-broker-switchover.md`: InProcess stays default, dev stabilization in Dual via user-secrets with the TestFixture Mode=InProcess pin first, switchover + removal of 15 cross-context handlers at Stage 33; implementation later on go-ahead; user decision 2026-12-22 — keep `.opencode/opencode.jsonc` + root `AGENTS.md` (subagent rules) uncommitted for now, ask the user about committing them after Stage 30 completes)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -67,6 +67,9 @@ outbox scaffolding done 2026-12-21 + Крок 5 consumer idempotency committed
 30.5.1–30.5.8 + Крок 6 dual-publish implemented 2026-12-22 (30.6.1–30.6.7) —
 see below; branch `features/stage-30_RabbitMQ-Event-Bus` created from master
 after the Stage 29 merge).
+Pending obligations: Stage 33 (Sales service + saga) carries Stage 30 D5 Phase 2 —
+`Docs/plans/2026-12-22-d5-broker-switchover.md` (switchover to `Messaging:Mode=Broker`
++ removal of 15 cross-context handlers after the reservation saga).
 The frontend-wide `erp-* styling refactor is documented further down.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
@@ -586,7 +589,7 @@ the series. Four architecture decisions approved before implementation:
   Mode=Broker switchover. `.opencode/opencode.jsonc` stays uncommitted
   until after Stage 30. Branch is 38 commits ahead of master, unpushed.
 
-### Крок 8 — Frontend: сторінка черг/DLQ (2026-12-22, implemented — awaiting commit)
+### Крок 8 — Frontend: сторінка черг/DLQ (2026-12-22, committed 30.8.1–30.8.4)
 
 - **Scope:** new Admin page `/admin/messaging` («Черги RabbitMQ») —
   `features/admin/pages/messaging-list/` (MessagingList), service
@@ -622,12 +625,18 @@ the series. Four architecture decisions approved before implementation:
   http-error.spec +4, sidebar.spec +3 рольові (ствердження для
   `#nav-admin-messaging`: Admin бачить, Manager/WarehouseWorker/анонім —
   ні). Full frontend suite **660/660**; `ng build` clean.
-- **Carry-overs:** `.opencode/opencode.jsonc` + root `AGENTS.md` (the
-  user's subagent-rules edit) stay uncommitted deliberately — NOT part of
-  Крок 8; D5 Mode=Broker switchover after the commits; MT inbox dedup →
-  Stage 33+ (Крок 7 carry-over (a)).
-- **Next step:** commits 30.8.1–30.8.4 after the user's go-ahead, then
-  the D5 Mode=Broker switchover or a pause.
+- **Carry-overs:** user decision 2026-12-22 — `.opencode/opencode.jsonc`
+  + root `AGENTS.md` (the user's subagent-rules edit) stay uncommitted
+  deliberately — NOT part of Крок 8; ask the user about committing them
+  AFTER Stage 30 completes (not now); D5 decided 2026-12-22 — deferred to
+  Stage 33 (plan `Docs/plans/2026-12-22-d5-broker-switchover.md`; Phase 1 =
+  dev stabilization in Dual + TestFixture Mode=InProcess pin; Phase 2 =
+  Stage 33 switchover + removal of 15 handlers; implementation later on
+  go-ahead); MT inbox dedup → Stage 33+ (Крок 7 carry-over (a)).
+- **Next step:** D5 plan prepared
+  (`Docs/plans/2026-12-22-d5-broker-switchover.md`), implementation pending
+  go-ahead — Phase 1 stabilization + TestFixture pin, then Stage 33
+  switchover; or a pause.
 
 ## Stage 29 — CI/CD & monitoring
 
