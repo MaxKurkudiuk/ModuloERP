@@ -1,4 +1,8 @@
 @ERP.API_HostAddress = http://localhost:5001
+# Stage 31 Крок 6: canonical routes are /api/v1/... — the examples below use
+# the compatibility alias /api/..., which ApiVersioningMiddleware rewrites to
+# /api/v1/... before routing, so they keep working unchanged during the
+# transition period.
 # Paste the "token" value from a login response here
 @token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwiZW1haWwiOiJ3b3JrZXJAdGVzdC5sb2NhbCIsImh0dHA6Ly9zY2hlbWFzLnhtbHNvYXAub3JnL3dzLzIwMDUvMDUvaWRlbnRpdHkvY2xhaW1zL25hbWUiOiJ3b3JrZXIxIiwiaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS93cy8yMDA4LzA2L2lkZW50aXR5L2NsYWltcy9yb2xlIjoiV2FyZWhvdXNlV29ya2VyIiwiZXhwIjoxNzkxMjg1NTE2LCJpc3MiOiJNb2R1bG9FUlAuQVBJIiwiYXVkIjoiTW9kdWxvRVJQLkFuZ3VsYXIifQ.OJDv7OUavpajtC7frIKxYZpqNpykcHdoLkCb4RknsV0"
 

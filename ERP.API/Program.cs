@@ -33,7 +33,10 @@ builder.ConfigureMessaging();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
-        policy.WithOrigins("http://localhost:4200").AllowAnyHeader().AllowAnyMethod());
+        policy.WithOrigins("http://localhost:4200").AllowAnyHeader().AllowAnyMethod()
+            // Stage 31 Крок 6: let browser JS on the dev origin read the echoed
+            // X-Correlation-Id (the same-origin nginx flow needs no exposure).
+            .WithExposedHeaders(CorrelationIdMiddleware.HeaderName));
 });
 
 var app = builder.Build();
@@ -42,7 +45,17 @@ var app = builder.Build();
 // response codes, and prometheus-net has to observe the final status.
 app.UseHttpMetrics();
 
+// Stage 31 Крок 6: correlation outermost — the exception mapper runs inside
+// its scope, so anything it logs later is already correlated (review L-1).
+app.UseMiddleware<CorrelationIdMiddleware>();
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+
+// Legacy /api/* -> /api/v1/* rewrite, then explicit endpoint routing: the
+// explicit UseRouting keeps endpoint matching under our control — it runs
+// after the version rewrite.
+app.UseMiddleware<ApiVersioningMiddleware>();
+app.UseRouting();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
