@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (закомічено у 31.1.1, fda5b07): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (закомічено 31.2.1–31.2.9, dc0f021..fbd05ff): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; індекс GitNexus перебудовано (свіжий; detect-changes на чистому дереві = «No changes detected»); план Кроку 3 вирівняно із кодом 2026-12-22 (правка — у коміті 31.3.1); Крок 3 «Analytics без чужих DbContext» complete 2026-12-22 (закомічено 31.3.2–31.3.10): Analytics без чужих DbContext — журнал Stage 23 через read-контракт `IIntegrationEventJournal`, payload-проєкція з enum-дзеркалами (без міграції), csproj лише Core+Contracts; Inventory fact-каскад (post-commit stock-факти, ORDER-/ORD- рухи); тести 412/412 ✓; рев'ю: review/architect APPROVED, security APPROVED WITH FINDINGS (carry-over L1/L3), db-migrations NO MIGRATION NEEDED; next: Крок 4 (каталог, залишки та залишкові зв'язки))
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (закомічено у 31.1.1, fda5b07): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (закомічено 31.2.1–31.2.9, dc0f021..fbd05ff): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; індекс GitNexus перебудовано (свіжий; detect-changes на чистому дереві = «No changes detected»); план Кроку 3 вирівняно із кодом 2026-12-22 (правка — у коміті 31.3.1); Крок 3 «Analytics без чужих DbContext» complete 2026-12-22 (закомічено 31.3.2–31.3.10): Analytics без чужих DbContext — журнал Stage 23 через read-контракт `IIntegrationEventJournal`, payload-проєкція з enum-дзеркалами (без міграції), csproj лише Core+Contracts; Inventory fact-каскад (post-commit stock-факти, ORDER-/ORD- рухи); тести 412/412 ✓; рев'ю: review/architect APPROVED, security APPROVED WITH FINDINGS (carry-over L1/L3), db-migrations NO MIGRATION NEEDED; Крок 4 «Каталог, залишки та залишкові зв'язки через контракти» реалізовано 2026-12-23 (production+тести готові до коміту 31.4.1–31.4.12): нуль міжмодульних `ProjectReference` — CRM↛Sales, Delivery↛Sales, Purchasing↛Inventory; каталог через read-контракт `ICatalogReader` (in-process `CoreCatalogReader`; HTTP — Stage 32/34) + ще два in-process read-контракти (`IOrderReader`, `IInventoryReader`); CRM reconcile — replay журналу Stage 23 (не `sales."Orders"`) + власний enum `CustomerOrderStatus` (нуль міграцій — db-migrations: EF-моделі не змінювались, дзеркало байт-ідентичне); Delivery — посткомітні факти `ShipmentSynced`/`ShipmentDelivered` (варіант A: bus-консьюмери + bridge-хендлери — дзеркало працює в кожному режимі); тести 425/425 ✓ (базлайн 412 + 13 нових); рев'ю review/architect/security/db-migrations закриті з фіксами (High #1 → варіант A, Medium-2 → status guard, Low-1 → carry-over); next: Крок 5 (архітектурні тести NetArchTest))
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -102,16 +102,18 @@ The frontend-wide `erp-* styling refactor is documented further down.
   окремими БД), `0003-eventual-consistency-payment-status.md` (чому Finance
   не пише в Sales і як UI це витримує), `0004-contracts-versioning.md`
   (правила еволюції подій).
-- **Plan refinement 2026-12-22 (not committed yet):** gap closed by extending
-  Крок 4 — CRM → Sales, Delivery → Sales, Purchasing → Inventory plus
-  purchasing catalog reads (`CoreDbContext` → `ICatalogReader`/projection);
-  `FiscalService → ISalesService` and Finance enum usage are explicit Крок 2
-  checkboxes; `AnalyticsService` replaced with the real `ReadModel*` services
-  and analytics query names; route table updated to the real module owners;
+- **Plan refinement 2026-12-22 (закомічено 31.1.1, fda5b07; Крок 3 вирівняно
+  31.3.1, 638b25d):** gap closed by extending Крок 4 — CRM → Sales,
+  Delivery → Sales, Purchasing → Inventory plus purchasing catalog reads
+  (`CoreDbContext` → `ICatalogReader`/projection); `FiscalService →
+  ISalesService` and Finance enum usage are explicit Крок 2 checkboxes;
+  `AnalyticsService` replaced with the real `ReadModel*` services and
+  analytics query names; route table updated to the real module owners;
   tests/readiness updated. `Context-Map.md` debt table/refinement note
-  aligned. The changes are in the working tree (plan file + Context-Map +
-  STATE), not committed.
-- **Next step:** Крок 2 (Finance ⇄ Sales).
+  aligned.
+- **Next step:** ~~Крок 2~~ — виконано (див. секцію «Крок 2» нижче);
+  поточний стан — Крок 4 (див. секцію «Крок 4»), далі Крок 5 (архітектурні
+  тести).
 
 ### Крок 2 — Розв'язання Finance ↔ Sales (2026-12-22; закомічено 31.2.1–31.2.9, dc0f021..fbd05ff)
 
@@ -303,6 +305,108 @@ The frontend-wide `erp-* styling refactor is documented further down.
   (g) перейменування admin-DTO полів (lag/sourceCount/sourceSum) — зовнішні
   споживачі dashboard-старих імен JSON, якщо з'являться, — окреме рішення.
 - **Next step:** Крок 4 — каталог, залишки та залишкові зв'язки через контракти.
+
+### Крок 4 — Каталог, залишки та залишкові зв'язки через контракти (2026-12-23; production+тести готові до коміту 31.4.1–31.4.12)
+
+- **Нуль міжмодульних посилань:** з `ERP.Modules.CRM.csproj` та
+  `ERP.Modules.Delivery.csproj` прибрано Sales-посилання, з
+  `ERP.Modules.Purchasing.csproj` — Inventory; `CoreDbContext` зник із сервісів
+  каталогу (Inventory `InventoryService`/`StockMovementExportService`, Sales
+  `SalesService`, Purchasing `SupplierService`/`PurchaseOrderService`/
+  `ReorderService`). **Нуль міграцій (D6'):** db-migrations рев'ю підтвердило —
+  EF-модель не змінювалась у жодному з 8 контекстів (enum-дзеркало
+  байт-ідентичне), `dotnet ef database update` для цього дифу — no-op, dev-БД
+  мігрувати не треба.
+- **D1' Каталог — read-контракт:** `ICatalogReader` + `CatalogItemSnapshot
+  (int Id, string Code, string Name, decimal BasePrice)` в `ERP.Contracts/Core`;
+  in-process `CoreCatalogReader` (`ERP.Core/Services`, scoped, реєстрація
+  `CoreExtension`); HTTP-реалізація — Stage 32/34. Каталог як довідникові дані
+  (план :208): name/code — довідкові (деградують до «—» при відсутньому
+  snapshot); ціна — історичний факт, фіксується на момент створення замовлення
+  (`SalesService` pricing через `ICatalogReader` до коміту; ADR 0004 §5).
+- **D2' (відхилення):** `ItemSnapshot`-проєкцію в модулях ВІДКЛАДЕНКО (план
+  :203 позначає її «опційно»): in-process reader = локальний запит; проєкція
+  має сенс після HTTP-розділення (Stage 32/34).
+- **D3' CRM ↔ Sales:** власний enum `CustomerOrderStatus` {Pending, Paid,
+  Shipped, Cancelled} — імена членів ідентичні Sales `OrderStatus`, колонка
+  `HasConversion<string>` (maxLen 20) не змінювалась → stored-значення
+  байт-ідентичні → нуль міграцій. `CustomerReconciliationService` ПОВНІСТЮ
+  переписано: замість читання `sales."Orders"` — replay журналу
+  `core."OutboxMessages"` через ядровий `IIntegrationEventJournal.ReadByTypesAsync`,
+  два disjoint-проходи (committed → базові рядки; status-transitions → нагорі),
+  keyset-курсор `(OccurredAt, Id)`, same-ms tie-break як Analytics Крок 3.
+  Horizon caveat: замовлення до-journal era / імпортовані прямо в
+  `sales."Orders"` невидимі для reconcile (симетрично Analytics). Loyalty-рядки
+  ніколи не пишуться — розбіжності репортяться (семантика збережена).
+  **Status guard (security Medium-2):** Status існуючої проєкції переписується
+  ЛИШЕ коли в журналі був transition-факт для цього замовлення
+  (`fold.HasTransitionFact`) — committed-only fold не відкатує live-applied
+  Paid/Shipped у Pending (Sales ковтає збій публікації status-події як warning).
+- **D4' Delivery ↔ Sales:** читання замовлення — `IOrderReader`/
+  `OrderSnapshot(int OrderId, string CustomerName)` (`ERP.Contracts/Sales`,
+  in-process `SalesOrderReader` у Sales; 404 при відсутньому — як раніше).
+  Запис — дві post-commit події: `ShipmentSyncedIntegrationEvent
+  {OrderId, TrackingNumber, ProviderId, DeliveryCost, DeliveryStatus string}`
+  (після створення ТТН і після кожної успішној синхронізації) +
+  `ShipmentDeliveredIntegrationEvent {OrderId, ShipmentId}` (коли перевізник
+  reported Delivered). Publish-збій → log warning, ніколи 500.
+  `ShipmentStatusService` — string-compare "Shipped" OrdinalIgnoreCase
+  (прецедент Кроку 2). НОВЕ residual вікно: дзеркало відстає (orphan ТТН не
+  лишається — shipment комітиться першим); self-heal через /sync sweep.
+  Shipped-guard/stamp лишився в Sales `UpdateOrderStatusAsync`. Error-policy
+  (консьюмери+хендлери): unknown DeliveryStatus string → warn+skip
+  (ADR 0004 §4); KeyNotFound → warn+skip; InvalidOrderStatusTransition →
+  info+skip (Pending-замовлення не можна відвантажити — expected, не alarm);
+  решта → propagate (retry → DLQ / retry журналом).
+- **Варіант A (рішення користувача, фікс review High #1) — legacy-місток для
+  Delivery-фактів:** `ERP.Core/Events/ShipmentSyncedEvent` +
+  `ShipmentDeliveredEvent` (INotification records), маппінги в
+  `IntegrationEventBridge`, MediatR-хендлери `ShipmentSyncedEventHandler`/
+  `ShipmentDeliveredEventHandler` у Sales (`EventHandlers/`, error-policy
+  симетрична консьюмерам). Дзеркало працює в КОЖНОМУ режимі (InProcess/Dual/
+  Broker): InProcess — bridge→хендлери, Dual — обидві половини (ідемпотентно:
+  абсолютний запис + same-status no-op), Broker — консьюмери. Прецедент
+  обґрунтування — Крок 3 `StockMovementRecorded`.
+- **Sales-консьюмери (bus-half):** `SalesShipmentSyncedConsumer` (дзеркало
+  через `UpdateOrderDeliveryAsync`, `ShippedAt` лишає null — штамп належить
+  transition-шляху) + `SalesShipmentDeliveredConsumer` (перехід Shipped через
+  `UpdateOrderStatusAsync`). Discovery через існуючий
+  `AddConsumers(Sales.AssemblyMarker)`; Sales-консьюмери 2→4, загалом
+  17→19 bus-консьюмерів.
+- **D5' (відхилення) Purchasing ↔ Inventory:** замість projection-first
+  (план :222) — read-контракт `IInventoryReader` (`ERP.Contracts/Inventory`:
+  `GetWarehousesAsync(ids)` → `WarehouseSnapshot(int WarehouseId, string
+  Name)`; `GetStockAsync(warehouseIds, itemIds)` → `StockSnapshot(int
+  WarehouseId, int ItemId, int Quantity)`) + in-process `InventoryReader` у
+  Inventory. Обґрунтування: lookup-читання потребують live-кількостей
+  (reorder-пропозиції) і точних відповідей про існування (валідація складу),
+  які проєкція наближає лише до наступної події; план :222 прямо допускає
+  «або контрактом читання Inventory».
+- **Тести:** `dotnet test ERP.IntegrationTests` — **425 passed / 0 failed /
+  0 skipped** (базлайн 412 + 13 нових: 8 `DeliverySalesMirrorTests` bus-half
+  harness (in-memory MassTransit, прецедент `ConsumerHarnessSupport`), 2
+  status-guard у `CrmReconciliationTests` (перебудовано на journal-сід —
+  рецепт `ReadModelRebuildTests`), 3 `ReadContractTests` форми контрактів).
+  Delivery-тести зберегли mirror-асерти (варіант A) + додано journal-контрактні
+  асерти; `FinanceSalesDecouplingTests` harness += `ICatalogReader`. Білд:
+  0 errors / 3 предіснуючі warnings.
+- **Вердикти рев'ю:** review (High #1 → варіант A), security (Medium-2 →
+  status guard; Low-1 → carry-over), architect, db-migrations (нуль
+  міграцій) — усі закриті з фіксами.
+- **Carry-overs / follow-up:** (1) Dual-режим подвійна обробка (хендлер+
+  консьюмер) документально ідемпотентна, але окремим тестом не покрита
+  (потрібна Dual-фабрика) — кандидат Stage 32+; (2)
+  `ShipmentDeliveredIntegrationEvent` репаблішиться на повторних
+  Delivered-polls — безпечно (same-status no-op), покрито stale-poll +
+  redelivery тестами; (3) read-контракти без ліміту розміру списків ids —
+  до Stage 32/34 (HTTP-клієнт) додати стелю (security Low-1); (4) carry-overs
+  Кроку 3 (a)–(g) — чинні, див. вище.
+- **Docs (цей крок):** план Stage 31 (чекбокси + нотатки-відхилення D2'/D5'),
+  `Context-Map.md` (debt-table закрито, контракти 16→18, консьюмери 17→19,
+  read-контракти), `ARCHITECTURE.md` (залежності модулів, події, дзеркало
+  Delivery, CRM reconcile), `README.md`/`README.ua.md` (залежності модулів,
+  API-рядки reconcile/delivery), `ERP.API.http` (коментарі reconcile/sync).
+- **Next step:** Крок 5 — архітектурні тести (NetArchTest) згідно плану.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 

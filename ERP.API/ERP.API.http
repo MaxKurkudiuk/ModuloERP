@@ -280,7 +280,8 @@ Authorization: Bearer {{token}}
 POST {{ERP.API_HostAddress}}/api/crm/customers/recalculate-metrics
 Authorization: Bearer {{token}}
 
-### Repair the CustomerOrders projection from sales."Orders" (Admin)
+### Repair the CustomerOrders projection by replaying the Stage 23 journal
+# (Admin; Stage 31 Крок 4 — no sales."Orders" read)
 POST {{ERP.API_HostAddress}}/api/crm/customers/reconcile
 Authorization: Bearer {{token}}
 
@@ -508,7 +509,8 @@ GET {{ERP.API_HostAddress}}/api/delivery/shipments/1
 Authorization: Bearer {{token}}
 
 ### Sync one shipment's status from the carrier (appends a tracking row and
-# mirrors the status onto the order's delivery fields)
+# publishes the post-commit ShipmentSynced fact; on Delivered also
+# ShipmentDelivered — the Sales side applies the order's delivery mirror)
 POST {{ERP.API_HostAddress}}/api/delivery/shipments/1/sync
 Authorization: Bearer {{token}}
 

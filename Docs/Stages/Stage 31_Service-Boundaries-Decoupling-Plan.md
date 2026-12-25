@@ -189,7 +189,7 @@ Docs/STATE.md, секція «Крок 3»):
 
 ### Каталог і `ICatalogReader`
 
-* [ ] Визначити в `ERP.Contracts`:
+* [x] Визначити в `ERP.Contracts`:
   ```csharp
   public interface ICatalogReader
   {
@@ -199,30 +199,62 @@ Docs/STATE.md, секція «Крок 3»):
 
   public sealed record CatalogItemSnapshot(int Id, string Code, string Name, decimal BasePrice);
   ```
-* [ ] Додати in-process реалізацію `CoreCatalogReader` (зараз) і HTTP-реалізацію `HttpCatalogReader` (після Stage 32/34) з Polly-політиками (timeout 2 с, retry 2, circuit breaker).
+* [x] Додати in-process реалізацію `CoreCatalogReader` (зараз) і HTTP-реалізацію `HttpCatalogReader` (після Stage 32/34) з Polly-політиками (timeout 2 с, retry 2, circuit breaker).
+  * **2026-12-23:** in-process `CoreCatalogReader` (`ERP.Core/Services`, scoped, `CoreExtension`) landed; HTTP-реалізація `HttpCatalogReader` + Polly-політики — **Stage 32/34** (разом з HTTP-клієнтами `IOrderReader`/`IInventoryReader`).
 * [ ] Додати `ItemSnapshot`-проєкцію в Inventory/Sales/Purchasing (опційно), щоб уникнути синхронного виклику під час створення замовлення: наповнюється `ItemChangedIntegrationEvent`, використовується для назв і цін, а «свіжість» перевіряється при коміті.
-* [ ] Замінити прямі `CoreDbContext`-запити на `ICatalogReader`/проєкцію і прибрати `CoreDbContext` з:
+  * **Відхилення D2' (2026-12-23, одобрено рев'ю): ВІДКЛАДЕНО.** Чекбокс в плані позначений «опційно»; in-process reader = локальний запит, тож проєкція не дає виграшу до HTTP-розділення — має сенс після Stage 32/34 (коли синхронний виклик стане зовнішнім).
+* [x] Замінити прямі `CoreDbContext`-запити на `ICatalogReader`/проєкцію і прибрати `CoreDbContext` з:
   * Inventory — `InventoryService` (`AdjustStockAsync`, `TransferStockAsync`), `StockMovementExportService`;
   * Sales — `SalesService.CreateOrderAsync`;
   * Purchasing — `SupplierService`, `PurchaseOrderService`, `ReorderService`.
-* [ ] Задокументувати, які дані каталогу є «довідниковими» (name/code/price snapshot) і як обробляється зміна ціни під час оформлення (історична ціна знімається на момент створення замовлення).
+* [x] Задокументувати, які дані каталогу є «довідниковими» (name/code/price snapshot) і як обробляється зміна ціни під час оформлення (історична ціна знімається на момент створення замовлення).
+  * **2026-12-23:** виконано — коментарі `SalesService` (pricing через `ICatalogReader` до коміту) + ADR 0004 §5 (snapshot — історичний факт); name/code деградують до «—» при відсутньому snapshot; опис у STATE/Context-Map.
 
 ### Залишкові зв'язки (додано 2026-12-22)
 
-* [ ] **CRM → Sales:** прибрати `SalesDbContext` і `Sales.Entities` з CRM:
+* [x] **CRM → Sales:** прибрати `SalesDbContext` і `Sales.Entities` з CRM:
   * `CustomerReconciliationService` звіряє/перебудовує CRM-проєкцію (`CustomerOrders`) з журналу CRM-подій або контракту читання замовлень Sales, а не читає `sales."Orders"` напряму;
   * `OrderEventService`, `CustomerMetricsService`, `CustomerOrderProjection`, `CustomerOrder` переходять на CRM-власний статус/contract-status string замість `Sales.Entities.OrderStatus`/`Order`;
   * прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.CRM.csproj`.
-* [ ] **Delivery → Sales:** прибрати `ISalesService` і `Sales.Entities` з Delivery:
+* [x] **Delivery → Sales:** прибрати `ISalesService` і `Sales.Entities` з Delivery:
   * читання замовлення (для створення відправлення) — через контракт читання або локальну проєкцію з `OrderCommittedIntegrationEvent`/`OrderStatusChangedIntegrationEvent`;
   * запис у Sales (трекінг, провайдер, вартість доставки, статус `Shipped`) — події Delivery → Sales + Sales-консьюмер замість синхронних `UpdateOrderDeliveryAsync`/`UpdateOrderStatusAsync`;
   * `ShipmentStatusService` не використовує `Sales.Entities.OrderStatus` (contract-status string/власний enum);
   * прибрати `ProjectReference` на `ERP.Modules.Sales` з `ERP.Modules.Delivery.csproj`.
-* [ ] **Purchasing → Inventory:** прибрати `InventoryDbContext` з `ReorderService` і `PurchaseOrderService`:
+* [x] **Purchasing → Inventory:** прибрати `InventoryDbContext` з `ReorderService` і `PurchaseOrderService`:
   * проєкція складів/залишків у Purchasing наповнюється `WarehouseChangedIntegrationEvent`/`StockLevelChangedIntegrationEvent` (за потреби розширити payload quantity) або контрактом читання Inventory;
   * перевірка існування складу/товару — з проєкції/`ICatalogReader`, а не з `InventoryDbContext`;
   * прибрати `ProjectReference` на `ERP.Modules.Inventory` з `ERP.Modules.Purchasing.csproj`.
-* [ ] Нові/розширені контракти — immutable records у `ERP.Contracts` без залежностей (ADR 0004), з outbox-публікацією в транзакції зміни; оновити `Context-Map.md`/ADR за фактичною реалізацією.
+  * **Відхилення D5' (2026-12-23, одобрено рев'ю):** замість projection-first — read-контракт `IInventoryReader` (`ERP.Contracts/Inventory`: `GetWarehousesAsync` → `WarehouseSnapshot`, `GetStockAsync` → `StockSnapshot`; in-process `InventoryReader`). Обґрунтування: lookup-читання потребують live-кількостей (reorder-пропозиції) і точних відповідей про існування (валідація складу), які проєкція наближає лише до наступної події; текст вище прямо допускає «або контрактом читання Inventory».
+* [x] Нові/розширені контракти — immutable records у `ERP.Contracts` без залежностей (ADR 0004), з outbox-публікацією в транзакції зміни; оновити `Context-Map.md`/ADR за фактичною реалізацією.
+  * **2026-12-23:** контракти landed (16→18: `ShipmentSynced`/`ShipmentDelivered` + три read-контракти; immutable, zero references). Відхилення: публікація — post-commit через журнал Stage 23 (прецедент D1 Кроку 2 / D3 Кроку 3 — транзакційна перехоплена публікація відкладена, MT 8.5.13). `Context-Map.md` оновлено цю сесію; ADR 0001/0004 («16 подій») — окреме оновлення (поза scoped-файлами Кроку 4).
+
+<!--
+Крок 4 виконано 2026-12-23 (гілка features/stage-31_Service-Boundaries-Decoupling;
+production+тести готові до коміту 31.4.1–31.4.12). Деталі — Docs/STATE.md,
+секція «Крок 4». Ключове:
+1. Нуль міжмодульних ProjectReference (CRM/Delivery ↛ Sales, Purchasing ↛
+   Inventory) + каталог через ICatalogReader; нуль міграцій (db-migrations:
+   enum-дзеркало CustomerOrderStatus байт-ідентичне Sales OrderStatus,
+   HasConversion<string> без змін).
+2. Відхилення D2': ItemSnapshot-проєкцію відкладено до Stage 32/34 (план :203
+   — «опційно»; in-process reader = локальний запит).
+3. Відхилення D5': Purchasing ↛ Inventory через read-контракт IInventoryReader
+   замість projection-first (план :222 прямо допускає контракт читання;
+   lookup-читання потребують live-кількостей і точних відповідей про існування).
+4. Delivery-дзеркало — варіант A (рішення користувача, фікс review High #1):
+   посткомітні ShipmentSynced/ShipmentDelivered + bus-консьюмери +
+   bridge-хендлери у Sales (дзеркало працює в кожному режимі
+   InProcess/Dual/Broker; Dual — обидві половини ідемпотентно).
+5. CRM reconcile — replay журналу Stage 23 (два disjoint-проходи, keyset
+   (OccurredAt, Id)) + status guard (security Medium-2): статус існуючої
+   проєкції переписується лише при наявності transition-факту в журналі.
+6. HTTPCatalogReader (план :202) — Stage 32/34; Polly-політики — разом з ним.
+   Carry-over: read-контракти без ліміту списків ids — стеля разом з
+   HTTP-клієнтом (security Low-1).
+7. Тести: 425/425 (базлайн 412 + 13: DeliverySalesMirrorTests 8 bus-half
+   harness, CrmReconciliationTests status-guard 2, ReadContractTests 3).
+-->
 
 ---
 

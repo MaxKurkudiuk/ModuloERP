@@ -26,7 +26,7 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 
 ## Architecture
 
-Modular monolith. `ERP.API` is the host; business logic lives in module class libraries that reference `ERP.Core`:
+Modular monolith. `ERP.API` is the host; business logic lives in module class libraries that reference only `ERP.Core` and `ERP.Contracts` — since Stage 31 Крок 4 no module references another module (cross-module reads go through in-process read contracts, side effects through integration events):
 
 ```text
 ModuloERP/
@@ -34,13 +34,13 @@ ModuloERP/
 │   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Stage 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Fiscal (Admin receipts list/details/reissue, Stage 28), Delivery (shipments/sync/providers, Stage 28), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, DeliveryExtension (typed carrier clients + options, Stage 28), PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, DeliveryApiException → 502, KeyNotFoundException → 404, InvalidOperationException → 400)
-├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged), domain exceptions
+├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, CoreCatalogReader (in-process ICatalogReader, Stage 31 Крок 4), events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged, StockMovementRecorded, ShipmentSynced, ShipmentDelivered), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
-├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, stock-movement export (EPPlus, Stage 27), order + receipt event handlers
+├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, InventoryReader (IInventoryReader impl — in-process read contract, Stage 31 Крок 4), stock-movement export (EPPlus, Stage 27), order + receipt event handlers
 │   └── Data/Migrations/     # InitialInventory + AddStockMovements + AddStockMovementReference migrations
-├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired, delivery mirror: TrackingNumber/ShippingProviderId/ShippedAt/DeliveryCost/DeliveryStatus), DTOs, SalesService (status transitions, cancel compensation, UpdateOrderDeliveryAsync for Delivery), validators
+├── ERP.Modules.Sales/       # SalesDbContext (schema: sales), Order/OrderItem (+ nullable WarehouseId, RefundRequired, delivery mirror: TrackingNumber/ShippingProviderId/ShippedAt/DeliveryCost/DeliveryStatus), DTOs, SalesService (status transitions, cancel compensation, UpdateOrderDeliveryAsync — called by Sales' own shipment consumers/bridge handlers, Stage 31 Крок 4), SalesOrderReader (IOrderReader impl), ShipmentSynced/ShipmentDelivered consumers (bus half, Крок 4), validators
 │   └── Data/Migrations/     # InitialSales + cancel-compensation + AddDeliveryFieldsToOrders migrations
-├── ERP.Modules.Delivery/    # DeliveryDbContext (schema: delivery), DeliveryProvider, Shipment (unique OrderId), ShipmentTracking (append-only), Nova Poshta / Ukrposhta typed clients, DeliveryService (ТТН creation, tracking sync/sweep), OrderStatusChangedCommitted listener (Stage 28)
+├── ERP.Modules.Delivery/    # DeliveryDbContext (schema: delivery), DeliveryProvider, Shipment (unique OrderId), ShipmentTracking (append-only), Nova Poshta / Ukrposhta typed clients, DeliveryService (ТТН creation, tracking sync/sweep; no Sales reference since Stage 31 Крок 4 — reads via IOrderReader, mirror via post-commit ShipmentSynced/ShipmentDelivered facts), OrderStatusChangedCommitted listener (Stage 28)
 │   └── Data/Migrations/     # InitialDelivery + AddDeliveryIntegrationFields migrations (seeds the two providers)
 ├── ERP.Modules.Finance/     # FinanceDbContext (schema: finance), Invoice/InvoiceItem, FinancialTransaction, CurrencyRate, FiscalReceipt (ПРРО), invoice sync + NBU rate services, PDF invoice service (QuestPDF, Stage 27), Checkbox / Вчасно.Каса typed clients + fiscal handler on the committed Paid transition (Stage 28), validators
 │   └── Data/Migrations/     # InitialFinance + AddFiscalReceipts migrations
@@ -48,7 +48,7 @@ ModuloERP/
 │   └── Data/Migrations/     # InitialPurchasing + AddSupplierTerms + AddPurchaseOrderDetails migrations
 ├── ERP.Modules.Analytics/   # AnalyticsDbContext (schema: analytics) + CQRS read models, journal-driven payload-only projections (no Inventory/Sales dependency), projection queue/handlers, rebuild/reconcile/status services, Admin operations (Stage 22 + Stage 31 Крок 3)
 │   └── Data/Migrations/     # InitialAnalyticsReadModels migration
-├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder, LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + reconcile services, validators (Stage 21)
+├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder (+ own CustomerOrderStatus enum), LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + journal-driven reconcile services (Stage 31 Крок 4 — no Sales reference), validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
@@ -76,7 +76,7 @@ Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql
 | `crm` | `"Customers"` (`Code` `CUS-{sequence:D6}` from `crm."CustomerCodeSeq"`, name/phone/email/address, `Status` Active/Inactive/Blocked, LTV/RFM metrics), `"CustomerInteractions"` (append-only timeline), `"CustomerOrders"` (per-order projection: amount, `Status` mirroring Sales, revenue date — unique `OrderId`), `"LoyaltyAccounts"` (1:1 customer, points balance, tier, `xmin` concurrency), `"LoyaltyTransactions"` (append-only ledger, unique `(OrderId, Type)`), `"DiscountRules"` (tier/segment targeting, percent or fixed value) | `CrmDbContext` |
 | `analytics` | `"ItemReadModels"` (catalog snapshot: code/name/price), `"WarehouseReadModels"` (name/location), `"StockLevelReadModels"` (unique `(WarehouseId, ItemId)`, current quantity + snapshot names), `"StockMovementReadModels"` (`MovementId` = source journal id, append-only, type/from/to/date), `"OrderReadModels"` (status/totals/customer snapshot), `"ProjectionCheckpoints"` (per projection: `LastSourceId`/`LastSourceAt`/`LastSuccessAt`/`LastError`/`IsInitialized`; for the movements projection `LastSourceAt` doubles as the safety-net sweep watermark — the newest replayed journal moment — and `LastSourceId` is the highest movement id, informational) | `AnalyticsDbContext` |
 
-Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`, resolved via LINQ read-joins in `InventoryService`/`GetDashboardSummaryQueryHandler`/`PurchaseOrderService`), not FK constraints — modules stay loosely coupled.
+Cross-module references are logical (e.g. `Stock.ItemId` / `StockMovement.ItemId` → `core."Items".Id`, `PurchaseOrder.SupplierId` → `purchasing."Suppliers".Id`), not FK constraints — modules stay loosely coupled. Since Stage 31 Крок 4 the former cross-module LINQ read-joins (`InventoryService` catalog joins, `PurchaseOrderService` item/warehouse/stock checks) go through the in-process read contracts `ICatalogReader`/`IInventoryReader` (and Sales' order lookup uses `IOrderReader` on the Delivery side); the analytics dashboard queries stay within the `analytics` read models.
 
 ### CQRS read models (`analytics`, Stage 22)
 
@@ -253,15 +253,21 @@ stubbed in tests with loopback `HttpListener` servers, never the real services:
 
 - **Carriers (Nova Poshta / Ukrposhta)** — `ERP.Modules.Delivery` owns the `delivery`
   schema (`DeliveryProviders` seeded by migration, `Shipments` with a unique `OrderId`,
-  append-only `ShipmentTracking`). `POST /api/delivery/shipments` (Admin/Manager) creates
-  the ТТН at the carrier and mirrors `TrackingNumber`/`ShippingProviderId`/`DeliveryCost`/
-  `DeliveryStatus = Created` onto the order in one explicit transaction; a repeat is 409,
-  a carrier failure is 502 (`DeliveryApiException`) and stores nothing. `.../sync` and
-  `sync-all` poll carrier statuses, append tracking rows and refresh the order mirror;
-  terminal statuses never regress. When the carrier reports `Delivered`, the sync
-  best-effort ships the order (`Paid → Shipped`, stamping `ShippedAt`); the committed
-  `Shipped` transition is delivered back to Delivery through the outbox, which advances
-  the shipment `Created → InTransit` locally (no carrier call, no tracking rows).
+  append-only `ShipmentTracking`). Since Stage 31 Крок 4 Delivery has no Sales reference:
+  the order recipient is resolved through `IOrderReader` (missing → 404), and the
+  tracking mirror is applied on the Sales side through post-commit facts.
+  `POST /api/delivery/shipments` (Admin/Manager) creates the ТТН at the carrier and,
+  after the commit, publishes `ShipmentSynced` — Sales applies the
+  `TrackingNumber`/`ShippingProviderId`/`DeliveryCost`/`DeliveryStatus = Created`
+  mirror (eventual consistency; a failed publish is a warning, never a 500; the `/sync`
+  sweep republishes non-terminal shipments — self-heal); a repeat is 409, a carrier
+  failure is 502 (`DeliveryApiException`) and stores nothing. `.../sync` and `sync-all`
+  poll carrier statuses, append tracking rows and publish the mirror fact; terminal
+  statuses never regress. When the carrier reports `Delivered`, the sync publishes
+  `ShipmentDelivered` (best-effort) and Sales applies the `Shipped` transition
+  (stamping `ShippedAt`); the committed `Shipped` transition is delivered back to
+  Delivery through the outbox, which advances the shipment `Created → InTransit` locally
+  (no carrier call, no tracking rows).
   **Known limitation:** the NP v2.0 JSON envelope and the entire Ukrposhta contract are
   best-effort placeholders (no keys available to verify); the mapping is isolated per
   carrier for later replacement.
@@ -541,10 +547,10 @@ Base URL: `http://localhost:5001`
 | DELETE | `/api/purchasing/reorder-rules/{id}` | Admin,Manager | Deactivate a rule (row kept for the unique pair) |
 | GET | `/api/purchasing/reorder/suggestions` | Admin,Manager | Per-rule evaluation: current stock, threshold, suggested quantity, price, and `skipReason` when it cannot be generated |
 | POST | `/api/purchasing/reorder/generate` | Admin,Manager | Create `Draft` orders for every triggered rule, grouped by supplier+warehouse (idempotent while an order is open) |
-| POST | `/api/delivery/shipments` | Admin,Manager | Create a ТТН for a Paid order `{ orderId, providerId, senderCity, recipientCity, recipientAddress, recipientName?, recipientPhone, weightKg, cost, comment? }`; one shipment per order (repeat → 409), carrier failure → 502, unknown order/provider → 404/400; mirrors the tracking fields onto the order |
+| POST | `/api/delivery/shipments` | Admin,Manager | Create a ТТН for a Paid order `{ orderId, providerId, senderCity, recipientCity, recipientAddress, recipientName?, recipientPhone, weightKg, cost, comment? }`; one shipment per order (repeat → 409), carrier failure → 502, unknown order/provider → 404/400; after commit publishes the `ShipmentSynced` fact — the Sales side applies the tracking mirror (eventual consistency, Stage 31 Крок 4) |
 | GET | `/api/delivery/shipments?orderId=&providerId=&status=&page=&pageSize=` | Admin,Manager | Paged shipments, newest first (`ShipmentStatus`: 0 Created, 1 InTransit, 2 Delivered, 3 Exception, 4 Cancelled) |
 | GET | `/api/delivery/shipments/{id}` | Admin,Manager | Shipment details with the append-only tracking history; 404 unknown |
-| POST | `/api/delivery/shipments/{id}/sync` | Admin,Manager | Poll the carrier, append a tracking row, refresh the order mirror; ships the order when the carrier reports Delivered (best-effort) |
+| POST | `/api/delivery/shipments/{id}/sync` | Admin,Manager | Poll the carrier, append a tracking row and publish the `ShipmentSynced` mirror fact; on Delivered publishes `ShipmentDelivered` — Sales applies the `Shipped` transition (publish failures never fail the sync, best-effort; Stage 31 Крок 4) |
 | POST | `/api/delivery/sync-all` | Admin,Manager | Sweep every shipment still waiting for a carrier answer → `{ syncedCount }`; per-shipment failures are skipped |
 | GET | `/api/delivery/providers` | Admin,Manager | Carrier registry (id, code, name, apiUrl, isActive, hasApiKey — keys never exposed) |
 | GET | `/api/fiscal/receipts?orderId=&provider=&status=&page=&pageSize=` | Admin | Paged ПРРО receipts (`FiscalReceiptStatus`: 0 Sent, 1 Failed, 2 Acknowledged; `FiscalProvider`: 0 Checkbox, 1 Вчасно.Каса) |
@@ -562,7 +568,7 @@ Base URL: `http://localhost:5001`
 | POST | `/api/crm/customers/{id}/points/adjust` | Admin | `{ points, reason }` (signed) → new balance + ledger row; a debit below zero is 400 |
 | POST | `/api/crm/customers/recalculate-metrics` | Admin | Recompute LTV/RFM/tier for every customer; returns `{ customersUpdated }` |
 | POST | `/api/crm/customers/{id}/recalculate-metrics` | Admin | Recompute one customer's metrics; 204, or 404 for an unknown id |
-| POST | `/api/crm/customers/reconcile` | Admin | Repair `crm."CustomerOrders"` from `sales."Orders"` (read-only on Sales), recompute metrics, report ledger discrepancies without rewriting them |
+| POST | `/api/crm/customers/reconcile` | Admin | Repair `crm."CustomerOrders"` by replaying the Stage 23 journal (no `sales."Orders"` read since Stage 31 Крок 4), recompute metrics, report ledger discrepancies without rewriting them |
 | GET | `/api/crm/discount-rules` | Admin,Manager | All discount rules, highest priority first |
 | POST | `/api/crm/discount-rules` | Admin | Create a rule (`Percent`/`Fixed`, optional tier/segment/min amount/validity window, priority) |
 | PUT | `/api/crm/discount-rules/{id}` | Admin | Update a rule (including reactivation) |
@@ -580,7 +586,7 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 - DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
-- CRM event flow: `OrderCreatedEvent` is consumed by Inventory inside the Sales transaction (stock); CRM listens to the **post-commit** `OrderCommittedEvent` (project the order, reserve the quoted points, earn `floor(total/100) × PointsPerHundred`, recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` stamps revenue and earns once, `→ Cancelled` restores/reverses points). Handler failures are logged, never returned to Sales; `POST /api/crm/customers/reconcile` repairs the projection, and `CrmMetricsBackgroundService` refreshes ageing RFM segments every `Crm:SegmentRefreshHours` (24) when `Crm:SegmentRefreshEnabled` is `true` (the tests keep it off). The quote endpoint (`POST /api/crm/customers/{id}/quote`) is read-only: it clamps points to `min(balance, 20 % of subtotal, subtotal − discount)` and writes nothing.
+- CRM event flow: `OrderCreatedEvent` is consumed by Inventory inside the Sales transaction (stock); CRM listens to the **post-commit** `OrderCommittedEvent` (project the order, reserve the quoted points, earn `floor(total/100) × PointsPerHundred`, recompute LTV/RFM/tier) and `OrderStatusChangedCommittedEvent` (`→ Paid/Shipped` stamps revenue and earns once, `→ Cancelled` restores/reverses points). Handler failures are logged, never returned to Sales; `POST /api/crm/customers/reconcile` repairs the projection by replaying the Stage 23 journal (Stage 31 Крок 4 — no `sales."Orders"` read), and `CrmMetricsBackgroundService` refreshes ageing RFM segments every `Crm:SegmentRefreshHours` (24) when `Crm:SegmentRefreshEnabled` is `true` (the tests keep it off). The quote endpoint (`POST /api/crm/customers/{id}/quote`) is read-only: it clamps points to `min(balance, 20 % of subtotal, subtotal − discount)` and writes nothing.
 - Carrier/ПРРО integrations (Stage 28): `Delivery:<Carrier>:BaseUrl/ApiKey/TimeoutSeconds` (Carrier = `NovaPoshta`/`Ukrposhta`) and `Fiscal:<Provider>:BaseUrl/ApiKey/TimeoutSeconds` + `Fiscal:ActiveProvider` (`Checkbox`/`VchasnoCasa`) come from configuration — set the keys with `dotnet user-secrets`, never commit them; `appsettings.json` ships empty placeholders. The provider rows in the DB may override `ApiUrl`/`ApiKey` per carrier, but configuration is the source of truth. Carrier failures map to `DeliveryApiException` → 502; `FiscalApiException` stays internal (the receipt becomes a `Failed` row). Tests run against loopback `HttpListener` stubs, so no real carrier/ПРРО call is ever made. For a manual run without real keys, `scripts/e2e-stub-server.mjs` stands in for both APIs — see step 2 above.
 - Tailwind v4: no `tailwind.config.js`; detection is automatic, styles via `@import "tailwindcss"` in `src/styles.css` and `@tailwindcss/postcss` in `.postcssrc.json`.
 - DateTimes crossing the API boundary must be UTC (`timestamptz`): backend normalizes with `EnsureUtc`, frontend sends UTC ISO with `Z` (Npgsql rejects `Unspecified`-kind values with HTTP 500).
