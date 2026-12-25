@@ -22,7 +22,7 @@ namespace ERP.API.Controllers;
 /// journal directly so the file always mirrors the stored rows.
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 [Authorize(Roles = "Admin,Manager,WarehouseWorker")]
 public class StocksController(
     IInventoryService inventory,
@@ -47,7 +47,7 @@ public class StocksController(
 
     /// <summary>
     /// Exports the stock-movement journal as .xlsx or .csv (Stage 27). The
-    /// filters and ordering match GET /api/stocks/movements; paging is ignored
+    /// filters and ordering match GET /api/v1/stocks/movements; paging is ignored
     /// because an export always contains every matching row. Returns 400 when
     /// the format is neither "xlsx" nor "csv".
     /// </summary>

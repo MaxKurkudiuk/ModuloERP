@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ERP.API.Controllers;
 
 [ApiController]
-[Route("api/finance/rates")]
+[Route("api/v1/finance/rates")]
 [Authorize(Roles = "Admin,Manager")]
 public class RatesController(
     ICurrencyRateService currencyRateService,

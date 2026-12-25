@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// unchanged Failed row - the outcome is data, not an HTTP error.
 /// </summary>
 [ApiController]
-[Route("api/fiscal")]
+[Route("api/v1/fiscal")]
 [Authorize(Roles = "Admin")]
 public class FiscalController(IFiscalService fiscal) : ControllerBase
 {

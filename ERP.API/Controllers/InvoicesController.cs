@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ERP.API.Controllers;
 
 [ApiController]
-[Route("api/finance/invoices")]
+[Route("api/v1/finance/invoices")]
 [Authorize(Roles = "Admin,Manager")]
 public class InvoicesController(
     IInvoiceService invoiceService,
