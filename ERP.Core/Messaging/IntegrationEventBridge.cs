@@ -1,5 +1,6 @@
 using ERP.Contracts.Common;
 using ERP.Contracts.Core;
+using ERP.Contracts.Delivery;
 using ERP.Contracts.Inventory;
 using ERP.Contracts.Purchasing;
 using ERP.Contracts.Sales;
@@ -148,6 +149,26 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
             CreatedBy = m.CreatedBy,
             CreatedAt = m.OccurredAt,
             Reference = m.Reference,
+            OccurredAt = m.OccurredAt,
+        },
+        // Stage 31 Крок 4: the delivery facts gain legacy counterparts so the
+        // InProcess/Dual MediatR halves apply the order mirror and the Shipped
+        // transition without a bus — same rationale as Крок 3's movements
+        // mapping. DeliveryStatus travels as a string; the Sales handler parses
+        // it and skips unknown values (ADR 0004 §4).
+        ShipmentSyncedIntegrationEvent m => new ShipmentSyncedEvent
+        {
+            OrderId = m.OrderId,
+            TrackingNumber = m.TrackingNumber,
+            ProviderId = m.ProviderId,
+            DeliveryCost = m.DeliveryCost,
+            DeliveryStatus = m.DeliveryStatus,
+            OccurredAt = m.OccurredAt,
+        },
+        ShipmentDeliveredIntegrationEvent m => new ShipmentDeliveredEvent
+        {
+            OrderId = m.OrderId,
+            ShipmentId = m.ShipmentId,
             OccurredAt = m.OccurredAt,
         },
         // OrderSubmittedIntegrationEvent and every not-yet-migrated contract
