@@ -14,7 +14,7 @@ namespace ERP.API.BackgroundServices;
 /// <c>Analytics:AutoBackfill</c> is true and any projection is still
 /// uninitialized (fresh migration, lost checkpoint), it runs a full rebuild so
 /// the read endpoints do not serve empty data. Large databases keep the flag
-/// false and trigger <c>POST /api/analytics/read-models/rebuild</c> manually.
+/// false and trigger <c>POST /api/v1/analytics/read-models/rebuild</c> manually.
 /// <para>
 /// Registered unconditionally so the flag can be flipped without code changes;
 /// the integration-test host sets it to false. A failure is logged and never

@@ -14,7 +14,7 @@ namespace ERP.API.Controllers;
 /// instead of leaking a raw 500 (Крок 8 checklist item).
 /// </summary>
 [ApiController]
-[Route("api/core/messaging")]
+[Route("api/v1/core/messaging")]
 [Authorize(Roles = "Admin")]
 public class MessagingController(IMessagingAdminService messaging) : ControllerBase
 {
