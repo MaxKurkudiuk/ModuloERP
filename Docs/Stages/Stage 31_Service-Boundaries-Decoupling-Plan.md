@@ -351,15 +351,23 @@ production-дельта готова до коміту 31.6.x). Деталі —
 
 ## 🧪 План тестів
 
-* [ ] `ArchitectureTests`: усі правила Кроку 5 зелені.
-* [ ] `FinanceSalesDecouplingTests`:
-  * оплата інвойсу → подія `InvoicePaidIntegrationEvent` → `Order.PaymentStatus = Paid` (після обробки) → `PaymentStatusChangedIntegrationEvent`;
-  * сторно → `Unpaid`; повторна подія не змінює стан;
-  * `FiscalService` і `InvoiceService` не залежать від `ISalesService`/`SalesDbContext`; `FiscalService` працює з Finance-проєкцією/контрактом.
-* [ ] `AnalyticsReadModelTests`: KPI/low-stock рахуються лише з проєкцій; rebuild/reconciliation не читають чужі DbContext-и; після `rebuild` цифри збігаються з еталоном.
-* [ ] `CatalogContractTests`: `ICatalogReader` повертає актуальні name/price; `ItemSnapshot`/проєкція оновлюється `ItemChangedIntegrationEvent`; HTTP-реалізація коректно деградує при таймауті; Inventory/Sales/Purchasing не інжектять `CoreDbContext`.
-* [ ] `ResidualBoundaryTests`: CRM reconciliation/metrics працюють без `SalesDbContext`/`Sales.Entities`; події Delivery оновлюють замовлення в Sales без `ISalesService`; Purchasing будує склади/залишки з подій Inventory без `InventoryDbContext`.
-* [ ] Регресія: усі наявні інтеграційні тести зелені після прибирання прямих залежностей.
+* [x] `ArchitectureTests`: усі правила Кроку 5 зелені.
+  * **2026-12-25 (аудит покриття):** `ERP.ArchitectureTests` — 96/96 green (5 правил Кроку 5 + bonus csproj-пінінг ADR 0001, 31.5.2); CI fail-fast-крок ПЕРЕД integration (31.5.3); metadata-only, без Docker.
+* [x] `FinanceSalesDecouplingTests`:
+  * [x] оплата інвойсу → подія `InvoicePaidIntegrationEvent` → `Order.PaymentStatus = Paid` (після обробки) → `PaymentStatusChangedIntegrationEvent`;
+  * [x] сторно → `Unpaid`; повторна подія не змінює стан;
+  * [x] `FiscalService` і `InvoiceService` не залежать від `ISalesService`/`SalesDbContext`; `FiscalService` працює з Finance-проєкцією/контрактом.
+  * **2026-12-25 (аудит покриття):** клас існує — 7 тестів (FinanceSalesDecouplingTests.cs). Оплата→подія→Paid→republish: `PayInvoice_JournalsInvoicePaid_AndFlagsSyncPending` (:160) + `InvoicePaid_ConsumerAppliesPaid_AndRepublishesChanged` (:246); сторно→Unpaid, повторна подія — state-based no-op: `InvoiceVoided_Consumer_MapsToUnpaid` (:327) + `InvoicePaid_Redelivery_IsStateBasedNoOp_NoDuplicateRepublish` (:275).
+  * **2026-12-25 (аудит покриття):** незалежність Fiscal/Invoice — структурно enforced rules 1+2 (Finance↛Sales reference; Finance.Services↛SalesDbContext/ERP.Core.Data; 96/96 green); поведінково: `FinanceConsumerTests.OrderCommitted_ConsumerCreatesInvoice_RepeatedCallSkips` (CommittedOrders-проєкція) + `FiscalReceiptTests.IssueOnPaid_CreatesSentReceipt` + `FinanceConsumerTests.OrderStatusChanged_Paid_IssuesFiscalReceipt`.
+* [x] `AnalyticsReadModelTests`: KPI/low-stock рахуються лише з проєкцій; rebuild/reconciliation не читають чужі DbContext-и; після `rebuild` цифри збігаються з еталоном.
+  * **2026-12-25 (аудит покриття):** класу з таким іменем немає — покриття розподілене. KPI/low-stock лише з проєкцій: `AnalyticsLowStockTests` (GetLowStock_ReturnsThinnestFirstWithJoinedNames, GetLowStock_RespectsCustomThreshold) + `ReadModelQueryTests` + rule 2 (Analytics.Services↛чужий .Data; Крок 3 — журнал через IIntegrationEventJournal, read-joins у чужі схеми заборонені). Rebuild/reconcile без чужих DbContext: `ReadModelRebuildTests` + `ReadModelReconciliationTests` (Reconcile_RepairsDeletedAndTamperedRowsWithoutTouchingSources тощо) + rule 2; після rebuild цифри з еталоном: `RebuildAll_RestoresReadModelsFromJournal`, `Rebuild_ReplaysSeededJournalRows_IntoReadModels`, `RebuildAll_Twice_IsIdempotent`.
+* [x] `CatalogContractTests`: `ICatalogReader` повертає актуальні name/price; `ItemSnapshot`/проєкція оновлюється `ItemChangedIntegrationEvent`; HTTP-реалізація коректно деградує при таймауті; Inventory/Sales/Purchasing не інжектять `CoreDbContext`.
+  * **2026-12-25 (аудит покриття):** фактичний клас — `ReadContractTests` (планове ім'я CatalogContractTests): `CatalogReader_ReturnsSnapshot_ForKnownItem_NullForUnknown` (актуальні name/price — live-читання через CoreCatalogReader) + `OrderReader_ReturnsSnapshot_ForKnownOrder_NullForUnknown` + `InventoryReader_ReturnsWarehouseAndStockSnapshots_AbsoluteQuantities`. «ItemSnapshot/проєкція оновлюється ItemChangedIntegrationEvent»: `AnalyticsConsumerTests.ItemChanged_ConsumerProjectsThePayloadNotTheCatalog` (:58 — ItemReadModels ← payload події, каталог ніколи не перечитується); module-local ItemSnapshot-проєкції немає — відхилення D2' (Крок 4), снапшот = live-читання контракту. «Не інжектять CoreDbContext» — rule 2 (enforced, green).
+    * **HTTP-деградація при таймауті — N/A до Stage 32/34:** `HttpCatalogReader` + Polly ще не існують (зараз лише in-process `CoreCatalogReader`); покриття буде разом з HTTP-клієнтами (Крок 4 :203/:252).
+* [x] `ResidualBoundaryTests`: CRM reconciliation/metrics працюють без `SalesDbContext`/`Sales.Entities`; події Delivery оновлюють замовлення в Sales без `ISalesService`; Purchasing будує склади/залишки з подій Inventory без `InventoryDbContext`.
+  * **2026-12-25 (аудит покриття):** класу з таким іменем немає. CRM без SalesDbContext/Sales.Entities: `CrmReconciliationTests` (5 тестів: Reconcile_CreatesMissingProjection_AndRecalculatesMetrics, Reconcile_ReportsPointsDiscrepancy_WithoutTouchingLedger, Reconcile_CommittedOnlyFact_DoesNotRollBackPaidProjection, Reconcile_TransitionFact_CorrectsStaleProjection, Reconcile_AsManager_Returns403) + `CrmMetricsTests` (8) + rules 1+2 (CRM↛Sales, Крок 4). Delivery-події оновлюють замовлення без ISalesService: `DeliverySalesMirrorTests` (8 тестів: ShipmentSynced_ConsumerAppliesMirrorFields_ToOrder, ShipmentDelivered_ConsumerShipsThePaidOrder, redelivery/missing-order но-op-патерни) + rule 1. Purchasing будує склади/залишки — відхилення D5' (Крок 4): замість подій/проєкції read-контракт `IInventoryReader` (`ReadContractTests.InventoryReader_ReturnsWarehouseAndStockSnapshots_AbsoluteQuantities`) + rule 1 (Purchasing↛Inventory); формулювання плану («із подій Inventory») передувало D5'.
+* [x] Регресія: усі наявні інтеграційні тести зелені після прибирання прямих залежностей.
+  * **2026-12-25 (аудит покриття):** повний сют `ERP.IntegrationTests` — 444/444 green (2026-12-25, після Кроків 5-6; 425 існуючих + 19 нових (versioning/correlation)); `ERP.ArchitectureTests` 96/96; білд 0/0.
 
 ---
 

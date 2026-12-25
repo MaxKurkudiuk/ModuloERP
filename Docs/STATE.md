@@ -83,6 +83,13 @@ Pending obligations: Stage 33 (Sales service + saga) carries Stage 30 D5 Phase 2
 оплати при скасуванні буде невидимий.
 The frontend-wide `erp-* styling refactor is documented further down.
 
+«План тестів» Stage 31 закрито 2026-12-25 (аудит покриття; uncommitted — підготовлено
+як `31.6.9`): zero gaps — усі 6 чекбоксів `[x]` + мапа планових імен класів →
+фактичних тестових класів у нотатках плану; 1 підпункт deferred до Stage 32/34 —
+HTTP-деградація `ICatalogReader` при таймауті; нових тестів не знадобилось.
+Деталі — секція «План тестів» плану Stage 31 + підрозділ «План тестів — аудит
+покриття» нижче.
+
 ## Stage 31 — Service boundaries & decoupling
 
 ### Крок 1 — Context map і ADR (2026-12-22; committed 31.1)
@@ -548,6 +555,16 @@ The frontend-wide `erp-* styling refactor is documented further down.
   ARCHITECTURE-синк, ручний E2E ×5, ng test/build) і «Критерії готовності».
   Крок 6 — останній numbered-крок Stage 31: Крок 7 як окремого numbered-кроку
   у плана немає.
+
+### План тестів — аудит покриття (2026-12-25; підготовлено як 31.6.9)
+
+- Усі 6 чекбоксів секції «План тестів» `[x]`, zero gaps — покриття розподілене
+  між наявними тестовими класами; мапа планових імен → фактичних є в
+  per-checkbox-нотатках плану (тут не дублюю).
+- 1 підпункт deferred до Stage 32/34 — HTTP-деградація `ICatalogReader` при
+  таймауті (`HttpCatalogReader` + Polly ще не існують); нових тестів не
+  знадобилось. Числа — з верифікацій Кроків 5-6: arch 96/96, integration
+  444/444, білд 0/0.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 
