@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using ERP.Modules.Sales.Entities;
+using ERP.Modules.CRM.Entities;
 
 namespace ERP.IntegrationTests;
 
@@ -20,7 +20,7 @@ public class CrmMetricsTests(TestFixture fixture)
     {
         var client = await AdminClientAsync();
         var customerId = await _fixture.CreateCustomerAsync($"Пайплайн {Guid.NewGuid():N}");
-        await _fixture.SeedCustomerOrderAsync(customerId, 5_000m, OrderStatus.Pending);
+        await _fixture.SeedCustomerOrderAsync(customerId, 5_000m, CustomerOrderStatus.Pending);
 
         await RecalculateAsync(client, customerId);
         var card = await GetCardAsync(client, customerId);
@@ -42,9 +42,9 @@ public class CrmMetricsTests(TestFixture fixture)
         var now = DateTime.UtcNow;
 
         await _fixture.SeedCustomerOrderAsync(
-            customerId, 10_000m, OrderStatus.Paid, revenueAt: now.AddDays(-30));
+            customerId, 10_000m, CustomerOrderStatus.Paid, revenueAt: now.AddDays(-30));
         await _fixture.SeedCustomerOrderAsync(
-            customerId, 5_000m, OrderStatus.Shipped, revenueAt: now.AddDays(-10));
+            customerId, 5_000m, CustomerOrderStatus.Shipped, revenueAt: now.AddDays(-10));
 
         await RecalculateAsync(client, customerId);
         var card = await GetCardAsync(client, customerId);
@@ -72,7 +72,7 @@ public class CrmMetricsTests(TestFixture fixture)
     {
         var client = await AdminClientAsync();
         var customerId = await _fixture.CreateCustomerAsync($"Скасовано {Guid.NewGuid():N}");
-        await _fixture.SeedCustomerOrderAsync(customerId, 99_999m, OrderStatus.Cancelled);
+        await _fixture.SeedCustomerOrderAsync(customerId, 99_999m, CustomerOrderStatus.Cancelled);
 
         await RecalculateAsync(client, customerId);
         var card = await GetCardAsync(client, customerId);
@@ -102,7 +102,7 @@ public class CrmMetricsTests(TestFixture fixture)
         for (var i = 0; i < orders; i++)
         {
             await _fixture.SeedCustomerOrderAsync(
-                customerId, amount, OrderStatus.Paid, revenueAt: revenueAt);
+                customerId, amount, CustomerOrderStatus.Paid, revenueAt: revenueAt);
         }
 
         await RecalculateAsync(client, customerId);
@@ -121,7 +121,7 @@ public class CrmMetricsTests(TestFixture fixture)
         var client = await AdminClientAsync();
         var customerId = await _fixture.CreateCustomerAsync($"Tier {Guid.NewGuid():N}");
         await _fixture.SeedCustomerOrderAsync(
-            customerId, ltv, OrderStatus.Paid, revenueAt: DateTime.UtcNow.AddDays(-5));
+            customerId, ltv, CustomerOrderStatus.Paid, revenueAt: DateTime.UtcNow.AddDays(-5));
 
         await RecalculateAsync(client, customerId);
         var card = await GetCardAsync(client, customerId);

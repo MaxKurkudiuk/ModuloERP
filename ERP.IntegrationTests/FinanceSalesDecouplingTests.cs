@@ -2,11 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Contracts.Common;
+using ERP.Contracts.Core;
 using ERP.Contracts.Finance;
 using ERP.Contracts.Sales;
 using ERP.Core.Contracts;
 using ERP.Core.Data;
 using ERP.Core.Messaging;
+using ERP.Core.Services;
 using ERP.Modules.Finance.Data;
 using ERP.Modules.Sales.Consumers;
 using ERP.Modules.Sales.Data;
@@ -110,6 +112,10 @@ public class FinanceSalesDecouplingTests(TestFixture fixture)
             {
                 s.AddDbContext<SalesDbContext>(o => o.UseNpgsql(_fixture.ConnectionString));
                 s.AddDbContext<CoreDbContext>(o => o.UseNpgsql(_fixture.ConnectionString));
+                // Stage 31 Крок 4: SalesService reads catalog prices/names
+                // through the read contract instead of CoreDbContext — the
+                // harness needs the in-process reader over the shared DB.
+                s.AddScoped<ICatalogReader, CoreCatalogReader>();
                 s.AddScoped<ICustomerDirectory, UnusableCustomerDirectory>();
                 s.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(
                     typeof(ERP.Modules.Sales.AssemblyMarker).Assembly));

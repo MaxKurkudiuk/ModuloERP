@@ -387,12 +387,14 @@ public class TestFixture : IAsyncLifetime
     /// Seeds a CRM <c>CustomerOrder</c> projection directly (Stage 21, Step 5
     /// metrics tests). Bypasses the event handlers so LTV/RFM thresholds can be
     /// pinned without creating real orders; <c>OrderId</c> uses a high synthetic
-    /// range so it never collides with a real sales order.
+    /// range so it never collides with a real sales order. Stage 31 Крок 4: the
+    /// status is the CRM-owned <see cref="CustomerOrderStatus"/> enum (member
+    /// names identical to the Sales statuses, stored as string).
     /// </summary>
     public async Task<int> SeedCustomerOrderAsync(
         int customerId,
         decimal totalAmount,
-        OrderStatus status = OrderStatus.Paid,
+        CustomerOrderStatus status = CustomerOrderStatus.Paid,
         DateTime? revenueAt = null,
         DateTime? orderedAt = null,
         int pointsRedeemed = 0)
@@ -408,10 +410,10 @@ public class TestFixture : IAsyncLifetime
             TotalAmount = totalAmount,
             Status = status,
             OrderedAt = orderedAt ?? now,
-            RevenueAt = status is OrderStatus.Paid or OrderStatus.Shipped
+            RevenueAt = status is CustomerOrderStatus.Paid or CustomerOrderStatus.Shipped
                 ? revenueAt ?? now
                 : null,
-            CancelledAt = status == OrderStatus.Cancelled ? now : null,
+            CancelledAt = status == CustomerOrderStatus.Cancelled ? now : null,
             PointsRedeemed = pointsRedeemed,
             CreatedAt = now,
             UpdatedAt = now,

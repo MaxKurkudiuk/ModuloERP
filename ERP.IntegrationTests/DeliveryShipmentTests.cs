@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Contracts.Delivery;
 using ERP.Modules.Delivery.Data;
 using ERP.Modules.Delivery.Entities;
 using ERP.Modules.Delivery.Enums;
@@ -16,6 +17,10 @@ namespace ERP.IntegrationTests;
 // Nova Poshta / Ukrposhta APIs), idempotency, filters and error mapping.
 // Delta-based assertions on the shared container; NP-/UK- prefixes come from
 // the stub's generated document numbers.
+// Stage 31 Крок 4: the order mirror is no longer a synchronous Sales call —
+// the shipment commits first and the fact rides the journal (post-commit
+// ShipmentSyncedIntegrationEvent); the InProcess drain feeds it to the Sales
+// handler, so the mirror assertions below hold with the mirror applied.
 [Collection("integration")]
 public class DeliveryShipmentTests(TestFixture fixture)
 {
@@ -88,6 +93,18 @@ public class DeliveryShipmentTests(TestFixture fixture)
         Assert.Equal(DeliveryStatus.Created, order.DeliveryStatus);
         // ShippedAt belongs to Крок 4's Shipped transition, not to ТТН creation.
         Assert.Null(order.ShippedAt);
+
+        // Stage 31 Крок 4: the mirror fact is journaled post-commit with the
+        // exact shipment payload — the contract row the InProcess drain feeds
+        // to the Sales handler above. Filtered by this test's own OrderId:
+        // the shared container also carries other tests' journal rows.
+        var synced = await MessagingTestSupport.LoadJournaledContractsAsync<ShipmentSyncedIntegrationEvent>(
+            _fixture.Factory);
+        var journalRow = Assert.Single(synced, e => e.OrderId == orderId);
+        Assert.Equal(trackingNumber, journalRow.TrackingNumber);
+        Assert.Equal(providerId, journalRow.ProviderId);
+        Assert.Equal(120m, journalRow.DeliveryCost);
+        Assert.Equal("Created", journalRow.DeliveryStatus);
     }
 
     [Fact]

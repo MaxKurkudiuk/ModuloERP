@@ -5,6 +5,7 @@ using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Core.Events;
 using ERP.Modules.CRM.Data;
+using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
 using ERP.Modules.Finance.Services;
 using ERP.Modules.Sales.Entities;
@@ -43,7 +44,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
         var projection = await db.CustomerOrders.AsNoTracking()
             .SingleAsync(o => o.OrderId == orderId);
-        Assert.Equal(OrderStatus.Pending, projection.Status);
+        Assert.Equal(CustomerOrderStatus.Pending, projection.Status);
         // TotalAmount is the payable total: 300 − 60 points (1 UAH per point).
         Assert.Equal(240m, projection.TotalAmount);
         Assert.Equal(60, projection.PointsRedeemed);
@@ -91,7 +92,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, projection.Status);
             Assert.NotNull(projection.RevenueAt);
             Assert.Equal(3, projection.PointsEarned);
         }
@@ -111,7 +112,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Shipped, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Shipped, projection.Status);
         }
 
         var card = await GetCardAsync(client, customerId);
@@ -148,7 +149,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
         var projection = await db.CustomerOrders.AsNoTracking()
             .SingleAsync(o => o.OrderId == orderId);
-        Assert.Equal(OrderStatus.Cancelled, projection.Status);
+        Assert.Equal(CustomerOrderStatus.Cancelled, projection.Status);
         Assert.NotNull(projection.CancelledAt);
 
         var card = await GetCardAsync(client, customerId);
@@ -297,7 +298,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
             var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, projection.Status);
             Assert.NotNull(projection.RevenueAt);
 
             var earned = await db.LoyaltyTransactions.AsNoTracking()
