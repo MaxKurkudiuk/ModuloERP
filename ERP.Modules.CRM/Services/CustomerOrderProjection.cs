@@ -1,6 +1,5 @@
 using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
-using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERP.Modules.CRM.Services;
@@ -36,7 +35,7 @@ public class CustomerOrderProjection(CrmDbContext crmDb) : ICustomerOrderProject
             OrderId = orderId,
             CustomerId = customerId,
             TotalAmount = totalAmount,
-            Status = OrderStatus.Pending,
+            Status = CustomerOrderStatus.Pending,
             OrderedAt = EnsureUtc(orderedAt),
             PointsRedeemed = pointsRedeemed,
             CreatedAt = now,

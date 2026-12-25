@@ -1,5 +1,5 @@
 using ERP.Modules.CRM.Data;
-using ERP.Modules.Sales.Entities;
+using ERP.Modules.CRM.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -54,7 +54,7 @@ public class OrderEventService(
         // amount actually reserved so a later restore returns the same value.
         // Skip entirely when a status event already cancelled the order (and
         // therefore already released any reservation).
-        if (order.Status != OrderStatus.Cancelled)
+        if (order.Status != CustomerOrderStatus.Cancelled)
         {
             var redeemed = await _loyalty.RedeemForOrderAsync(
                 id, orderId, pointsRedeemed, cancellationToken);
@@ -86,7 +86,7 @@ public class OrderEventService(
             return;
         }
 
-        if (!Enum.TryParse<OrderStatus>(newStatusName, ignoreCase: true, out var newStatus))
+        if (!Enum.TryParse<CustomerOrderStatus>(newStatusName, ignoreCase: true, out var newStatus))
         {
             _logger.LogWarning(
                 "Unknown order status '{Status}' in the CRM order status projection for order {OrderId}; ignoring.",
@@ -110,7 +110,7 @@ public class OrderEventService(
 
         if (previous != newStatus)
         {
-            if (newStatus == OrderStatus.Cancelled)
+            if (newStatus == CustomerOrderStatus.Cancelled)
             {
                 if (order.CancelledAt is null)
                 {
@@ -127,7 +127,7 @@ public class OrderEventService(
 
                 changed = true;
             }
-            else if (newStatus is OrderStatus.Paid or OrderStatus.Shipped)
+            else if (newStatus is CustomerOrderStatus.Paid or CustomerOrderStatus.Shipped)
             {
                 if (order.RevenueAt is null)
                 {
@@ -136,7 +136,7 @@ public class OrderEventService(
 
                 // Earn once, on the first move out of Pending. Paid → Shipped
                 // must not pay again.
-                if (previous == OrderStatus.Pending)
+                if (previous == CustomerOrderStatus.Pending)
                 {
                     var earned = await _loyalty.EarnForOrderAsync(
                         id, orderId, order.TotalAmount, cancellationToken);
@@ -157,7 +157,7 @@ public class OrderEventService(
         // but never for a cancelled order: that would debit points for an
         // order whose checkout will not be delivered. Idempotent either way,
         // so a replay is still a no-op.
-        if (order.Status != OrderStatus.Cancelled)
+        if (order.Status != CustomerOrderStatus.Cancelled)
         {
             var redeemed = await _loyalty.RedeemForOrderAsync(
                 id, orderId, pointsRedeemed, cancellationToken);

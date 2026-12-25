@@ -2,7 +2,6 @@ using ERP.Modules.CRM.Data;
 using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
 using ERP.Modules.CRM.Options;
-using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -50,12 +49,12 @@ public class CustomerMetricsService(CrmDbContext crmDb, ILogger<CustomerMetricsS
             }
 
             var revenue = orders
-                .Where(o => o.Status is OrderStatus.Paid or OrderStatus.Shipped)
+                .Where(o => o.Status is CustomerOrderStatus.Paid or CustomerOrderStatus.Shipped)
                 .ToList();
 
             var totalSpent = revenue.Sum(o => o.TotalAmount);
             var pipeline = orders
-                .Where(o => o.Status == OrderStatus.Pending)
+                .Where(o => o.Status == CustomerOrderStatus.Pending)
                 .Sum(o => o.TotalAmount);
             var firstOrderAt = revenue.Min(o => o.RevenueAt);
             var lastOrderAt = revenue.Max(o => o.RevenueAt);
