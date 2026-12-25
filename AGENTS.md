@@ -22,14 +22,21 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only `analytics`
   schema; since Stage 31 Крок 3 no foreign DbContext references — rebuild/reconcile
   replay the Stage 23 journal through `IIntegrationEventJournal`).
+- Since Stage 31 Крок 4 **no module references another module**: CRM, Delivery and
+  Purchasing dropped their Sales/Inventory project references. Cross-module reads go
+  through in-process read contracts declared in `ERP.Contracts` (`ICatalogReader` →
+  `ERP.Core`, `IOrderReader` → Sales, `IInventoryReader` → Inventory; HTTP swap is
+  Stage 32/34). CRM reconcile replays the Stage 23 journal; Delivery mirrors
+  shipments through post-commit facts (see Event flow).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a
   shared Testcontainers PostgreSQL container.
 - The solution is `ModuloERP.slnx`, not a `.sln`.
 
 Cross-schema references (`ItemId`, `OrderId`, etc.) are plain integers; do not add FKs
-between module schemas. Cross-module side effects generally flow through MediatR events,
-but read-only cross-context queries are normal (`AnalyticsService`). Since Stage 31
-Крок 2 (ADR 0003) Finance no longer references Sales: invoice payment facts travel as
+between module schemas. Cross-module side effects flow through MediatR events or
+integration-event contracts; since Stage 31 Крок 4 cross-module reads go through the
+read contracts above, never through a foreign DbContext. Since Stage 31 Крок 2 (ADR
+0003) Finance no longer references Sales: invoice payment facts travel as
 `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` (Sales consumers apply
 them), and Finance keeps its own `CommittedOrders` projection instead of reading
 `sales."Orders"`.
@@ -129,6 +136,20 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   for Finance. Failures are logged, not returned to the client; missing invoices can be
   regenerated with `POST /api/finance/invoices/sync`. Invoice creation is idempotent per
   order, and cancelling an order does not automatically void its invoice.
+- Delivery mirrors shipments onto orders through post-commit facts
+  (`ShipmentSyncedIntegrationEvent` / `ShipmentDeliveredIntegrationEvent`, Stage 31
+  Крок 4): bus consumers apply them (Dual/Broker), the integration-event bridge feeds
+  the MediatR handlers in Sales (InProcess and the Dual MediatR half) — Dual runs both
+  halves idempotently (absolute field write + same-status no-op). A failing publish
+  never fails the sync response; the delivery `/sync` sweep republishes non-terminal
+  shipments. The Shipped transition guard and the `ShippedAt` stamp stay in Sales'
+  `UpdateOrderStatusAsync`.
+- CRM reconcile (`POST /api/crm/customers/reconcile`) replays the Stage 23 journal
+  into `CustomerOrders` (two disjoint passes: committed facts, then status
+  transitions); it never writes loyalty rows — discrepancies are reported for a
+  manual adjustment. An existing projection's status is only rewritten when the
+  journal carried a transition fact for that order (a committed-only fold must not
+  roll a live-applied status back).
 - A new `INotificationHandler` is only discovered if its assembly is registered in
   `ConfigureMediatR` (`ERP.API/Extensions/MediatRExtension.cs`). New modules need an
   `AssemblyMarker` class for this.
@@ -160,8 +181,15 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   self-registered test users are approved through `ActivateUserAsync`, not an admin UI.
 - Delegate writing new HTTP integration tests or colocated Vitest specs to the
   `test-writer` subagent; it follows these isolation rules and edits only test files.
+- The shared fixture runs `Messaging:Mode=InProcess` with the bus disabled: MassTransit
+  consumers never run there — contract facts are applied through the journal drain →
+  `IntegrationEventBridge` → MediatR handlers (a bridge counterpart is why
+  `StockMovementRecordedEvent`/`ShipmentSyncedEvent`/`ShipmentDeliveredEvent` exist).
+  Bus-only facts without a bridge counterpart stay pending in the shared suite;
+  consumer logic itself is covered by `ConsumerHarnessSupport` harness tests
+  (in-memory MassTransit, no broker).
 - Stages 1–30 are implemented (Stage 30 merged via PR #20) and Stage 31 is in
-  progress — Крок 1–3 complete, Крок 4+ are plans; Stages 32–38 in `Docs/Stages`
+  progress — Крок 1–4 complete, Крок 5+ are plans; Stages 32–38 in `Docs/Stages`
   are future plans, not implemented behavior.
 
 ## Frontend
