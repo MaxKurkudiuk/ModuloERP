@@ -20,11 +20,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
-    <!-- Read-only: purchasing validates warehouses/stock but never writes to inventory. -->
-    <ProjectReference Include="..\ERP.Modules.Inventory\ERP.Modules.Inventory.csproj" />
     <!-- Stage 30 Крок 6: PurchaseOrderService publishes the received fact as
          a contract; keep the direct reference explicit (ERP.Contracts stays
          dependency-free). -->
+    <!-- Stage 31 Крок 4: the Inventory reference is gone — warehouse/stock
+         reads go through IInventoryReader (in-process until Stage 32/34). -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
   </ItemGroup>
 

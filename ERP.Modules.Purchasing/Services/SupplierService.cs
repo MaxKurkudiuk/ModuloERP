@@ -1,4 +1,4 @@
-using ERP.Core.Data;
+using ERP.Contracts.Core;
 using ERP.Modules.Purchasing.Constants;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Purchasing.DTOs;
@@ -9,13 +9,14 @@ namespace ERP.Modules.Purchasing.Services;
 
 /// <summary>
 /// Supplier directory and price lists (Stage 20).
-/// Core is read-only here: catalog codes/names are joined for display and item
-/// ids are validated, but nothing is ever written to core."Items".
+/// The catalog is read-only here through <see cref="ICatalogReader"/> (Stage 31
+/// Крок 4): codes/names are joined for display and item ids are validated, but
+/// nothing is ever written to core."Items".
 /// </summary>
-public class SupplierService(PurchasingDbContext purchasingDb, CoreDbContext coreDb) : ISupplierService
+public class SupplierService(PurchasingDbContext purchasingDb, ICatalogReader catalog) : ISupplierService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly ICatalogReader _catalog = catalog;
 
     public async Task<PagedResult<SupplierDto>> GetSuppliersAsync(SupplierQuery query)
     {
@@ -233,8 +234,8 @@ public class SupplierService(PurchasingDbContext purchasingDb, CoreDbContext cor
             .FirstOrDefaultAsync(s => s.Id == supplierId)
             ?? throw new KeyNotFoundException($"Постачальника з Id={supplierId} не знайдено.");
 
-        // ItemId is a logical reference to core."Items"; validate it exists.
-        var itemExists = await _coreDb.Items.AnyAsync(i => i.Id == itemId);
+        // ItemId is a logical reference to the catalog; validate it exists.
+        var itemExists = await _catalog.GetItemAsync(itemId) is not null;
         if (!itemExists)
         {
             throw new KeyNotFoundException($"Товар з Id={itemId} не знайдено в каталозі.");
@@ -290,28 +291,21 @@ public class SupplierService(PurchasingDbContext purchasingDb, CoreDbContext cor
         var list = rows.ToList();
         var itemIds = list.Select(r => r.ItemId).Distinct().ToList();
 
-        Dictionary<int, (string Code, string Name)> catalog;
-        if (itemIds.Count == 0)
+        // Stage 31 Крок 4: catalog codes/names through the read contract.
+        Dictionary<int, CatalogItemSnapshot> items = new();
+        if (itemIds.Count > 0)
         {
-            catalog = new();
-        }
-        else
-        {
-            catalog = await _coreDb.Items
-                .AsNoTracking()
-                .Where(i => itemIds.Contains(i.Id))
-                .Select(i => new { i.Id, i.Code, i.Name })
-                .ToDictionaryAsync(i => i.Id, i => (i.Code, i.Name));
+            items = (await _catalog.GetItemsAsync(itemIds)).ToDictionary(i => i.Id);
         }
 
         return list.Select(row =>
         {
-            var found = catalog.TryGetValue(row.ItemId, out var info);
+            items.TryGetValue(row.ItemId, out var info);
             return new SupplierItemDto
             {
                 ItemId = row.ItemId,
-                ItemCode = found ? info.Code : "—",
-                ItemName = found ? info.Name : "—",
+                ItemCode = info?.Code ?? "—",
+                ItemName = info?.Name ?? "—",
                 UnitCost = row.UnitCost,
                 Currency = row.Currency,
                 MinOrderQuantity = row.MinOrderQuantity,

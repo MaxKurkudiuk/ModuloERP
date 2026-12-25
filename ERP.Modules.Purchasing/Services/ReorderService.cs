@@ -1,5 +1,5 @@
-using ERP.Core.Data;
-using ERP.Modules.Inventory.Data;
+using ERP.Contracts.Core;
+using ERP.Contracts.Inventory;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Purchasing.DTOs;
 using ERP.Modules.Purchasing.Entities;
@@ -10,18 +10,19 @@ namespace ERP.Modules.Purchasing.Services;
 
 /// <summary>
 /// Reorder points and automatic Draft orders (Stage 20.5).
-/// Stock is read from inventory.Stocks (the same read model Analytics uses) —
-/// Purchasing never writes to Inventory. Cross-schema ids stay logical.
+/// Stock and warehouse names are read through the <see cref="IInventoryReader"/>
+/// contract (Stage 31 Крок 4) — Purchasing never writes to Inventory and no
+/// longer references its DbContext. Cross-schema ids stay logical.
 /// </summary>
 public class ReorderService(
     PurchasingDbContext purchasingDb,
-    InventoryDbContext inventoryDb,
-    CoreDbContext coreDb,
+    IInventoryReader inventory,
+    ICatalogReader catalog,
     IPurchaseOrderService purchaseOrders) : IReorderService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
-    private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly IInventoryReader _inventory = inventory;
+    private readonly ICatalogReader _catalog = catalog;
     private readonly IPurchaseOrderService _purchaseOrders = purchaseOrders;
 
     // Reasons are plain strings: the UI renders them as-is and a numeric enum
@@ -239,16 +240,11 @@ public class ReorderService(
         var itemIds = rules.Select(r => r.ItemId).Distinct().ToList();
         var supplierIds = rules.Select(r => r.SupplierId).Distinct().ToList();
 
-        var warehouses = await _inventoryDb.Warehouses
-            .AsNoTracking()
-            .Where(w => warehouseIds.Contains(w.Id))
-            .ToDictionaryAsync(w => w.Id, w => w.Name);
-
-        var items = await _coreDb.Items
-            .AsNoTracking()
-            .Where(i => itemIds.Contains(i.Id))
-            .Select(i => new { i.Id, i.Code, i.Name })
-            .ToDictionaryAsync(i => i.Id, i => (i.Code, i.Name));
+        // Stage 31 Крок 4: warehouse names and catalog codes/names through
+        // the read contracts.
+        var warehouses = (await _inventory.GetWarehousesAsync(warehouseIds))
+            .ToDictionary(w => w.WarehouseId, w => w.Name);
+        var items = (await _catalog.GetItemsAsync(itemIds)).ToDictionary(i => i.Id);
 
         var suppliers = await _purchasingDb.Suppliers
             .AsNoTracking()
@@ -267,8 +263,8 @@ public class ReorderService(
                 WarehouseId = rule.WarehouseId,
                 WarehouseName = warehouseName ?? "—",
                 ItemId = rule.ItemId,
-                ItemCode = item.Code ?? "—",
-                ItemName = item.Name ?? "—",
+                ItemCode = item?.Code ?? "—",
+                ItemName = item?.Name ?? "—",
                 SupplierId = rule.SupplierId,
                 SupplierName = supplierName ?? "—",
                 MinQuantity = rule.MinQuantity,
@@ -303,16 +299,10 @@ public class ReorderService(
         var itemIds = rules.Select(r => r.ItemId).Distinct().ToList();
         var supplierIds = rules.Select(r => r.SupplierId).Distinct().ToList();
 
-        var warehouses = await _inventoryDb.Warehouses
-            .AsNoTracking()
-            .Where(w => warehouseIds.Contains(w.Id))
-            .ToDictionaryAsync(w => w.Id, w => w.Name);
+        var warehouses = (await _inventory.GetWarehousesAsync(warehouseIds))
+            .ToDictionary(w => w.WarehouseId, w => w.Name);
 
-        var items = await _coreDb.Items
-            .AsNoTracking()
-            .Where(i => itemIds.Contains(i.Id))
-            .Select(i => new { i.Id, i.Code, i.Name })
-            .ToDictionaryAsync(i => i.Id, i => (i.Code, i.Name));
+        var items = (await _catalog.GetItemsAsync(itemIds)).ToDictionary(i => i.Id);
 
         var suppliers = await _purchasingDb.Suppliers
             .AsNoTracking()
@@ -328,10 +318,8 @@ public class ReorderService(
                 && itemIds.Contains(p.ItemId))
             .ToDictionaryAsync(p => (p.SupplierId, p.ItemId));
 
-        var stockRows = await _inventoryDb.Stocks
-            .AsNoTracking()
-            .Where(s => warehouseIds.Contains(s.WarehouseId) && itemIds.Contains(s.ItemId))
-            .ToDictionaryAsync(s => (s.WarehouseId, s.ItemId), s => s.Quantity);
+        var stockRows = (await _inventory.GetStockAsync(warehouseIds, itemIds))
+            .ToDictionary(s => (s.WarehouseId, s.ItemId), s => s.Quantity);
 
         // A Draft/Ordered line for the same (warehouse, item) blocks a new draft.
         var openPairs = await _purchasingDb.PurchaseOrderItems
@@ -365,8 +353,8 @@ public class ReorderService(
             return new RuleContext(
                 rule,
                 warehouseName ?? "—",
-                item.Code ?? "—",
-                item.Name ?? "—",
+                item?.Code ?? "—",
+                item?.Name ?? "—",
                 supplier?.Name ?? "—",
                 currentQuantity,
                 price,
@@ -433,13 +421,13 @@ public class ReorderService(
     /// </summary>
     private async Task EnsureRuleTargetsAsync(SaveReorderRuleDto dto)
     {
-        var warehouseExists = await _inventoryDb.Warehouses.AnyAsync(w => w.Id == dto.WarehouseId);
+        var warehouseExists = (await _inventory.GetWarehousesAsync([dto.WarehouseId])).Count > 0;
         if (!warehouseExists)
         {
             throw new KeyNotFoundException($"Склад з Id={dto.WarehouseId} не знайдено.");
         }
 
-        var itemExists = await _coreDb.Items.AnyAsync(i => i.Id == dto.ItemId);
+        var itemExists = await _catalog.GetItemAsync(dto.ItemId) is not null;
         if (!itemExists)
         {
             throw new KeyNotFoundException($"Товар з Id={dto.ItemId} не знайдено в каталозі.");
