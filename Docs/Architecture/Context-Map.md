@@ -1,6 +1,6 @@
 # Context Map — ModuloERP
 
-**Status:** Stage 31 Крок 4 (2026-12-23). Living document — update after each
+**Status:** Stage 31 Крок 5 (2026-12-25). Living document — update after each
 decoupling step (Крок 2–5) and before the Stage 32 service split.
 **Related:** `Docs/ADR/0001-rabbitmq-masstransit.md`, `0002-database-per-service.md`,
 `0003-eventual-consistency-payment-status.md`, `0004-contracts-versioning.md`,
@@ -113,7 +113,8 @@ Supplementary patterns present in the codebase:
 
 Target rules for the decoupled system — every debt-table row is closed as of
 Stage 31 Крок 4 (2026-12-23): no module references another module; enforcement
-moves from convention to build at Крок 5 (architecture tests).
+moved from convention to build at Крок 5 (`ERP.ArchitectureTests` — 96
+metadata-only tests, CI fail-fast step).
 
 1. **No shared-database access across contexts.** A module reads/writes only
    its own schema. Cross-context identifiers are plain integers (`ItemId`,

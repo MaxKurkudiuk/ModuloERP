@@ -62,7 +62,7 @@ movements and CRM projections in `Dual` mode.
 
 ## Implementation notes (Stage 31 Крок 2, 2026-12-22)
 
-Facts as built (working tree; commits 31.2.x pending). The decision text
+Facts as built (committed as 31.2.1–31.2.9). The decision text
 above is the historical record — these notes capture where the
 implementation deviated and what the operational boundaries are.
 

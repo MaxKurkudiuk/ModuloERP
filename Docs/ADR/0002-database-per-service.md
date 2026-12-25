@@ -15,10 +15,12 @@ per-module schemas (`core`, `inventory`, `sales`, `finance`, `analytics`,
 
 The data model is already schema-separated — cross-context identifiers are
 plain integers and there are no cross-schema FKs — but **runtime coupling**
-remains: Analytics read-joins across schemas, Finance writes
-`sales."Orders"."PaymentStatus"` directly, Inventory/Sales read `core."Items"`
-through `CoreDbContext`. The Stage 32–38 roadmap turns each module into an
-independent service with its own database, an API gateway and an order saga.
+remained (as of Stage 31 Крок 1; all three listed couplings are closed by
+Крок 2–4 — see the Context-Map debt table): Analytics read-joins across
+schemas, Finance writes `sales."Orders"."PaymentStatus"` directly,
+Inventory/Sales read `core."Items"` through `CoreDbContext`. The Stage
+32–38 roadmap turns each module into an independent service with its own
+database, an API gateway and an order saga.
 A service cannot take ownership of a schema while other services still read
 and write it directly.
 
@@ -28,9 +30,10 @@ and write it directly.
    database owned by its service (Stage 32+). No other service touches that
    database — not even read-only.
 2. **Until the split (Stage 31):** one database, per-module schemas, and
-   strictly no cross-schema access at runtime. Enforcement moves from
-   convention to build: Крок 5 architecture tests (no foreign DbContext
-   references in Services, no `ModuleA → ModuleB` project references).
+   strictly no cross-schema access at runtime. Enforcement moved from
+   convention to build: the Крок 5 architecture tests (`ERP.ArchitectureTests`
+   — no foreign DbContext references in Services, no `ModuleA → ModuleB`
+   project references; landed 2026-12-25).
 3. **Cross-context data arrives through contracts:** events for effects
    (projections/read models filled by consumers) and, after Stage 32/34,
    synchronous read contracts over HTTP (`ICatalogReader`). Never a direct
@@ -47,7 +50,8 @@ and write it directly.
   independently; the schema is the public boundary.
 - Coupling becomes visible and compile/test-time enforceable instead of
   convention-only.
-- The Stage 32 gateway gets a clean «route → service» map (Крок 6).
+- The Stage 32 gateway gets a clean «route → service» map (Крок 6 — landed:
+  `Docs/Architecture/Api-Route-Ownership.md`).
 
 **Costs / risks**
 
