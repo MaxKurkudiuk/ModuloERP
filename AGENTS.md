@@ -30,6 +30,11 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   shipments through post-commit facts (see Event flow).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a
   shared Testcontainers PostgreSQL container.
+- `ERP.ArchitectureTests` — metadata-only architecture rules (Stage 31 Крок 5,
+  xUnit + NetArchTest.Rules): modules never reference each other, module Services
+  never touch a foreign DbContext, `ERP.Contracts` stays reference-free with every
+  event inheriting `IntegrationEvent`, controllers never touch module `.Data`.
+  Fast, no Docker required.
 - The solution is `ModuloERP.slnx`, not a `.sln`.
 
 Cross-schema references (`ItemId`, `OrderId`, etc.) are plain integers; do not add FKs
@@ -39,7 +44,9 @@ read contracts above, never through a foreign DbContext. Since Stage 31 Крок
 0003) Finance no longer references Sales: invoice payment facts travel as
 `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` (Sales consumers apply
 them), and Finance keeps its own `CommittedOrders` projection instead of reading
-`sales."Orders"`.
+`sales."Orders"`. Since Stage 31 Крок 5 `ERP.ArchitectureTests` enforces these
+boundaries: a new cross-module call goes only through `ERP.Contracts` + bus or
+HTTP client, never through a `ProjectReference` to a sibling module.
 
 ## Setup and run
 
@@ -94,6 +101,7 @@ applies there.
 
 ```bash
 # Stop any running ERP.API first on Windows: it locks DLLs and breaks the test build.
+dotnet test ERP.ArchitectureTests   # fast metadata rules — no Docker needed
 dotnet test ERP.IntegrationTests
 dotnet test ERP.IntegrationTests --filter FullyQualifiedName~FinanceInvoiceTests
 
@@ -104,7 +112,8 @@ npx ng test --watch=false --filter "OrderList"
 npx ng build
 ```
 
-Backend integration tests need Docker running. Frontend tests use Vitest through
+`ERP.ArchitectureTests` analyses assembly metadata only — no Docker. Backend
+integration tests need Docker running. Frontend tests use Vitest through
 `ng test` (not Karma). `.github/workflows/ci.yml` (Stage 29 Крок 4) runs build/test/
 docker-build on push and pull requests to `master`; there is still no lint script.
 Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or scripts.
