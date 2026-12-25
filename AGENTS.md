@@ -203,9 +203,9 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   Bus-only facts without a bridge counterpart stay pending in the shared suite;
   consumer logic itself is covered by `ConsumerHarnessSupport` harness tests
   (in-memory MassTransit, no broker).
-- Stages 1–30 are implemented (Stage 30 merged via PR #20) and Stage 31 is in
-  progress — Крок 1–4 complete, Крок 5+ are plans; Stages 32–38 in `Docs/Stages`
-  are future plans, not implemented behavior.
+- Stages 1–31 are implemented (Stage 30 merged via PR #20; Stage 31 closed
+  2026-12-25 — Крок 1–6 plus the stage-final docs/E2E verification); Stages
+  32–38 in `Docs/Stages` are future plans, not implemented behavior.
 
 ## Frontend
 

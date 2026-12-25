@@ -373,16 +373,19 @@ production-дельта готова до коміту 31.6.x). Деталі —
 
 ## 📚 Документація та фінальна верифікація
 
-* [ ] Оновити `README.md`: context map, правило «модулі не посилаються один на одного», нові події (включно з Delivery → Sales і Sales `PaymentStatusChanged`), `ICatalogReader` і контракти читання.
-* [ ] Оновити `Docs/Architecture/Context-Map.md` і ADR після фактичної реалізації (debt table → закриті пункти, нові контракти/події).
-* [ ] Оновити `ARCHITECTURE.md`: правило «модулі не посилаються один на одного» (arch-тести), Finance→Sales через події, Analytics — лише власні проєкції, каталог через `ICatalogReader`, CRM/Delivery/Purchasing — через контракти/проєкції, карта «маршрут → майбутній сервіс».
-* [ ] Ручний E2E:
+* [x] Оновити `README.md`: context map, правило «модулі не посилаються один на одного», нові події (включно з Delivery → Sales і Sales `PaymentStatusChanged`), `ICatalogReader` і контракти читання.
+* [x] Оновити `Docs/Architecture/Context-Map.md` і ADR після фактичної реалізації (debt table → закриті пункти, нові контракти/події).
+* [x] Оновити `ARCHITECTURE.md`: правило «модулі не посилаються один на одного» (arch-тести), Finance→Sales через події, Analytics — лише власні проєкції, каталог через `ICatalogReader`, CRM/Delivery/Purchasing — через контракти/проєкції, карта «маршрут → майбутній сервіс».
+  * **2026-12-25 (stage-final sync):** README×2 — docs-посилання (`Context-Map.md`, `Api-Route-Ownership.md`, `Docs/ADR/`), snapshot-DTO в абзаці міжмодульних посилань, PaymentStatusChanged-репарш у рядку PATCH status, статус-рядок «Stages/Етапи 1–31»; `Context-Map.md` — статус Крок 5, debt-таблиця — усі 8 рядків закриті; ADR 0001–0003 — нотатки-актуалізації (0004 актуальний — не чіпав); `ARCHITECTURE.md` — v1/аліас/route-map у Function areas, `ICatalogReader`/`IInventoryReader` у Purchasing-row, 444 тестів.
+* [x] Ручний E2E:
   1. оплатити інвойс → замовлення отримує `Paid` (перевірити в UI «Продажі»);
   2. сторнувати інвойс → `PaymentStatus` повертається;
   3. dashboard показує ті самі KPI, що й до змін;
   4. створити відправлення/оновити трекінг → замовлення отримує доставку й `Shipped`; CRM-метрики/звірка, Purchasing reorder і фіскальний чек працюють без прямих посилань;
   5. `dotnet test` (включно з architecture tests) зелений.
-* [ ] `ng test`, `ng build` — без змін (фронтенд не редагується).
+  * **2026-12-25 (ручний E2E): 21/21 PASS** на живому dev-стеку — хостовий API `Messaging:Mode=Dual` + RabbitMQ-контейнер (`InvoicePaid`/`InvoiceVoided` — bus-only facts без bridge-паритети, в InProcess не застосовуються) + ЛОКАЛЬНИЙ fake-провайдер Checkbox/Ukrposhta (localhost:5099, BaseUrl-override через env) — нуль зовнішніх викликів до реальних ПРРО/перевізників (доказ: логи fake-провайдера + нуль згадок реальних хостів в API-лозі). Сценарії: (1) оплата інвойсу → `Order.PaymentStatus=Paid` через Sales-консьюмера (bus, ~3–5s); (2) сторнування Issued-інвойсу → `PaymentStatus` лишається Unpaid (event idempotent no-op); негативна перевірка: Paid→Void blokovano 400 — правило переходів `InvoiceService` лише Issued → Paid|Void, тож «повернення PaymentStatus» після Void досяжне лише для Issued-інвойсу (семантика Paid→Unpaid через `InvoiceVoided` покрита тестом `InvoiceVoided_Consumer_MapsToUnpaid`); (3) KPI дашборда (items/warehouses/activeOrders) ідентичні до і після reconcile; reconcile відновив missing-рядки (stock-дельти E2E); проєкції healthy, outbox failed=0; (4) повний ланцюг: інвойс Paid → замовлення Status=Paid → фіскальний чек через bridge→handler→fake Checkbox (receiptNumber ERPE2E17214) → ТТН через fake-перевізника (NL4492485671) → sync#1 InTransit → tracking-дзеркало на замовленні → sync#2 Delivered → Status=Shipped + shippedAt → CRM reconcile (scanned 9, discrepancies 0) + recalculate-metrics (5 клієнтів) + purchasing reorder suggestions — усе без прямих посилань. Скрипти/логи E2E — у TEMP сесії (поза репо; «ручний» E2E за визначенням).
+* [x] `ng test`, `ng build` — без змін (фронтенд не редагується).
+  * **2026-12-25:** ng test 660/660 (76 файлів, Vitest), ng build OK (bundle generated) — фронтенд не редагувався.
 
 ---
 
@@ -398,11 +401,13 @@ production-дельта готова до коміту 31.6.x). Деталі —
 
 ## ✅ Критерії готовності
 
-* [ ] Жоден модуль не посилається на інший модуль (лише `ERP.Core`, `ERP.Contracts`, `ERP.Messaging`).
-* [ ] Finance не має `SalesDbContext`/`ISalesService`/типів Sales (`InvoiceService`, `FiscalService`, консьюмери); оплата/сторно синхронізують Sales через події, Sales публікує `PaymentStatusChangedIntegrationEvent`.
-* [ ] Analytics працює виключно з `AnalyticsDbContext` (усі `ReadModel*` і запити); жодних read-joins у чужі схеми.
-* [ ] Inventory, Sales і Purchasing отримують дані каталогу через `ICatalogReader`/проєкцію; жоден із них не інжектить `CoreDbContext`.
-* [ ] CRM/Delivery не посилаються на Sales, Purchasing — на Inventory; їхні взаємодії — через контракти/події/проєкції.
-* [ ] Architecture tests проходять у CI.
-* [ ] Є context map, ADR і карта маршрутів «маршрут → майбутній сервіс».
-* [ ] Усі наявні тести зелені; зовнішні API-контракти не зламані.
+* [x] Жоден модуль не посилається на інший модуль (лише `ERP.Core`, `ERP.Contracts`, `ERP.Messaging`).
+* [x] Finance не має `SalesDbContext`/`ISalesService`/типів Sales (`InvoiceService`, `FiscalService`, консьюмери); оплата/сторно синхронізують Sales через події, Sales публікує `PaymentStatusChangedIntegrationEvent`.
+* [x] Analytics працює виключно з `AnalyticsDbContext` (усі `ReadModel*` і запити); жодних read-joins у чужі схеми.
+* [x] Inventory, Sales і Purchasing отримують дані каталогу через `ICatalogReader`/проєкцію; жоден із них не інжектить `CoreDbContext`.
+* [x] CRM/Delivery не посилаються на Sales, Purchasing — на Inventory; їхні взаємодії — через контракти/події/проєкції.
+* [x] Architecture tests проходять у CI.
+* [x] Є context map, ADR і карта маршрутів «маршрут → майбутній сервіс».
+* [x] Усі наявні тести зелені; зовнішні API-контракти не зламані.
+
+  **2026-12-25 (stage-final):** критерії підтверджені — rules 1+2 `ERP.ArchitectureTests` (96/96, CI fail-fast перед integration); `FinanceSalesDecouplingTests` (7) + ADR 0003 + консьюмери `InvoicePaid`/`InvoiceVoided`; rule 2 (Analytics.Services ↛ чужий `.Data`) + journal-replay Крок 3; `ReadContractTests` (CatalogReader live); rule 1 + `CrmReconciliationTests`/`DeliverySalesMirrorTests`/тести Purchasing; CI-workflow (31.5.3); context map + ADR 0001–0004 + `Docs/Architecture/Api-Route-Ownership.md`; регресія 444/444 + arch 96/96 + ng 660/660 + E2E 21/21; зовнішні контракти не зламані (аліас `/api` свідомо чинний до Stage 32+).
