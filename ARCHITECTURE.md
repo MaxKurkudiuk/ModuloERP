@@ -68,7 +68,7 @@ module/project boundaries below are the reliable architectural unit.
 | Delivery | `ERP.Modules.Delivery/` | `delivery` schema: `DeliveryProviders`, `Shipments` (unique `OrderId`), `ShipmentTracking` (append-only carrier history); Nova Poshta / Ukrposhta typed HTTP clients, ТТН creation, tracking sync/sweep; order lookup via the `IOrderReader` contract and the Sales mirror via post-commit `ShipmentSynced`/`ShipmentDelivered` facts (Stage 31 Крок 4 — no Sales reference); listens to `OrderStatusChangedCommittedEvent` (`Shipped` advances a `Created` shipment to `InTransit`) |
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); payload-only projections fed by integration-event facts and journal replay (`IIntegrationEventJournal`, Stage 31 Крок 3 — references ERP.Core/ERP.Contracts only, no foreign DbContexts), MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
-| Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
+| Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database; Stage 31 Крок 6 adds `ApiVersioningTests`/`CorrelationIdTests` and an `EventPublisher` correlation-stamping harness (commit series 31.6.x) |
 | Architecture tests | `ERP.ArchitectureTests/` | Metadata-only boundary rules (module boundaries, contracts, thin controllers) — no host/database; CI fail-fast step (Stage 31 Крок 5) |
 | Containerization & CI | `Dockerfile`, `erp-frontend/Dockerfile`, `docker-compose.yml`, `prometheus/`, `grafana/`, `.github/workflows/` | Container images (API, frontend + nginx), the compose dev stack, monitoring configs, GitHub Actions CI |
 
@@ -586,6 +586,29 @@ flowchart TB
   internal only — `FiscalService` converts it into a `Failed` receipt row instead.
 - New exception types need a switch arm in that middleware; otherwise they degrade to
   the generic 500 response.
+
+### API versioning and correlation (Stage 31 Крок 6)
+
+- Routes are versioned: controllers declare the canonical `/api/v1/...` and
+  `ApiVersioningMiddleware` rewrites the compatibility alias `/api/...` onto it
+  **before** endpoint routing (an explicit `UseRouting()` in `Program.cs` pins
+  the match-point). The rewrite is segment-boundary safe (`/apiary` is
+  untouched), preserves the query string, leaves non-`/api` paths
+  (`/health`, `/metrics`, `/swagger`) alone, and passes any existing version
+  segment (`^v\d+$`) through — a future `/api/v2` must never be folded into
+  v1. The Angular app, the nginx proxy, `ERP.API.http` and the existing tests
+  stay on the alias during the transition; the Stage 32+ gateway routes by the
+  `/api/v1` prefix, and retiring the alias is deleting the rewrite layer. The
+  «route → future service» map and the fixed error-code contract live in
+  `Docs/Architecture/Api-Route-Ownership.md`.
+- `CorrelationIdMiddleware` accepts a client/gateway-supplied
+  `X-Correlation-Id` (allowlist `^[A-Za-z0-9._-]{1,128}$`; anything else — or
+  absence — gets a fresh GUID), echoes it on the response, pushes it into the
+  logging scope, and parks it in `CorrelationContext` (AsyncLocal, `ERP.Core`);
+  `EventPublisher` stamps it onto `IntegrationEvent.CorrelationId` at the
+  publish boundary (an explicit call-site value always wins; background
+  publishes carry `null`). The dev CORS policy exposes the header for browser
+  JS on `:4200`.
 
 ### Events and transaction boundaries
 

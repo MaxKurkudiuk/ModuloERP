@@ -296,8 +296,9 @@ production+тести готові до коміту 31.5.1–31.5.x). Дета�
 
 ## 🔢 Крок 6. Версіонування API та карта маршрутів
 
-* [ ] Додати версію API: `/api/v1/...` (сумісний аліас `/api/...` на перехідний період), щоб gateway міг маршрутизувати за префіксом.
-* [ ] Створити `Docs/Architecture/Api-Route-Ownership.md`:
+* [x] Додати версію API: `/api/v1/...` (сумісний аліас `/api/...` на перехідний період), щоб gateway міг маршрутизувати за префіксом.
+  * **2026-12-25:** реалізовано — усі 23 контролери `[Route("api/...")]` → `[Route("api/v1/...")]` (механічно; `ReorderRulesController` `Created()` Location → canonical `/api/v1/purchasing/reorder-rules/{id}`; 4 XML-doc/code-коментарі → v1-шляхи); новий `ApiVersioningMiddleware` переписує legacy `/api/*` → `/api/v1/*` ПЕРЕД endpoint routing (segment-boundary safe — `/apiary` не чіпається; `^v\d+$` passthrough — v2/v3 не fold-яться у v1 → 404; query string зберігається; не-/api шляхи `/health`/`/metrics`/`/swagger` неторкані); у `Program.cs` явний `app.UseRouting()` після rewrite (піннить match-point). Frontend (`api.service.ts` base `/api`), nginx-прокси (`location /api/`), `ERP.API.http` і наявні 425 тестів свідомо лишились на аліасі (міграційний період); gateway (Stage 32+) маршрутизує за префіксом; згортання аліасу = видалення rewrite-шару. Swagger-doc уже був «v1» — шляхи в UI тепер відповідають canonical.
+* [x] Створити `Docs/Architecture/Api-Route-Ownership.md`:
 
 | Маршрут | Майбутній сервіс | Поточний модуль |
 |---|---|---|
@@ -310,8 +311,41 @@ production+тести готові до коміту 31.5.1–31.5.x). Дета�
 | `/api/crm/*` | CRM | `ERP.Modules.CRM` |
 | `/api/delivery/*` | Delivery | `ERP.Modules.Delivery` |
 
-* [ ] Зафіксувати єдині формати помилок (`ProblemDetails` або поточний `ValidationProblem`) і коди: `400`, `401/403`, `404`, `409` (конфлікт стану/залишку), `422` (валідація бізнес-правил), `503` (недоступний downstream).
-* [ ] Додати заголовок `X-Correlation-Id` (генерується gateway/клієнтом, протягується в логи й повідомлення).
+  * **2026-12-25:** doc створено — `Docs/Architecture/Api-Route-Ownership.md`: таблиця «маршрут → майбутній сервіс» з реальними 23 контролерами в колонці «Поточний модуль/хост» (нюанс `StocksController`: write/export — Inventory, GET-читання — Analytics-queries over read models), секції API versioning (canonical/аліас/`v\d+` passthrough/хто на аліасі/план згортання), Error contract (фіксація кодів) і Correlation; на doc посилаються плани Stage 32 :5, 33 :5, 34 :5/:46.
+
+* [x] Зафіксувати єдині формати помилок (`ProblemDetails` або поточний `ValidationProblem`) і коди: `400`, `401/403`, `404`, `409` (конфлікт стану/залишку), `422` (валідація бізнес-правил), `503` (недоступний downstream).
+  * **2026-12-25:** фіксація — документація (`Api-Route-Ownership.md`), код НЕ змінювався (формат уже уніфікований): problem+json `{title, status, detail}` (`ExceptionHandlingMiddleware`) + ValidationProblem 400 (FluentValidation). Уточнення семантики: 409 — конфлікт стану/залишку; **422 reserved** (валідація бізнес-правил нині не використовується — бізнес-правила map-яться на 409/400); 502 — upstream/кар'єр API надав невалідну/відхилену відповідь (`DeliveryApiException`; нині туди ж map-иться і carrier-down — розділення на 503 окремий майбутній крок, architect M-2); 503 — messaging broker недоступний (`MessagingUnavailableException`). Повний перехід на RFC7807 ProblemDetails — Stage 32+ (план :353).
+
+* [x] Додати заголовок `X-Correlation-Id` (генерується gateway/клієнтом, протягується в логи й повідомлення).
+  * **2026-12-25:** реалізовано — `CorrelationIdMiddleware` (приймає header; allowlist `^[A-Za-z0-9._-]{1,128}$`, інакше/invalid charset → GUID; ехо-иться у response; `BeginScope` у лог-сcope) + `CorrelationContext` (AsyncLocal, ERP.Core) + stamping у `EventPublisher` на publish-boundary (явне значення call-site always wins; background-публікації — null); CORS dev-policy експонує заголовок для browser-JS на :4200 (same-origin nginx flow не потребує). ADR 0004 §3 доповнено: `CorrelationId` — единий settable field envelope.
+
+<!--
+Крок 6 виконано 2026-12-25 (гілка features/stage-31_Service-Boundaries-Decoupling;
+production-дельта готова до коміту 31.6.x). Деталі — Docs/STATE.md (окремий
+пізніший прохід — фінальні числа тестів ще попереду). Ключове:
+1. Версіонування: 23 контролери → `api/v1/...`; `ApiVersioningMiddleware`
+   (rewrite `/api` → `/api/v1` ПЕРЕД endpoint routing, segment-boundary safe,
+   `^v\d+$` passthrough — v2/v3 не fold-яться у v1) + явний `UseRouting()` у
+   `Program.cs` (піннить match-point); frontend/nginx/`ERP.API.http`/наявні
+   425 тестів свідомо на аліасі (міграційний період); Stage 32+ gateway —
+   маршрутизація за префіксом, згортання аліасу = видалення rewrite-шару.
+2. `Docs/Architecture/Api-Route-Ownership.md` створено (карта «маршрут →
+   майбутній сервіс» з реальними контролерами + versioning/error-contract/
+   correlation); ADR 0004 §3 доповнено (`CorrelationId` — единий settable
+   field envelope, stamp-иться `EventPublisher` на publish-boundary).
+3. Error-контракт зафіксовано як документацію (код НЕ змінювався): 422
+   reserved; 502 — carrier/upstream (розділення carrier-down → 503 — окремий
+   майбутній крок, architect M-2); 503 — messaging broker; повний RFC7807
+   ProblemDetails — Stage 32+.
+4. Correlation: `X-Correlation-Id` (allowlist, інакше GUID) → response echo →
+   лог-сcope → `IntegrationEvent.CorrelationId` через `CorrelationContext`
+   (AsyncLocal) + `EventPublisher` (явне значення call-site always wins;
+   background-публікації — null); CORS dev-policy експонує заголовок.
+5. Верифікація production-дельти: білд 0/0; arch 96/96; integration 425/425;
+   рев'ю: security SECURE + architect APPROVED. Нові тести
+   `ApiVersioningTests`/`CorrelationIdTests`/EventPublisher-harness — окремий
+   коміт 31.6.x (test-writer); фінальні числа — у STATE пізніше.
+-->
 
 ---
 

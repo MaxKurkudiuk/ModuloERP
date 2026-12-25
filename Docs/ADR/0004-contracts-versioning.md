@@ -39,6 +39,11 @@ while an unknown enum value throws a retryable `InvalidOperationException`
    dedup — Stage 33+); `OccurredAt` is the single fact timestamp (every
    event-specific moment — `CancelledAt`, `PaidAt`, `IssuedAt`, … — maps onto
    it); `CorrelationId` / `CausationId` carry tracing across contexts.
+   `CorrelationId` is the envelope's one settable field (Stage 31 Крок 6):
+   `EventPublisher` stamps it from the ambient request context at the publish
+   boundary — transport metadata, not business payload, so every other field
+   stays init-only and the immutable-record principle holds for business
+   fields.
 4. **Consumer rules.** Consumers are idempotent by natural business keys
    until inbox dedup lands. Version drift must never be silent: the bridge
    (MediatR half) fails loudly on unknown enum values — a retryable
