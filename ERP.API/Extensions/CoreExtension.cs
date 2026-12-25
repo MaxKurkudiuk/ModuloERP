@@ -1,3 +1,4 @@
+using ERP.Contracts.Core;
 using ERP.Core.Messaging;
 using ERP.Core.Options;
 using ERP.Core.Services;
@@ -30,6 +31,11 @@ public static class CoreExtension
         // that replay published facts (Analytics rebuild/reconcile/status)
         // without injecting CoreDbContext. The write path stays IOutbox.
         builder.Services.AddScoped<IIntegrationEventJournal, IntegrationEventJournal>();
+
+        // Stage 31 Крок 4: catalog reads behind a contract. Inventory/Sales/
+        // Purchasing inject ICatalogReader instead of CoreDbContext; the
+        // in-process implementation becomes an HTTP client at Stage 32/34.
+        builder.Services.AddScoped<ICatalogReader, CoreCatalogReader>();
 
         // Stage 23, Step 5: Admin listing/retry/cleanup over the same rows.
         builder.Services.AddScoped<IOutboxAdminService, OutboxAdminService>();
