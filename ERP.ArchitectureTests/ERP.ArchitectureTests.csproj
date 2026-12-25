@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Stage 31 Крок 5: architecture rules over the solution's assemblies.
+         NetArchTest.Rules pinned to the latest 1.x line; the suite analyses
+         assembly metadata only — no host, no Testcontainers, no database,
+         so CI runs it as a fast separate step. -->
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="NetArchTest.Rules" Version="1.3.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One reference pulls the whole production graph (API → Core,
+         Contracts, Messaging, every module) so each rule can load the
+         assemblies it analyses. Production code never references this
+         project, and the container image does not include it. -->
+    <ProjectReference Include="..\ERP.API\ERP.API.csproj" />
+  </ItemGroup>
+
+</Project>
