@@ -105,4 +105,56 @@ public class CurrencyRateService(
             PageSize = pageSize,
         };
     }
+
+    public async Task<int> RefreshRatesAsync(string? currencyCode, DateTime? date, CancellationToken cancellationToken = default)
+    {
+        // Stage 31 Крок 5: moved from RatesController.RefreshRates —
+        // the data-layer upsert belongs to the service, the controller only
+        // validates and delegates (architecture rule 5).
+        var codes = new[] { "USD", "EUR", "PLN" };
+        // Normalized like GetRateAsync: midnight UTC, so the upsert matches
+        // the date-only rows GetRateAsync stores — a raw date-with-time
+        // would insert a second row for the same day (review Low-1).
+        var targetDate = date.HasValue
+            ? DateTime.SpecifyKind(date.Value.Date, DateTimeKind.Utc)
+            : DateTime.UtcNow;
+        var refreshed = 0;
+
+        foreach (var code in codes)
+        {
+            if (!string.IsNullOrWhiteSpace(currencyCode) &&
+                currencyCode.Trim().ToUpperInvariant() != code)
+                continue;
+
+            var rate = await _nbuRateService.GetRateAsync(code, targetDate, cancellationToken);
+            if (rate is null)
+                continue;
+
+            // Upsert: update existing or insert.
+            var existing = await _financeDb.CurrencyRates
+                .FirstOrDefaultAsync(r => r.CurrencyCode == code && r.EffectiveDate == targetDate, cancellationToken);
+
+            if (existing is not null)
+            {
+                existing.Rate = rate.Value;
+                existing.FetchedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                _financeDb.CurrencyRates.Add(new CurrencyRate
+                {
+                    CurrencyCode = code,
+                    Rate = rate.Value,
+                    EffectiveDate = targetDate,
+                    Source = "NBU",
+                    FetchedAt = DateTime.UtcNow,
+                });
+            }
+
+            refreshed++;
+        }
+
+        await _financeDb.SaveChangesAsync(cancellationToken);
+        return refreshed;
+    }
 }

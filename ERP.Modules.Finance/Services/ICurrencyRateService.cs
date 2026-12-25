@@ -20,4 +20,14 @@ public interface ICurrencyRateService
     /// Lists cached exchange rates with optional filters and pagination.
     /// </summary>
     Task<PagedResult<CurrencyRateDto>> GetRatesAsync(CurrencyRateQuery query);
+
+    /// <summary>
+    /// Refreshes the cached NBU rates for USD/EUR/PLN (or just
+    /// <paramref name="currencyCode"/> when given) and upserts them;
+    /// <paramref name="date"/> defaults to now. Returns the number of
+    /// refreshed rates. Stage 31 Крок 5: this loop moved out of
+    /// RatesController — controllers validate and delegate, they never
+    /// touch FinanceDbContext.
+    /// </summary>
+    Task<int> RefreshRatesAsync(string? currencyCode, DateTime? date, CancellationToken cancellationToken = default);
 }
