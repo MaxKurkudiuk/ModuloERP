@@ -1,6 +1,5 @@
 using ERP.Modules.Delivery.Data;
 using ERP.Modules.Delivery.Enums;
-using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -23,8 +22,10 @@ public class ShipmentStatusService(
         string newStatusName,
         CancellationToken cancellationToken = default)
     {
-        if (!Enum.TryParse<OrderStatus>(newStatusName, ignoreCase: true, out var newStatus)
-            || newStatus != OrderStatus.Shipped)
+        // Stage 31 Крок 4: the contract status travels as a string — compare
+        // the member name directly (the Крок 2 Finance precedent), no Sales
+        // enum across the boundary. An unknown status never equals "Shipped".
+        if (!string.Equals(newStatusName, "Shipped", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }

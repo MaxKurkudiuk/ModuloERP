@@ -27,9 +27,9 @@
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
     <!-- Stage 30 (Крок 5): integration event contracts consumed by the module. -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
-    <!-- Read-only: delivery validates orders and writes back the tracking
-         fields (step 2), but never owns sales data. -->
-    <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
+    <!-- Stage 31 Крок 4: the Sales reference is gone — the order is read
+         through IOrderReader and mirrored through ShipmentSynced/
+         ShipmentDelivered facts consumed by Sales. -->
   </ItemGroup>
 
 </Project>
