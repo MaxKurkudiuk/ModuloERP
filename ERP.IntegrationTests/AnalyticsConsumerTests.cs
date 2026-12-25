@@ -180,6 +180,24 @@ public class AnalyticsConsumerTests(TestFixture fixture)
             Quantity = 99,
         });
 
+        // The in-memory transport delivers asynchronously (the first fact's
+        // Consumed.Any gate above), so under shared-container load the second
+        // projection can lag the read: wait for the fact to be applied - the
+        // same WaitUntilAsync pattern the finance redelivery test uses -
+        // before asserting, never a fixed sleep.
+        await MessagingTestSupport.WaitUntilAsync(
+            async () =>
+            {
+                using var scope = _fixture.Factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
+                var rows = await db.StockLevelReadModels.AsNoTracking()
+                    .Where(r => r.WarehouseId == warehouseId && r.ItemId == itemId)
+                    .ToListAsync();
+                return rows.Count == 1 && rows[0].Quantity == 99;
+            },
+            TimeSpan.FromSeconds(10),
+            $"Stock level ({warehouseId}, {itemId}) never reached 99 after the second fact.");
+
         using (var scope = _fixture.Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
