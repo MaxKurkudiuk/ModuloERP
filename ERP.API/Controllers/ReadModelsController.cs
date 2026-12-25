@@ -14,7 +14,7 @@ namespace ERP.API.Controllers;
 /// they rewrite the analytics schema.
 /// </summary>
 [ApiController]
-[Route("api/analytics/read-models")]
+[Route("api/v1/analytics/read-models")]
 [Authorize(Roles = "Admin")]
 public class ReadModelsController(IMediator mediator) : ControllerBase
 {

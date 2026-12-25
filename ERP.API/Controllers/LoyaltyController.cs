@@ -10,7 +10,7 @@ namespace ERP.API.Controllers;
 /// user because the Sales order form shows the customer's tier and base discount.
 /// </summary>
 [ApiController]
-[Route("api/crm/loyalty")]
+[Route("api/v1/crm/loyalty")]
 [Authorize]
 public class LoyaltyController : ControllerBase
 {

@@ -12,7 +12,7 @@ namespace ERP.API.Controllers;
 /// no cross-schema joins on the request path.
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 [Authorize]
 public class AnalyticsController(IMediator mediator) : ControllerBase
 {

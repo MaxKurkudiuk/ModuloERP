@@ -7,11 +7,11 @@ namespace ERP.API.Controllers;
 
 /// <summary>
 /// Reorder evaluation (Stage 20.5). Suggestions are a per-rule equivalent of
-/// GET /api/analytics/low-stock; generate creates Draft orders for every
+/// GET /api/v1/analytics/low-stock; generate creates Draft orders for every
 /// triggered rule, grouped by (supplier, warehouse). Admin/Manager only.
 /// </summary>
 [ApiController]
-[Route("api/purchasing/reorder")]
+[Route("api/v1/purchasing/reorder")]
 [Authorize(Roles = "Admin,Manager")]
 public class ReorderController(IReorderService reorder) : ControllerBase
 {

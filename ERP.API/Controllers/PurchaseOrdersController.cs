@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// PurchaseOrderReceivedEvent; /repost is Admin-only.
 /// </summary>
 [ApiController]
-[Route("api/purchasing/orders")]
+[Route("api/v1/purchasing/orders")]
 [Authorize(Roles = "Admin,Manager")]
 public class PurchaseOrdersController(
     IPurchaseOrderService orders,

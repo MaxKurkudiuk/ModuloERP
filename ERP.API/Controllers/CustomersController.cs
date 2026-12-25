@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// Admin/Manager. Customers are never deleted - status changes replace DELETE.
 /// </summary>
 [ApiController]
-[Route("api/crm/customers")]
+[Route("api/v1/crm/customers")]
 [Authorize]
 public class CustomersController(
     ICustomerService customers,
