@@ -1,6 +1,6 @@
 # Session state
 
-## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (закомічено у 31.1.1, fda5b07): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (закомічено 31.2.1–31.2.9, dc0f021..fbd05ff): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; індекс GitNexus перебудовано (свіжий; detect-changes на чистому дереві = «No changes detected»); план Кроку 3 вирівняно із кодом 2026-12-22 (правка — у коміті 31.3.1); Крок 3 «Analytics без чужих DbContext» complete 2026-12-22 (закомічено 31.3.2–31.3.10): Analytics без чужих DbContext — журнал Stage 23 через read-контракт `IIntegrationEventJournal`, payload-проєкція з enum-дзеркалами (без міграції), csproj лише Core+Contracts; Inventory fact-каскад (post-commit stock-факти, ORDER-/ORD- рухи); тести 412/412 ✓; рев'ю: review/architect APPROVED, security APPROVED WITH FINDINGS (carry-over L1/L3), db-migrations NO MIGRATION NEEDED; Крок 4 «Каталог, залишки та залишкові зв'язки через контракти» реалізовано 2026-12-23 (production+тести готові до коміту 31.4.1–31.4.12): нуль міжмодульних `ProjectReference` — CRM↛Sales, Delivery↛Sales, Purchasing↛Inventory; каталог через read-контракт `ICatalogReader` (in-process `CoreCatalogReader`; HTTP — Stage 32/34) + ще два in-process read-контракти (`IOrderReader`, `IInventoryReader`); CRM reconcile — replay журналу Stage 23 (не `sales."Orders"`) + власний enum `CustomerOrderStatus` (нуль міграцій — db-migrations: EF-моделі не змінювались, дзеркало байт-ідентичне); Delivery — посткомітні факти `ShipmentSynced`/`ShipmentDelivered` (варіант A: bus-консьюмери + bridge-хендлери — дзеркало працює в кожному режимі); тести 425/425 ✓ (базлайн 412 + 13 нових); рев'ю review/architect/security/db-migrations закриті з фіксами (High #1 → варіант A, Medium-2 → status guard, Low-1 → carry-over); Крок 5 «Архітектурні тести та заборонні правила» реалізовано 2026-12-25 (готове до коміту: 31.4.13 ADR-лічильники, 31.5.1 RatesController fix, 31.5.2 проєкт+slnx, 31.5.3 CI, 31.5.x флейк-фікс test-writer / документи / AGENTS) — новий проєкт `ERP.ArchitectureTests` (xUnit + NetArchTest.Rules, metadata-only: без хоста/Testcontainers/БД) із 5 правилами меж і 96 тестами/~1s: модулі ↛ модулі (assembly + namespace-шари), Services ↛ чужі DbContext, Contracts ↛ інфраструктура + нуль посилань (bonus csproj-пінінг ADR 0001), усі `*IntegrationEvent` успадковують envelope, контролери ↛ `*.Data` (scoped); порушення правила 5 знайдено і виправлено у `RatesController` (NBU-upsert → `ICurrencyRateService.RefreshRatesAsync`); CI-шаг ПЕРЕД integration (fail-fast); Dockerfile non-change (тест-проєкт поза image-graph); верифікація: білд 0/0, arch 96/96, integration 425/425; рев'ю review + devops APPROVED (Low-1/2/3 fixed; Low-4 — timing-flake, окремим комітом 31.5.x); next: Крок 6 (версіонування API + карта маршрутів))
+## Current work: Stage 31 — Service boundaries & decoupling (гілка `features/stage-31_Service-Boundaries-Decoupling` створена від origin/master `99cda2c` — PR #20 (Stage 30) змерджено; carry-over `31.0` закомічено (afa4a73): `docker-compose.yml` erp_api env `Messaging__Mode: "Dual"` + коментар (контейнер API працює в Dual; дефолт застосунку лишається InProcess); Крок 1 «Context map і ADR» complete 2026-12-22 — `Docs/Architecture/Context-Map.md` (таблиця 8 контекстів: схеми, ownership-таблиці, published/consumed events; статуси 16 контрактів — 7 active / 1 published-no-consumer / 8 dormant; customer/supplier, conformist, published language + supplementary shared kernel/ACL; заборонені зв'язки; таблиця боргів зв'язності з покриттям за Кроками) + ADR `0002-database-per-service.md` / `0003-eventual-consistency-payment-status.md` / `0004-contracts-versioning.md` + словник термінів (у складі Context-Map.md); Крок 1 committed 31.1 (a28bd91) після review-фіксів; план оновлено 2026-12-22 (закомічено у 31.1.1, fda5b07): прогалину закрито — Крок 4 розширено на CRM → Sales, Delivery → Sales, Purchasing → Inventory та каталог із Purchasing, `FiscalService` → `ISalesService` — окремий чекбокс Кроку 2, застарілий `AnalyticsService` замінено на реальні `ReadModel*`; Крок 2 «Розв'язання Finance ↔ Sales» (ADR 0003) complete 2026-12-22 (закомічено 31.2.1–31.2.9, dc0f021..fbd05ff): Finance повністю розв'язано від Sales — прибрано `ProjectReference`/`SalesDbContext`/`ISalesService`; власна проєкція `finance."CommittedOrders"`+`"CommittedOrderLines"` (міграція `20261222163123_AddCommittedOrderProjections` застосована до dev DB; без backfill — ручна процедура); платіжні факти post-commit журналом D1 (`InvoicePaid`/`InvoiceVoided`) → Sales-консьюмери `SalesInvoicePaid/VoidedConsumer` → `PaymentStatusChanged`; PATCH status повертає `paymentSyncPending` (UI-індикатор — окремий крок); тести: новий `FinanceSalesDecouplingTests` (7) + оновлені `FinanceConsumerTests`/`FiscalReceiptTests`/`CrmOrderLoyaltyTests`; верифікація: dotnet build ✓ + повний integration-suite (402) ✓ + ng test (660) ✓ + ng build ✓; рев'ю `review`/`architect`/`db-migrations`/`frontend` — усі APPROVED; статуси контрактів оновлено — 9 active / 2 published-no-consumer / 5 dormant; індекс GitNexus перебудовано (свіжий; detect-changes на чистому дереві = «No changes detected»); план Кроку 3 вирівняно із кодом 2026-12-22 (правка — у коміті 31.3.1); Крок 3 «Analytics без чужих DbContext» complete 2026-12-22 (закомічено 31.3.2–31.3.10): Analytics без чужих DbContext — журнал Stage 23 через read-контракт `IIntegrationEventJournal`, payload-проєкція з enum-дзеркалами (без міграції), csproj лише Core+Contracts; Inventory fact-каскад (post-commit stock-факти, ORDER-/ORD- рухи); тести 412/412 ✓; рев'ю: review/architect APPROVED, security APPROVED WITH FINDINGS (carry-over L1/L3), db-migrations NO MIGRATION NEEDED; Крок 4 «Каталог, залишки та залишкові зв'язки через контракти» реалізовано 2026-12-23 (production+тести готові до коміту 31.4.1–31.4.12): нуль міжмодульних `ProjectReference` — CRM↛Sales, Delivery↛Sales, Purchasing↛Inventory; каталог через read-контракт `ICatalogReader` (in-process `CoreCatalogReader`; HTTP — Stage 32/34) + ще два in-process read-контракти (`IOrderReader`, `IInventoryReader`); CRM reconcile — replay журналу Stage 23 (не `sales."Orders"`) + власний enum `CustomerOrderStatus` (нуль міграцій — db-migrations: EF-моделі не змінювались, дзеркало байт-ідентичне); Delivery — посткомітні факти `ShipmentSynced`/`ShipmentDelivered` (варіант A: bus-консьюмери + bridge-хендлери — дзеркало працює в кожному режимі); тести 425/425 ✓ (базлайн 412 + 13 нових); рев'ю review/architect/security/db-migrations закриті з фіксами (High #1 → варіант A, Medium-2 → status guard, Low-1 → carry-over); Крок 5 «Архітектурні тести та заборонні правила» реалізовано 2026-12-25 (готове до коміту: 31.4.13 ADR-лічильники, 31.5.1 RatesController fix, 31.5.2 проєкт+slnx, 31.5.3 CI, 31.5.x флейк-фікс test-writer / документи / AGENTS) — новий проєкт `ERP.ArchitectureTests` (xUnit + NetArchTest.Rules, metadata-only: без хоста/Testcontainers/БД) із 5 правилами меж і 96 тестами/~1s: модулі ↛ модулі (assembly + namespace-шари), Services ↛ чужі DbContext, Contracts ↛ інфраструктура + нуль посилань (bonus csproj-пінінг ADR 0001), усі `*IntegrationEvent` успадковують envelope, контролери ↛ `*.Data` (scoped); порушення правила 5 знайдено і виправлено у `RatesController` (NBU-upsert → `ICurrencyRateService.RefreshRatesAsync`); CI-шаг ПЕРЕД integration (fail-fast); Dockerfile non-change (тест-проєкт поза image-graph); верифікація: білд 0/0, arch 96/96, integration 425/425; рев'ю review + devops APPROVED (Low-1/2/3 fixed; Low-4 — timing-flake, окремим комітом 31.5.x); Крок 6 «Версіонування API та X-Correlation-Id» реалізовано 2026-12-25 (production+тести+доки готові до коміту 31.6.1–31.6.8): усі 23 контролери → `api/v1/...` + `ApiVersioningMiddleware` (legacy `/api/*`-аліас переписується ПЕРЕД routing, segment-boundary safe, `^v\d+$` passthrough, query preserved; не-/api шляхи чисті) + явний `UseRouting()` у Program.cs; `X-Correlation-Id` (read/generate, allowlist `^[A-Za-z0-9._-]{1,128}$`, echo, BeginScope; CORS `WithExposedHeaders` для dev-origin) → `CorrelationContext` (AsyncLocal, ERP.Core) → stamping `EventPublisher` на publish-boundary (explicit wins; background — null); `IntegrationEvent.CorrelationId` init→set (чистий relaxation, impact CRITICAL/43 upstream — обґрунтовано architect, ADR 0004 §3 нотатка); ordering: correlation ПЕРЕД ExceptionHandling; error-контракт зафіксовано ДОКУМЕНТАМИ (код не змінювався) — новий `Docs/Architecture/Api-Route-Ownership.md` (route-map 23 контролери + versioning + error-table 400/401/403/404/409×4/422-reserved/502/503/500 + correlation); тести 31.6.x (test-writer): `ApiVersioningTests` (8) + `CorrelationIdTests` (8) + `EventPublisherCorrelationTests` (3 unit) = 19 нових; верифікація: білд 0 errors / 3 warnings (пре-існуючі), arch 96/96 (~1s), integration 444/444 (425+19, 2m33s, Docker); рев'ю: security SECURE (🔴0 🟠0 🟡0 ⚪2) + architect APPROVED (🔴0 🟠0 🟡2 ⚪4) — усі findings закриті в дельті або задокументовані; Крок 6 — останній numbered-крок Stage 31 (Крок 7 як окремого кроку в плана немає); next: stage-final розділи плану — «Документація та фінальна верифікація» (README context map, `Context-Map.md` + ADR після реалізацій, ARCHITECTURE-синк, ручний E2E ×5, ng test/build) + «Критерії готовності»)
 
 Stage 20 plan: `Docs/Stages/Stage 20_Purchasing-Suppliers-Plan.md` (complete).
 Stage 21 plan: `Docs/Stages/Stage 21_CRM-Customers-Loyalty-Plan.md` (complete, manual UI
@@ -477,6 +477,77 @@ The frontend-wide `erp-* styling refactor is documented further down.
   enforce-рядок). `ERP.API.http` — без змін (ендпоінти не змінювались).
 - **Next step:** Крок 6 — версіонування API (`/api/v1/...`) + карта маршрутів
   (`Docs/Architecture/Api-Route-Ownership.md`).
+
+### Крок 6 — Версіонування API та X-Correlation-Id (2026-12-25; production+тести+доки готові до коміту 31.6.1–31.6.8)
+
+- **Версіонування:** усі 23 контролери `[Route("api/...")]` →
+  `[Route("api/v1/...")]` (механічно; `ReorderRulesController` `Created()`
+  Location → canonical `/api/v1/purchasing/reorder-rules/{id}`; 4
+  XML-doc/code-коментарі → v1-шляхи). Новий `ApiVersioningMiddleware`
+  переписує legacy `/api/*` → `/api/v1/*` ПЕРЕД endpoint routing:
+  segment-boundary safe (`/apiary` не чіпається), `^v\d+$` passthrough
+  (v2/v3 не fold-яться у v1 → 404), query string зберігається, не-/api шляхи
+  (`/health`/`/metrics`/`/swagger`) чисті; у `Program.cs` явний
+  `app.UseRouting()` після rewrite (піннить match-point). Аліас свідомо чинний:
+  frontend (`api.service.ts` base `/api`), nginx-прокси, `ERP.API.http` і
+  існуючі тести лишились на ньому (міграційний період); Stage 32+ gateway —
+  маршрутизація за префіксом, згортання аліасу = видалення rewrite-шару.
+- **Correlation:** `CorrelationIdMiddleware` — read/generate
+  `X-Correlation-Id` (allowlist `^[A-Za-z0-9._-]{1,128}$`; oversized/invalid
+  charset → GUID — security Low-1/architect L-3), echo у response, `BeginScope`
+  у лог-сcope; CORS dev-policy `WithExposedHeaders` для browser-JS на :4200
+  (architect L-2; same-origin nginx flow не потребує). `CorrelationContext`
+  (AsyncLocal, ERP.Core — без ASP.NET coupling); stamping у `EventPublisher` на
+  publish-boundary (явне значення call-site always wins; background-публікації —
+  null). `IntegrationEvent.CorrelationId` init→set — чистий relaxation
+  (impact CRITICAL/43 upstream — обґрунтовано architect; ADR 0004 §3 нотатка —
+  architect L-4). Ordering: correlation ПЕРЕД ExceptionHandling (architect L-1).
+- **Error-контракт — фіксація ДОКУМЕНТАМИ (код не змінювався):** новий
+  `Docs/Architecture/Api-Route-Ownership.md` — route-map 23 контролерів
+  (маршрут → майбутній сервіс; нюанс `StocksController`: write/export —
+  Inventory, GET-читання — Analytics-queries over read models) + versioning +
+  error-table (400/401/403/404/409×4/422-reserved/502/503/500) + correlation.
+  502 = carrier error incl. carrier-down (`DeliveryApiException`) — розділення
+  на 503 майбутній крок (architect M-2); 422 reserved (бізнес-правила
+  map-яться на 409/400); 503 — messaging broker недоступний.
+- **Тести (31.6.x, test-writer):** `ApiVersioningTests` (8: v1==alias parity,
+  v2/v3 passthrough→404, `/apiary` не rewrite, bare `/api`→404 не 500,
+  /metrics 200, Location v1 через alias-флоу); `CorrelationIdTests` (8: echo,
+  GUID-генерація, oversized→GUID, invalid-charset×3→GUID, stamp у outbox-payload
+  ItemChanged через POST create + дельта-читання journal,
+  generated-GUID-when-absent); `EventPublisherCorrelationTests` (3 unit:
+  ambient-fill, explicit-wins, background-null; RecordingOutbox, AsyncLocal
+  ізольовано у finally). Skip-рішення: literal «null without header» хибний
+  (middleware завжди ставить ambient id) — замінено generated-GUID тестом +
+  unit-покриттям; PUT→POST (ItemsController без update-шляху — існуючий gap).
+- **Верифікація:** білд solution 0 errors / 3 warnings (пре-існуючі);
+  `dotnet test ERP.ArchitectureTests` — **96/96** (~1s); `dotnet test
+  ERP.IntegrationTests` — **444/444** (425 існуючих + 19 нових, 2m33s, Docker).
+  Рев'ю: **security SECURE** (🔴0 🟠0 🟡0 ⚪2), **architect APPROVED**
+  (🔴0 🟠0 🟡2 ⚪4) — усі знахідки закриті в дельті або задокументовані.
+- **Carry-overs / follow-up:** (1) security Low-2 (попередній, поза дельтою):
+  `ExceptionHandlingMiddleware` пише сирий `ex.Message` у problem+json detail —
+  generic detail у production окремим кроком; (2) carrier-down 502→503
+  розділення (`DeliveryApiException` на два типи) — окремий крок, ламає 2
+  зафіксовані тести; (3) каскадні публікації під час drain носять null
+  correlation (відповідає задуму «background — null»; propagate через bridge
+  у drain-флоу — майбутнє обговорення); (4) Mermaid-діаграма ARCHITECTURE.md
+  без нових middleware — міні-синк пізніше; (5) README API-таблиці лишились на
+  аліасі (свідомо, до згортання аліасу Stage 32+); (6) ItemsController без
+  update-шляху (`ItemChangeType.Updated` недосяжний через HTTP — існуючий
+  gap); (7) carry-overs Кроків 3/4/5 — чинні, див. вище.
+- **Docs (цей крок):** `Docs/Architecture/Api-Route-Ownership.md` (новий),
+  ADR 0004 §3, план Stage 31 (чекбокси Кроку 6 `[x]` + нотатки + HTML-коментар),
+  `README.md`/`README.ua.md` (Middleware-рядок + versioning/correlation абзац
+  після Base URL), `ARCHITECTURE.md` (new subsection «API versioning and
+  correlation» у Cross-cutting + Test harness рядок), `AGENTS.md` (gotchas-
+  пункт: canonical v1 + аліас + `X-Correlation-Id` + посилання на doc) —
+  AGENTS оновлено головною сесією.
+- **Next step:** stage-final розділи плану — «Документація та фінальна
+  верифікація» (README context map, `Context-Map.md` + ADR після реалізацій,
+  ARCHITECTURE-синк, ручний E2E ×5, ng test/build) і «Критерії готовності».
+  Крок 6 — останній numbered-крок Stage 31: Крок 7 як окремого numbered-кроку
+  у плана немає.
 
 ## Stage 30 — RabbitMQ + MassTransit event bus
 

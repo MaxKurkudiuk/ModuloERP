@@ -120,6 +120,12 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
 
 ## Data and API gotchas
 
+- Canonical API routes are `/api/v1/...` (Stage 31 Крок 6). The bare `/api/...`
+  alias is rewritten onto v1 before routing during the transition period —
+  the frontend, the nginx proxy, and the tests all use it deliberately. All
+  responses echo `X-Correlation-Id` (client/gateway-supplied or a fresh
+  GUID); the id is stamped onto integration events by `EventPublisher`.
+  Route→service map: `Docs/Architecture/Api-Route-Ownership.md`.
 - PostgreSQL identifiers are PascalCase and quoted (`core."Users"`). Npgsql folds
   unquoted names to lowercase, so keep the existing quoting/casing in queries and
   migrations.
