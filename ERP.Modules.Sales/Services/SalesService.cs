@@ -1,7 +1,7 @@
 using System.Text.Json;
+using ERP.Contracts.Core;
 using ERP.Contracts.Sales;
 using ERP.Core.Contracts;
-using ERP.Core.Data;
 using ERP.Core.Events;
 using ERP.Core.Exceptions;
 using ERP.Core.Messaging;
@@ -17,14 +17,14 @@ namespace ERP.Modules.Sales.Services;
 
 public class SalesService(
     SalesDbContext salesDb,
-    CoreDbContext coreDb,
+    ICatalogReader catalog,
     ICustomerDirectory customerDirectory,
     IMediator mediator,
     IEventPublisher publisher,
     ILogger<SalesService> logger) : ISalesService
 {
     private readonly SalesDbContext _salesDb = salesDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly ICatalogReader _catalog = catalog;
     private readonly ICustomerDirectory _customerDirectory = customerDirectory;
     private readonly IMediator _mediator = mediator;
     private readonly IEventPublisher _publisher = publisher;
@@ -41,10 +41,10 @@ public class SalesService(
                 .ToList();
 
             var itemIds = lines.Select(l => l.ItemId).ToList();
-            var prices = await _coreDb.Items
-                .AsNoTracking()
-                .Where(i => itemIds.Contains(i.Id))
-                .ToDictionaryAsync(i => i.Id, i => i.BasePrice);
+            // Stage 31 Крок 4: catalog prices through the read contract — the
+            // snapshot is the historical price fact (ADR 0004 §5).
+            var prices = (await _catalog.GetItemsAsync(itemIds))
+                .ToDictionary(i => i.Id, i => i.BasePrice);
 
             var missing = itemIds.Except(prices.Keys).ToList();
             if (missing.Count > 0)
@@ -121,11 +121,8 @@ public class SalesService(
             // transaction stock decrement rides OrderCreatedEvent above.
             try
             {
-                var itemCodes = await _coreDb.Items
-                    .AsNoTracking()
-                    .Where(i => itemIds.Contains(i.Id))
-                    .Select(i => new { i.Id, i.Code, i.Name })
-                    .ToDictionaryAsync(i => i.Id);
+                var itemCodes = (await _catalog.GetItemsAsync(itemIds))
+                    .ToDictionary(i => i.Id);
 
                 List<OrderLineSnapshot> BuildLines() => order.Items.Select(i =>
                 {
@@ -449,9 +446,12 @@ public class SalesService(
     }
 
     /// <summary>
-    /// Stage 28: the delivery module calls this after a ТТН is created or its
-    /// status is synced. Sales keeps ownership of its schema, so the module
-    /// never writes <c>sales."Orders"</c> directly. A null
+    /// Stage 28: mirrors a shipment's delivery fields onto the order after a
+    /// ТТН is created or its status is synced. Since Stage 31 Крок 4 the
+    /// caller is the Sales-side mirror path — <c>SalesShipmentSyncedConsumer</c>
+    /// on the bus or the bridge-delivered <c>ShipmentSyncedEventHandler</c>
+    /// without one; the Delivery module never writes <c>sales."Orders"</c>
+    /// directly and no longer references Sales. A null
     /// <paramref name="shippedAt"/> leaves the existing value untouched.
     /// </summary>
     public async Task UpdateOrderDeliveryAsync(
@@ -488,10 +488,7 @@ public class SalesService(
     private async Task<IReadOnlyList<OrderDetailsDto>> ToDetailsAsync(IReadOnlyList<Order> orders)
     {
         var itemIds = orders.SelectMany(o => o.Items).Select(i => i.ItemId).Distinct().ToList();
-        var items = await _coreDb.Items
-            .AsNoTracking()
-            .Where(i => itemIds.Contains(i.Id))
-            .ToDictionaryAsync(i => i.Id);
+        var items = (await _catalog.GetItemsAsync(itemIds)).ToDictionary(i => i.Id);
 
         return orders.Select(o => new OrderDetailsDto
         {
