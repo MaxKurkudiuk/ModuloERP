@@ -1,5 +1,5 @@
+using ERP.Contracts.Core;
 using ERP.Contracts.Inventory;
-using ERP.Core.Data;
 using ERP.Core.Messaging;
 using ERP.Core.Services;
 using ERP.Modules.Inventory.Data;
@@ -12,13 +12,13 @@ namespace ERP.Modules.Inventory.Services;
 
 public class InventoryService(
     InventoryDbContext inventoryDb,
-    CoreDbContext coreDb,
+    ICatalogReader catalog,
     IEventPublisher publisher,
     IStockFactPublisher stockFacts,
     ILogger<InventoryService> logger) : IInventoryService
 {
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly ICatalogReader _catalog = catalog;
     private readonly IEventPublisher _publisher = publisher;
     private readonly IStockFactPublisher _stockFacts = stockFacts;
     private readonly ILogger<InventoryService> _logger = logger;
@@ -157,9 +157,9 @@ public class InventoryService(
         await _stockFacts.PublishStockLevelChangedAsync(dto.WarehouseId, dto.ItemId, stock.Quantity);
         await _stockFacts.PublishStockMovementRecordedAsync(movement);
 
-        var item = await _coreDb.Items
-            .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == stock.ItemId);
+        // Stage 31 Крок 4: catalog display data through the read contract —
+        // a missing item degrades to "—" exactly as the direct query did.
+        var item = await _catalog.GetItemAsync(stock.ItemId);
 
         return new StockDto
         {
@@ -242,9 +242,7 @@ public class InventoryService(
             await _stockFacts.PublishStockLevelChangedAsync(dto.ToWarehouseId, dto.ItemId, target.Quantity);
             await _stockFacts.PublishStockMovementRecordedAsync(movement);
 
-            var item = await _coreDb.Items
-                .AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == dto.ItemId);
+            var item = await _catalog.GetItemAsync(dto.ItemId);
 
             return new StockDto
             {

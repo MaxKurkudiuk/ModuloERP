@@ -1,7 +1,7 @@
 using System.Drawing;
 using System.Globalization;
 using System.Text;
-using ERP.Core.Data;
+using ERP.Contracts.Core;
 using ERP.Modules.Inventory.Data;
 using ERP.Modules.Inventory.DTOs;
 using ERP.Modules.Inventory.Entities;
@@ -18,7 +18,7 @@ namespace ERP.Modules.Inventory.Services;
 /// </summary>
 public class StockMovementExportService(
     InventoryDbContext inventoryDb,
-    CoreDbContext coreDb) : IStockMovementExportService
+    ICatalogReader catalog) : IStockMovementExportService
 {
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
 
@@ -36,7 +36,7 @@ public class StockMovementExportService(
     ];
 
     private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly CoreDbContext _coreDb = coreDb;
+    private readonly ICatalogReader _catalog = catalog;
 
     static StockMovementExportService()
     {
@@ -117,10 +117,9 @@ public class StockMovementExportService(
 
         var itemIds = movements.Select(m => m.ItemId).Distinct().ToList();
 
-        var items = await _coreDb.Items
-            .AsNoTracking()
-            .Where(i => itemIds.Contains(i.Id))
-            .ToDictionaryAsync(i => i.Id, i => new ItemLookup(i.Code, i.Name), cancellationToken);
+        // Stage 31 Крок 4: catalog codes/names through the read contract.
+        var items = (await _catalog.GetItemsAsync(itemIds, cancellationToken))
+            .ToDictionary(i => i.Id);
 
         return movements
             .Select(m =>
@@ -253,6 +252,4 @@ public class StockMovementExportService(
         string TargetWarehouseName,
         string CreatedBy,
         string Reference);
-
-    private sealed record ItemLookup(string Code, string Name);
 }
