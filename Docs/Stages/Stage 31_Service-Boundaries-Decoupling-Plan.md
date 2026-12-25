@@ -260,14 +260,37 @@ production+тести готові до коміту 31.4.1–31.4.12). Дета
 
 ## 🧱 Крок 5. Архітектурні тести та заборонні правила
 
-* [ ] Додати проєкт `ERP.ArchitectureTests` (xUnit + `NetArchTest.Rules`):
+* [x] Додати проєкт `ERP.ArchitectureTests` (xUnit + `NetArchTest.Rules`):
   * `ERP.Modules.*` не посилаються на інші `ERP.Modules.*` (зокрема Analytics ↛ Inventory/Sales, Finance/CRM/Delivery ↛ Sales, Purchasing ↛ Inventory);
   * `ERP.Modules.*.Services` не залежать від `DbContext` інших модулів (Core, Inventory, Sales тощо);
   * `ERP.Contracts` не залежить від EF Core, MediatR, MassTransit;
   * усі integration events успадковують `IntegrationEvent`;
   * контролери не містять бізнес-логіки (лише виклик сервісу/валідатора).
-* [ ] Додати перевірку в CI: `dotnet test ERP.ArchitectureTests` як окремий крок (швидкий, без Testcontainers).
-* [ ] Задокументувати правило в `AGENTS.md`/`README.md`: новий міжмодульний виклик — лише через `ERP.Contracts` + шину або HTTP-клієнт, ніколи через `ProjectReference` на сусідній модуль.
+  * **2026-12-25:** реалізовано — `ERP.ArchitectureTests` (xUnit 2.9.3 + NetArchTest.Rules 1.3.2 — latest; единий `ProjectReference` на ERP.API тягне весь production-граф transitively; metadata-only: без хоста/Testcontainers/БД; `IsPackable=false`; версії пакетів — з ERP.IntegrationTests), разом **96 тестів** (42+42+7+3+1+1 csproj)/~1s. 5 правил: (1) модулі ↛ модулі у двох шарах — reflection `GetReferencedAssemblies()` (літеральна заборона sibling ProjectReference, ловить і dead reference) + NetArchTest `NotHaveDependencyOn` (рівень використання типів; сегментні NamespaceTree — субпростори ловляться, верифіковано рев'юером за джерелом v1.3.2); (2) `ERP.Modules.<X>.Services` ↛ `ERP.Modules.<Y>.Data` (Y≠X) + ↛ `ERP.Core.Data` (kernel CoreDbContext = host-дані); (3) Contracts ↛ EF Core/MediatR/MassTransit (тип-рівень) + нуль проєктних посилань (рефлексія: жоден referenced assembly не «ERP.*/) + **bonus**: парсинг `ERP.Contracts.csproj` — нуль PackageReference/ProjectReference (повний пінінг ADR 0001; анкор — підйом від bin-каталогу до `ModuloERP.slnx`); (4) всі public non-abstract `*IntegrationEvent` (крім бази) успадковують `IntegrationEvent`; (5) контролери ↛ `ERP.Modules.*.Data` — scoped: host-винятки (Auth/Profile — ERP.Core.Data+EF, бо ERP.API hosts Core; Messaging — ERP.Messaging.Admin) свідомі й задокументовані в коментарях, повний whitelist «лише сервіси/валідатори» відкладено до Stage 32/34 (знахідка devops Low, прийнята). Знайдено і виправлено порушення правила 5: `RatesController.RefreshRates` інжив `FinanceDbContext` + inline NBU-upsert-цикл → перенесено в `ICurrencyRateService.RefreshRatesAsync` (fix — частина дельти Кроку 5).
+* [x] Додати перевірку в CI: `dotnet test ERP.ArchitectureTests` як окремий крок (швидкий, без Testcontainers).
+  * **2026-12-25:** шаг ПЕРЕД integration-тестами у test-job (fail-fast, ~1s, без Testcontainers); build-job будує solution — новий проєкт автоматично потрапляє в build; NuGet-кеш `hashFiles('**/*.csproj')` покриває новий csproj автоматично. Dockerfile свідомо НЕ змінювався: restore-COPY list = лише image-graph ERP.API (тест-проєкти туди не входять, як ERP.IntegrationTests); `.dockerignore` не ламається (bin/obj gitignore) — devops підтвердив.
+* [x] Задокументувати правило в `AGENTS.md`/`README.md`: новий міжмодульний виклик — лише через `ERP.Contracts` + шину або HTTP-клієнт, ніколи через `ProjectReference` на сусідній модуль.
+  * **2026-12-25:** AGENTS.md оновлено головною сесією (репо-мапа + правило міжмодульних викликів + Verification-команда з приміткою «no Docker»); README.md/README.ua.md — рядок `ERP.ArchitectureTests` у мапі репозиторію + речення, що границі enforce-яться arch-тестами.
+
+<!--
+Крок 5 виконано 2026-12-25 (гілка features/stage-31_Service-Boundaries-Decoupling;
+production+тести готові до коміту 31.5.1–31.5.x). Деталі — Docs/STATE.md,
+секція «Крок 5». Ключове:
+1. ERP.ArchitectureTests: 5 правил, 96 тестів/~1s, metadata-only (без
+   Docker/Testcontainers/БД); 7 модулів через AssemblyMarker-якорі,
+   MemberData 7×6 упорядкованих пар; CI-шаг ПЕРЕД integration (fail-fast).
+2. Правило 5 scoped: host-винятки (Auth/Profile — ERP.Core.Data; Messaging
+   — ERP.Messaging.Admin) задокументовані; повний whitelist «лише
+   сервіси/валідатори» — Stage 32/34 (devops Low, прийнята).
+3. RatesController fix (31.5.1): порушення правила 5 знайдено тестом і
+   виправлено — NBU-upsert переїхав у CurrencyRateService.RefreshRatesAsync
+   (дата нормалізується як у GetRateAsync — review Low-1).
+4. Dockerfile non-change: тест-проєкт поза image-graph ERP.API (як
+   ERP.IntegrationTests) — devops підтвердив.
+5. Верифікація: білд 0/0; arch 96/96; integration 425/425. Carry-over:
+   HTTP-тест POST /rates/refresh з фейковим INbuRateService (окремий
+   мікрокоміт); carry-overs Кроку 4 — чинні.
+-->
 
 ---
 

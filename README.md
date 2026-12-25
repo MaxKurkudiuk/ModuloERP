@@ -26,7 +26,7 @@ Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Ang
 
 ## Architecture
 
-Modular monolith. `ERP.API` is the host; business logic lives in module class libraries that reference only `ERP.Core` and `ERP.Contracts` — since Stage 31 Крок 4 no module references another module (cross-module reads go through in-process read contracts, side effects through integration events):
+Modular monolith. `ERP.API` is the host; business logic lives in module class libraries that reference only `ERP.Core` and `ERP.Contracts` — since Stage 31 Крок 4 no module references another module (cross-module reads go through in-process read contracts, side effects through integration events). Since Stage 31 Крок 5 the boundaries are enforced by `ERP.ArchitectureTests` (fast metadata-only rules, a CI fail-fast step): a new cross-module call goes only through `ERP.Contracts` + the bus or an HTTP client, never through a `ProjectReference` to a sibling module:
 
 ```text
 ModuloERP/
@@ -51,6 +51,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder (+ own CustomerOrderStatus enum), LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + journal-driven reconcile services (Stage 31 Крок 4 — no Sales reference), validators (Stage 21)
 │   └── Data/Migrations/     # InitialCrm migration
 ├── ERP.IntegrationTests/    # HTTP-level tests over shared Testcontainers PostgreSQL (TestFixture, delta-based assertions)
+├── ERP.ArchitectureTests/   # Metadata-only architecture rules: module boundaries, contracts, thin controllers (fast, no Docker — Stage 31 Крок 5)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # ERP.API container image: multi-stage SDK → aspnet:10.0 (Stage 29)
 ├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + RabbitMQ broker erp_rabbitmq (Stage 30)
@@ -443,6 +444,7 @@ Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`
 
 ```bash
 # Backend (stop a running ERP.API first — it locks DLLs and breaks the build)
+dotnet test ERP.ArchitectureTests   # fast metadata-only architecture rules — no Docker needed (Stage 31 Крок 5)
 dotnet test ERP.IntegrationTests
 # Frontend
 cd erp-frontend && npx ng test --watch=false && npx ng build
@@ -463,7 +465,7 @@ docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_pr
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
 
-`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (`dotnet test` — integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (both images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
+`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (the fast metadata-only `ERP.ArchitectureTests` rules run first — Stage 31 Крок 5 — then `dotnet test`, where the integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (both images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
 
 ## API Reference
 

@@ -26,7 +26,7 @@
 
 ## Архітектура
 
-Модульний моноліт. `ERP.API` — це хост; бізнес-логіка живе в бібліотеках класів модулів, які посилаються лише на `ERP.Core` та `ERP.Contracts` — із Stage 31 Крок 4 жоден модуль не посилається на інший (читання між модулями — через in-process read-контракти, побічні ефекти — через інтеграційні події):
+Модульний моноліт. `ERP.API` — це хост; бізнес-логіка живе в бібліотеках класів модулів, які посилаються лише на `ERP.Core` та `ERP.Contracts` — із Stage 31 Крок 4 жоден модуль не посилається на інший (читання між модулями — через in-process read-контракти, побічні ефекти — через інтеграційні події). Із Stage 31 Крок 5 границі enforce-яться `ERP.ArchitectureTests` (швидкі metadata-only правила, fail-fast крок у CI): новий міжмодульний виклик — лише через `ERP.Contracts` + шину або HTTP-клієнт, ніколи через `ProjectReference` на сусідній модуль:
 
 ```text
 ModuloERP/
@@ -51,6 +51,7 @@ ModuloERP/
 ├── ERP.Modules.CRM/         # CrmDbContext (schema: crm), Customer/CustomerInteraction/CustomerOrder (+ власний enum CustomerOrderStatus), LoyaltyAccount/LoyaltyTransaction, DiscountRule, post-commit event handlers, metrics/RFM + journal-driven reconcile сервіси (Stage 31 Крок 4 — без посилання на Sales), validators (Stage 21)
 │   └── Data/Migrations/     # Міграція InitialCrm
 ├── ERP.IntegrationTests/    # HTTP-тести на спільному Testcontainers PostgreSQL (TestFixture, твердження на основі дельт)
+├── ERP.ArchitectureTests/   # Архітектурні правила над metadata збірок: межі модулів, контракти, тонкі контролери (швидко, без Docker — Stage 31 Крок 5)
 ├── erp-frontend/            # Angular-застосунок (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # образ контейнера ERP.API: multi-stage SDK → aspnet:10.0 (Stage 29)
 ├── docker-compose.yml       # Контейнери: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + моніторинг: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + брокер RabbitMQ erp_rabbitmq (Stage 30)
@@ -443,6 +444,7 @@ npm start   # ng serve → http://localhost:4200
 
 ```bash
 # Бекенд (спершу зупиніть запущений ERP.API — він блокує DLL і ламає збірку)
+dotnet test ERP.ArchitectureTests   # швидкі metadata-only архітектурні правила — без Docker (Stage 31 Крок 5)
 dotnet test ERP.IntegrationTests
 # Фронтенд
 cd erp-frontend && npx ng test --watch=false && npx ng build
@@ -463,7 +465,7 @@ docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_pr
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
 
-`.github/workflows/ci.yml` виконується на push і pull_request до `master` (дефолтна гілка репозиторію): `build` (`dotnet build` + `ng build`), `test` (`dotnet test` — інтеграційні тести піднімають власний PostgreSQL через Testcontainers — і `ng test`), та `docker-build` (обидва образи, лише збірка — без пушу в registry). Секрети GitHub не потрібні: тести автономні, а dev-фолбеки compose (пароль БД, `JWT_SECRET`, адмін Grafana) — свідомі не-секрети.
+`.github/workflows/ci.yml` виконується на push і pull_request до `master` (дефолтна гілка репозиторію): `build` (`dotnet build` + `ng build`), `test` (швидкі metadata-only правила `ERP.ArchitectureTests` йдуть першими — Stage 31 Крок 5 — потім `dotnet test`, де інтеграційні тести піднімають власний PostgreSQL через Testcontainers — і `ng test`), та `docker-build` (обидва образи, лише збірка — без пушу в registry). Секрети GitHub не потрібні: тести автономні, а dev-фолбеки compose (пароль БД, `JWT_SECRET`, адмін Grafana) — свідомі не-секрети.
 
 ## Довідник API
 

@@ -69,6 +69,7 @@ module/project boundaries below are the reliable architectural unit.
 | Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); payload-only projections fed by integration-event facts and journal replay (`IIntegrationEventJournal`, Stage 31 Крок 3 — references ERP.Core/ERP.Contracts only, no foreign DbContexts), MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
 | Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
+| Architecture tests | `ERP.ArchitectureTests/` | Metadata-only boundary rules (module boundaries, contracts, thin controllers) — no host/database; CI fail-fast step (Stage 31 Крок 5) |
 | Containerization & CI | `Dockerfile`, `erp-frontend/Dockerfile`, `docker-compose.yml`, `prometheus/`, `grafana/`, `.github/workflows/` | Container images (API, frontend + nginx), the compose dev stack, monitoring configs, GitHub Actions CI |
 
 ### Project dependencies
@@ -94,7 +95,10 @@ ACL-like, swapped to HTTP clients at Stage 32/34 without touching consumer code)
 assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`).
 
 No module references another module: the `CRM`/`Delivery` → Sales and
-`Purchasing` → Inventory references were dropped in Stage 31 Крок 4. CRM reconcile no
+`Purchasing` → Inventory references were dropped in Stage 31 Крок 4 —
+enforced by `ERP.ArchitectureTests` (Stage 31 Крок 5): a new cross-module
+call goes only through `ERP.Contracts` + the bus or an HTTP client, never
+through a `ProjectReference` to a sibling module. CRM reconcile no
 longer pages `sales."Orders"` — it replays the Stage 23 journal through
 `IIntegrationEventJournal` (CRM-owned `CustomerOrderStatus` enum; a status guard keeps
 a committed-only fold from rolling back live-applied statuses); Delivery reads an order
@@ -707,6 +711,15 @@ handlers with bridge counterparts) and the default `Messaging:Mode=InProcess`
   logic is pinned by in-memory MassTransit harness tests
   (`ConsumerHarnessSupport` pattern, no broker). 10 broker tests run against a
   Testcontainers RabbitMQ with per-class `ServiceName` queue isolation.
+- **Architecture rules (Stage 31 Крок 5).** `ERP.ArchitectureTests` pins the
+  boundaries with 96 metadata-only xUnit/NetArchTest tests over the 7 modules +
+  kernel (no host, no Testcontainers, no database; ~1 s — CI runs them as a
+  fail-fast step before the container-backed suite): no module↔module
+  references at assembly or namespace level, module Services never touch a
+  foreign DbContext, `ERP.Contracts` keeps zero project/package references
+  (csproj parsing included), every `*IntegrationEvent` inherits the
+  `IntegrationEvent` envelope, and controllers stay out of the module data
+  layer (scoped — the host exceptions are documented in the test).
 
 The full switchover to `Mode=Broker` — and the removal of the 15
 cross-context handlers (keeping `OrderCreatedEventHandler`) — is deferred to
@@ -775,8 +788,9 @@ in `Dual` via user-secrets; `InProcess` remains the emergency switch.
   to LF in `.gitattributes` — a Windows checkout would otherwise embed CRLF
   into the build context and break the container entrypoint.
 - CI (`.github/workflows/ci.yml`, push + pull_request → `master`): `build`
-  (dotnet + ng), `test` (dotnet test on a Testcontainers PostgreSQL + ng
-  test), `docker-build` (both images, no registry push). No GitHub secrets —
+  (dotnet + ng), `test` (fast metadata-only `ERP.ArchitectureTests` rules
+  first — Stage 31 Крок 5 — then dotnet test on a Testcontainers PostgreSQL +
+  ng test), `docker-build` (both images, no registry push). No GitHub secrets —
   the tests are self-contained. First real run green: PR #19, run
   #50802541332 (2026-12-21, ~4 min).
 
