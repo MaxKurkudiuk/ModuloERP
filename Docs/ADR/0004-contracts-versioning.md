@@ -9,10 +9,13 @@ tests).
 
 ## Context
 
-`ERP.Contracts` carries 16 integration events + the `IntegrationEvent`
+`ERP.Contracts` carries 18 integration events + the `IntegrationEvent`
 envelope (`MessageId`, `OccurredAt`, `CorrelationId`, `CausationId`) +
-the snapshot DTO (`OrderLineSnapshot`; `CatalogItemSnapshot` is planned
-in Крок 4). Delivery is **at-least-once**: during
+the snapshot DTOs (`OrderLineSnapshot`; `CatalogItemSnapshot`,
+`OrderSnapshot`, `WarehouseSnapshot`, `StockSnapshot`) + three
+in-process read contracts (`ICatalogReader`, `IOrderReader`,
+`IInventoryReader` — the HTTP swap lands in Stage 32/34; Stage 31
+Крок 4). Delivery is **at-least-once**: during
 the Stage 32+ migration, publisher and consumer services run different code
 versions simultaneously, and old messages can be redelivered long after a
 schema change. The bridge (`IntegrationEventBridge`) treats version drift as

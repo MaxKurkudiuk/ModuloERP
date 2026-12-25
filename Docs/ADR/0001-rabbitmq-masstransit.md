@@ -60,7 +60,7 @@ and `RabbitMQ.Client` is Apache-2.0.
 
 ### New projects
 
-- `ERP.Contracts` — 16 integration-event contracts + base envelope;
+- `ERP.Contracts` — 18 integration-event contracts + base envelope;
   immutable records of primitives and own DTOs only, **zero
   project/package references** (future services consume the same contracts).
 - `ERP.Messaging` — bus composition root: `AddErpMessaging` (registers the
