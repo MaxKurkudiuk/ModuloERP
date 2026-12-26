@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ERP.Contracts.Delivery;
 using ERP.Modules.Delivery.Data;
 using ERP.Modules.Delivery.Enums;
 using ERP.Modules.Sales.Data;
@@ -12,9 +13,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ERP.IntegrationTests;
 
 // Stage 28 step 2/4: status synchronisation against the local carrier stub.
-// Mirrors the shipment status onto the order's delivery fields; a Delivered
-// report also ships the order (Крок 4: Paid -> Shipped through Sales, best
-// effort - a non-Paid order is left alone and the failure is logged).
+// Stage 31 Крок 4: the mirror onto the order's delivery fields and the
+// Delivered -> Shipped transition travel as post-commit journal facts
+// (ShipmentSyncedIntegrationEvent / ShipmentDeliveredIntegrationEvent) that
+// the InProcess drain feeds to the Sales handlers - no synchronous Sales call.
+// A non-Paid order survives the Delivered report: Sales' own transition rule
+// rejects the Shipped move and the handler logs at information level
+// (expected, not an alarm); the delivery fields still mirror.
 [Collection("integration")]
 public class DeliveryTrackingTests(TestFixture fixture)
 {
@@ -143,6 +148,20 @@ public class DeliveryTrackingTests(TestFixture fixture)
         // Крок 4: the Delivered report ships the Paid order and stamps ShippedAt.
         Assert.Equal(OrderStatus.Shipped, order.Status);
         Assert.NotNull(order.ShippedAt);
+
+        // Stage 31 Крок 4: both delivery facts are journaled post-commit - the
+        // contract rows the InProcess drain fed to the Sales handlers above.
+        // Filtered by this test's own OrderId (the shared container also
+        // carries other tests' journal rows); the order saw one Delivered
+        // sync, so exactly one row of each kind belongs to it.
+        var synced = await MessagingTestSupport.LoadJournaledContractsAsync<ShipmentSyncedIntegrationEvent>(
+            _fixture.Factory);
+        Assert.Single(synced, e => e.OrderId == orderId && e.DeliveryStatus == "Delivered");
+
+        var delivered = await MessagingTestSupport.LoadJournaledContractsAsync<ShipmentDeliveredIntegrationEvent>(
+            _fixture.Factory);
+        var deliveredRow = Assert.Single(delivered, e => e.OrderId == orderId);
+        Assert.Equal(shipmentId, deliveredRow.ShipmentId);
     }
 
     [Fact]

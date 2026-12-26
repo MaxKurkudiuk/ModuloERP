@@ -93,6 +93,9 @@ public static class MessagingExtension
         {
             busRegistrations.Add(x => x.AddConsumers(
                 typeof(ERP.Modules.Inventory.AssemblyMarker).Assembly,
+                // Stage 31 Крок 2: the Sales invoice paid/voided consumers
+                // (ADR 0003) close the Finance → Sales decoupling.
+                typeof(ERP.Modules.Sales.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Finance.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.Analytics.AssemblyMarker).Assembly,
                 typeof(ERP.Modules.CRM.AssemblyMarker).Assembly,

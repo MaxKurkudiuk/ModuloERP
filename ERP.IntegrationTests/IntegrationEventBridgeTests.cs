@@ -20,8 +20,11 @@ namespace ERP.IntegrationTests;
 /// legacy handlers, so its mapping is pinned field-by-field here — Крок 2
 /// designed every contract to mirror its legacy payload 1:1, and the
 /// documented deviations are asserted too (OrderCommitted.CreatedAt lands on
-/// OccurredAt; OrderCancelled drops WarehouseId/Items; OrderSubmitted is a
-/// bus-only fact). Pure unit test: no fixture, no container.
+/// OccurredAt; OrderSubmitted is a bus-only fact). Stage 31 Крок 3 updates:
+/// StockLevelChanged carries the absolute Quantity, OrderCancelled maps
+/// WarehouseId/Items onto the legacy closure event (the deviation is gone),
+/// and the movements contract gains a legacy counterpart. Pure unit test: no
+/// fixture, no container.
 /// </summary>
 public class IntegrationEventBridgeTests
 {
@@ -95,12 +98,33 @@ public class IntegrationEventBridgeTests
             {
                 WarehouseId = 3,
                 ItemId = 7,
+                // Stage 31 Крок 3: the absolute post-change quantity travels
+                // with the event.
+                Quantity = 42,
                 OccurredAt = FactMoment,
             }));
 
         Assert.Equal(3, mapped.WarehouseId);
         Assert.Equal(7, mapped.ItemId);
+        Assert.Equal(42, mapped.Quantity);
         Assert.Equal(FactMoment, mapped.OccurredAt);
+    }
+
+    [Fact]
+    public void StockLevelChanged_LegacyRowWithoutQuantity_StaysNull()
+    {
+        // A pre-Крок-3 journal row deserializes to a null quantity: the
+        // bridge must keep it null (the Analytics projection skips it), never
+        // invent a value.
+        var mapped = Assert.IsType<StockLevelChangedEvent>(
+            _bridge.ToLegacyMessage(new StockLevelChangedIntegrationEvent
+            {
+                WarehouseId = 3,
+                ItemId = 7,
+                OccurredAt = FactMoment,
+            }));
+
+        Assert.Null(mapped.Quantity);
     }
 
     [Fact]
@@ -188,15 +212,17 @@ public class IntegrationEventBridgeTests
     }
 
     [Fact]
-    public void OrderCancelled_MapsClosureFact_AndDropsStockPayload()
+    public void OrderCancelled_MapsClosureFact_AndCarriesStockPayload()
     {
         var mapped = Assert.IsType<OrderCancelledCommittedEvent>(
             _bridge.ToLegacyMessage(new OrderCancelledIntegrationEvent
             {
                 OrderId = 9,
-                // The contract carries stock data for the Крок 5 consumer;
-                // the legacy closure event has no counterpart for it — the
-                // in-transaction OrderCancelledEvent carries it instead.
+                // Stage 31 Крок 3: WarehouseId/Items were initially dropped
+                // (the in-transaction OrderCancelledEvent carried them); the
+                // additive change maps them onto the legacy closure event so
+                // the Inventory fact cascade and the Analytics projections
+                // see the return detail. Finance ignores the new fields.
                 WarehouseId = 2,
                 WasPaid = true,
                 TotalAmount = 850m,
@@ -205,9 +231,47 @@ public class IntegrationEventBridgeTests
             }));
 
         Assert.Equal(9, mapped.OrderId);
+        Assert.Equal(2, mapped.WarehouseId);
         Assert.True(mapped.WasPaid);
         Assert.Equal(850m, mapped.TotalAmount);
         Assert.Equal(FactMoment, mapped.CancelledAt);
+
+        var line = Assert.Single(mapped.Items);
+        Assert.Equal(7, line.ItemId);
+        Assert.Equal(2, line.Quantity);
+    }
+
+    [Fact]
+    public void StockMovementRecorded_MapsEveryField_AndMomentsFallOnOccurredAt()
+    {
+        // Stage 31 Крок 3: the movements contract gains a legacy counterpart
+        // so the InProcess/Dual MediatR halves feed the movements projection
+        // without a bus. Type travels as a string; CreatedAt/OccurredAt are
+        // the moment the inventory.StockMovements row was created.
+        var mapped = Assert.IsType<StockMovementRecordedEvent>(
+            _bridge.ToLegacyMessage(new StockMovementRecordedIntegrationEvent
+            {
+                MovementId = 42,
+                SourceWarehouseId = 2,
+                TargetWarehouseId = 5,
+                ItemId = 7,
+                Type = "Transfer",
+                Quantity = 3,
+                CreatedBy = "Тестовий склад",
+                Reference = "TR-42",
+                OccurredAt = FactMoment,
+            }));
+
+        Assert.Equal(42, mapped.MovementId);
+        Assert.Equal(2, mapped.SourceWarehouseId);
+        Assert.Equal(5, mapped.TargetWarehouseId);
+        Assert.Equal(7, mapped.ItemId);
+        Assert.Equal("Transfer", mapped.Type);
+        Assert.Equal(3, mapped.Quantity);
+        Assert.Equal("Тестовий склад", mapped.CreatedBy);
+        Assert.Equal("TR-42", mapped.Reference);
+        Assert.Equal(FactMoment, mapped.CreatedAt);
+        Assert.Equal(FactMoment, mapped.OccurredAt);
     }
 
     [Fact]

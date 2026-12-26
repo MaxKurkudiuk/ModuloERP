@@ -22,8 +22,9 @@
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
     <!-- Stage 30 (Крок 5): integration event contracts consumed by the module. -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
-    <ProjectReference Include="..\ERP.Modules.Inventory\ERP.Modules.Inventory.csproj" />
-    <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
+    <!-- Stage 31 Крок 3: the Inventory/Sales references are gone — the module
+         projects event payloads and replays the integration journal, it never
+         reads a foreign DbContext. -->
   </ItemGroup>
 
 </Project>

@@ -59,7 +59,7 @@ public class ReorderBackgroundService(
             await using var scope = scopeFactory.CreateAsyncScope();
             var reorder = scope.ServiceProvider.GetRequiredService<IReorderService>();
 
-            // Same routine as POST /api/purchasing/reorder/generate.
+            // Same routine as POST /api/v1/purchasing/reorder/generate.
             var result = await reorder.GenerateDraftsAsync("auto-reorder");
 
             logger.LogInformation(

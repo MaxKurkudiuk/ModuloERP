@@ -25,8 +25,20 @@ public class FiscalReceiptTests(TestFixture fixture)
 
     private async Task<int> SeedPendingOrderAsync(decimal amount = 1000m)
     {
-        var customerId = await _fixture.CreateCustomerAsync($"Фіскалізація {Guid.NewGuid():N}");
-        return await _fixture.SeedSalesOrderAsync(customerId, amount, OrderStatus.Pending);
+        // Stage 31 Крок 2 (ADR 0003): fiscalization reads Finance's own
+        // committed-order projection, so the order must ride the real event
+        // path — a directly seeded sales row has no projection/invoice for
+        // Finance to read. The item price carries the receipt amount.
+        var client = _fixture.Client;
+        var tag = ReadModelTestSupport.NewTag();
+        var warehouseId = await ReadModelTestSupport.CreateWarehouseAsync(
+            client, $"WH-fisc-{tag}");
+        var itemId = await ReadModelTestSupport.CreateItemAsync(
+            client, $"Товар {tag}", basePrice: amount);
+        await ReadModelTestSupport.AdjustAsync(client, warehouseId, itemId, 10);
+        var customerId = await _fixture.CreateCustomerAsync($"Фіскалізація {tag}");
+        return await ReadModelTestSupport.CreateOrderAsync(
+            client, warehouseId, customerId, itemId, 1);
     }
 
     private async Task AuthorizeAsAdminAsync()

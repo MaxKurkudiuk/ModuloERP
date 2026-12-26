@@ -3,7 +3,6 @@ using ERP.Modules.Finance.Data;
 using ERP.Modules.Finance.DTOs;
 using ERP.Modules.Finance.Entities;
 using ERP.Modules.Finance.Enums;
-using ERP.Modules.Sales.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -17,17 +16,18 @@ namespace ERP.Modules.Finance.Services;
 /// list/reissue API. Provider failures are data (a <c>Failed</c> row with
 /// <c>ErrorMessage</c>), never exceptions for the caller - the payment is
 /// already recorded internally and the receipt can be reissued later.
+/// Stage 31 Крок 2 (ADR 0003): order data comes from Finance's own
+/// committed-order projection (invoice snapshot as fallback) — no Sales
+/// dependency.
 /// </summary>
 public class FiscalService(
     FinanceDbContext financeDb,
-    ISalesService sales,
     [FromKeyedServices(FiscalOptions.CheckboxKey)] IFiscalProviderService checkbox,
     [FromKeyedServices(FiscalOptions.VchasnoCasaKey)] IFiscalProviderService vchasnoCasa,
     IOptions<FiscalOptions> options,
     ILogger<FiscalService> logger) : IFiscalService
 {
     private readonly FinanceDbContext _financeDb = financeDb;
-    private readonly ISalesService _sales = sales;
     private readonly IFiscalProviderService _checkbox = checkbox;
     private readonly IFiscalProviderService _vchasnoCasa = vchasnoCasa;
     private readonly FiscalOptions _options = options.Value;
@@ -48,10 +48,13 @@ public class FiscalService(
             return ToDto(existing);
         }
 
-        // Sales owns the order: the amount and the customer name come from
-        // there; a missing order surfaces as KeyNotFoundException and the
+        // Stage 31 Крок 2 (ADR 0003): the amount and the customer name come
+        // from Finance's own committed-order projection (invoice snapshot as
+        // fallback); a missing order surfaces as KeyNotFoundException and the
         // outbox retries the message.
-        var order = await _sales.GetOrderAsync(orderId);
+        var orderData = await FindOrderDataAsync(orderId, cancellationToken)
+            ?? throw new KeyNotFoundException(
+                $"Замовлення {orderId} не знайдено у проєкції Finance.");
 
         var provider = _options.ActiveProvider;
         var now = DateTime.UtcNow;
@@ -60,7 +63,7 @@ public class FiscalService(
         {
             OrderId = orderId,
             Provider = provider,
-            Amount = order.TotalAmount,
+            Amount = orderData.TotalAmount,
             // Optimistic default; flipped to Sent when the provider answers.
             Status = FiscalReceiptStatus.Failed,
             SentAt = now,
@@ -73,9 +76,9 @@ public class FiscalService(
                 new FiscalReceiptRequest
                 {
                     OrderId = orderId,
-                    Amount = order.TotalAmount,
+                    Amount = orderData.TotalAmount,
                     Currency = "UAH",
-                    CustomerName = order.CustomerName,
+                    CustomerName = orderData.CustomerName,
                     IssuedAt = now,
                 },
                 ResolveTarget(provider),
@@ -123,18 +126,19 @@ public class FiscalService(
 
         var now = DateTime.UtcNow;
 
-        // The customer name is best effort: if the order is gone the receipt
-        // is still reissued without it.
+        // The customer name is best effort: if the order data is gone the
+        // receipt is still reissued without it.
         string? customerName = null;
-        try
-        {
-            customerName = (await _sales.GetOrderAsync(receipt.OrderId)).CustomerName;
-        }
-        catch (KeyNotFoundException)
+        var orderData = await FindOrderDataAsync(receipt.OrderId, cancellationToken);
+        if (orderData is null)
         {
             _logger.LogWarning(
-                "Замовлення {OrderId} для чека {ReceiptId} не знайдено; чек переводиться без імені клієнта.",
+                "Замовлення {OrderId} для чека {ReceiptId} не знайдено у проєкції Finance; чек переводиться без імені клієнта.",
                 receipt.OrderId, receiptId);
+        }
+        else
+        {
+            customerName = orderData.Value.CustomerName;
         }
 
         try
@@ -218,6 +222,42 @@ public class FiscalService(
             ?? throw new KeyNotFoundException($"Фіскальний чек з Id={id} не знайдено.");
 
         return ToDto(receipt);
+    }
+
+    /// <summary>
+    /// Stage 31 Крок 2 (ADR 0003): the order data a fiscal receipt needs
+    /// (total + customer name) from Finance's own records — first the
+    /// committed-order projection (the event-sourced snapshot), then the
+    /// invoice as a fallback for orders committed before the projection
+    /// migration (their invoices already exist). Null when neither has the
+    /// order: the caller decides whether that is fatal (issue) or best
+    /// effort (reissue).
+    /// </summary>
+    private async Task<(decimal TotalAmount, string CustomerName)?> FindOrderDataAsync(
+        int orderId,
+        CancellationToken cancellationToken)
+    {
+        var projection = await _financeDb.CommittedOrders
+            .AsNoTracking()
+            .Where(o => o.OrderId == orderId)
+            .Select(o => new { o.TotalAmount, o.CustomerName })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (projection is not null)
+        {
+            return (projection.TotalAmount, projection.CustomerName);
+        }
+
+        var invoice = await _financeDb.Invoices
+            .AsNoTracking()
+            .Where(i => i.OrderId == orderId)
+            .Select(i => new { i.TotalAmount, i.CustomerName })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (invoice is not null)
+        {
+            return (invoice.TotalAmount, invoice.CustomerName);
+        }
+
+        return null;
     }
 
     /// <summary>

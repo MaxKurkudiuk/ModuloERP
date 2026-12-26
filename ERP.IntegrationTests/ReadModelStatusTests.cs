@@ -3,17 +3,16 @@ using System.Text.Json;
 using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Modules.Analytics.Data;
-using ERP.Modules.Inventory.Data;
-using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ERP.IntegrationTests;
 
 // Stage 22, Step 6: GET /api/analytics/read-models/status reports per-projection
-// counts, checkpoint flags and movement lag; a recorded projection error makes
-// the projection unhealthy without hiding its rows. Stage 23, Step 4 adds the
-// outbox backlog (pending/failed rows) to the same payload.
+// counts and checkpoint flags; a recorded projection error makes the projection
+// unhealthy without hiding its rows. Since Stage 31 Крок 3 the payload also
+// carries the journal delivery backlog (pending/failed rows) read through
+// IIntegrationEventJournal - there is no source-schema lag counter anymore.
 [Collection("integration")]
 public class ReadModelStatusTests(TestFixture fixture)
 {
@@ -50,28 +49,17 @@ public class ReadModelStatusTests(TestFixture fixture)
             Assert.Equal(JsonValueKind.Null, projection.GetProperty("lastError").ValueKind);
         });
 
-        // Rebuilt from the current journal: nothing is unprojected.
-        var movements = projections.Single(p => p.GetProperty("name").GetString() == "StockMovements");
-        Assert.Equal(0, movements.GetProperty("lag").GetInt32());
-
-        // Counts mirror the source schemas.
+        // The rebuilt read models mirror the journal: the test's own rows are
+        // back. (The counts themselves are journal-scoped, not source-table
+        // counts - the shared journal carries superseded facts and rows whose
+        // only history predates the contract era.)
         using var scope = _fixture.Factory.Services.CreateScope();
-        var services = scope.ServiceProvider;
-        var core = services.GetRequiredService<CoreDbContext>();
-        var inventory = services.GetRequiredService<InventoryDbContext>();
-        var sales = services.GetRequiredService<SalesDbContext>();
-        var analytics = services.GetRequiredService<AnalyticsDbContext>();
+        var analytics = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
 
-        Assert.Equal(await core.Items.CountAsync(), CountOf(projections, "Items"));
-        Assert.Equal(await inventory.Warehouses.CountAsync(), CountOf(projections, "Warehouses"));
-        Assert.Equal(await inventory.Stocks.CountAsync(), CountOf(projections, "StockLevels"));
-        Assert.Equal(await inventory.StockMovements.CountAsync(), CountOf(projections, "StockMovements"));
-        Assert.Equal(await sales.Orders.CountAsync(), CountOf(projections, "Orders"));
-
-        Assert.True(await analytics.ItemReadModels
-            .AnyAsync(i => i.ItemId == itemId));
+        Assert.True(await analytics.ItemReadModels.AnyAsync(i => i.ItemId == itemId));
         Assert.True(await analytics.StockLevelReadModels
             .AnyAsync(s => s.WarehouseId == warehouseId && s.ItemId == itemId));
+        Assert.True(CountOf(projections, "StockLevels") > 0);
     }
 
     [Fact]

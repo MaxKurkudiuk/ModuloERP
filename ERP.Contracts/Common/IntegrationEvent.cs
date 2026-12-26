@@ -20,6 +20,15 @@ public abstract record IntegrationEvent
 {
     public Guid MessageId { get; init; } = Guid.NewGuid();
     public DateTime OccurredAt { get; init; } = DateTime.UtcNow;
-    public string? CorrelationId { get; init; }
+
+    /// <summary>
+    /// Request correlation (the <c>X-Correlation-Id</c> header). The one
+    /// settable envelope field (Stage 31 Крок 6): EventPublisher stamps it
+    /// from the ambient <c>CorrelationContext</c> at the publish boundary —
+    /// transport metadata, not business payload, so the record's business
+    /// fields stay init-only.
+    /// </summary>
+    public string? CorrelationId { get; set; }
+
     public string? CausationId { get; init; }
 }

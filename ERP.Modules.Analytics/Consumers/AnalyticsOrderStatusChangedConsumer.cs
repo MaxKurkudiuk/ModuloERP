@@ -1,6 +1,5 @@
 using ERP.Contracts.Sales;
 using ERP.Modules.Analytics.Projections;
-using ERP.Modules.Sales.Entities;
 using MassTransit;
 using Microsoft.Extensions.Logging;
 
@@ -8,12 +7,13 @@ namespace ERP.Modules.Analytics.Consumers;
 
 /// <summary>
 /// Integration consumer for <see cref="OrderStatusChangedIntegrationEvent"/>
-/// (Stage 30 Крок 5): upserts the order read model; a transition to
-/// <c>Cancelled</c> also drains the pending stock-movement journal, because
-/// the cancellation restores stock via movements — mirroring the legacy
-/// MediatR handler. Statuses travel as strings, so the comparison goes
-/// through <see cref="OrderStatus"/> (the sales enum the event mirrors).
-/// Direct projection, no in-process queue; failures are logged and acked.
+/// (Stage 30 Крок 5): applies the status transition to the order read model
+/// (Stage 31 Крок 3: status-only update — the event carries no full order
+/// data; the cancelled-order stock restoration is projected from the
+/// Inventory fact cascade). Statuses travel as strings and are parsed against
+/// the Analytics enum mirror; an unknown string is logged and skipped (ADR
+/// 0004 §4). Direct projection, no in-process queue; failures are logged and
+/// acked.
 /// </summary>
 public class AnalyticsOrderStatusChangedConsumer(
     IReadModelProjector projector,
@@ -26,22 +26,22 @@ public class AnalyticsOrderStatusChangedConsumer(
 
         try
         {
-            var isCancelled = string.Equals(
-                message.NewStatus,
-                OrderStatus.Cancelled.ToString(),
-                StringComparison.Ordinal);
-
-            await projector.ProjectOrderAsync(message.OrderId);
-            if (isCancelled)
+            var data = ContractProjectionMapper.ToOrderStatusData(message);
+            if (data is null)
             {
-                await projector.ProjectPendingMovementsAsync(context.CancellationToken);
+                logger.LogWarning(
+                    "OrderStatusChangedIntegrationEvent for order {OrderId} carries unknown status '{NewStatus}'; projection skipped.",
+                    message.OrderId, message.NewStatus);
+                return;
             }
+
+            await projector.ProjectOrderStatusAsync(data);
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 ex,
-                "Failed to project order {OrderId} read model (status {NewStatus}).",
+                "Failed to project order {OrderId} status ({NewStatus}).",
                 message.OrderId, message.NewStatus);
         }
     }

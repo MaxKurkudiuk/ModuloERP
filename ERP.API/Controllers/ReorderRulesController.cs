@@ -11,7 +11,7 @@ namespace ERP.API.Controllers;
 /// Admin/Manager only; WarehouseWorker gets 403.
 /// </summary>
 [ApiController]
-[Route("api/purchasing/reorder-rules")]
+[Route("api/v1/purchasing/reorder-rules")]
 [Authorize(Roles = "Admin,Manager")]
 public class ReorderRulesController(
     IReorderService reorder,
@@ -39,7 +39,7 @@ public class ReorderRulesController(
         var created = await _reorder.CreateRuleAsync(request);
         // There is no GET-by-id for rules (the list is the read model), so the
         // Location header points at the rule's own route instead.
-        return Created($"/api/purchasing/reorder-rules/{created.Id}", created);
+        return Created($"/api/v1/purchasing/reorder-rules/{created.Id}", created);
     }
 
     [HttpPut("{id:int}")]

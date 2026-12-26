@@ -1,12 +1,12 @@
-using ERP.Modules.Inventory.Entities;
-
 namespace ERP.Modules.Analytics.Entities;
 
 /// <summary>
 /// Read-side copy of an append-only <c>inventory."StockMovements"</c> row
 /// (Stage 22). <see cref="MovementId"/> is the source id, so replaying the
 /// journal is idempotent. Item/warehouse names are snapshots taken at
-/// projection time; historical rows are never rewritten by a rename.
+/// projection time; historical rows are never rewritten by a rename. Since
+/// Stage 31 Крок 3 the type is the Analytics-owned enum mirror (same member
+/// names — the stored strings are unchanged).
 /// </summary>
 public class StockMovementReadModel
 {

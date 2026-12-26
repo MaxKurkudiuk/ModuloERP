@@ -9,6 +9,10 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
     <PackageReference Include="MediatR" Version="14.2.0" />
+    <!-- Stage 31 (Крок 2): IConsumer<TIntegrationEvent> for the Sales invoice
+         consumers (kept explicit like Finance, not just transitive via
+         MassTransit.EntityFrameworkCore). -->
+    <PackageReference Include="MassTransit" Version="8.5.13" />
     <!-- Stage 30 (Крок 4): bus outbox entities in the EF model (OnModelCreating). -->
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.5.13" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">

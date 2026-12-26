@@ -5,7 +5,6 @@ using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
 using ERP.Modules.CRM.Options;
 using ERP.Modules.CRM.Services;
-using ERP.Modules.Sales.Entities;
 using MassTransit;
 using MassTransit.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -66,7 +65,7 @@ public class CrmConsumerTests(TestFixture fixture)
 
             var order = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Pending, order.Status);
+            Assert.Equal(CustomerOrderStatus.Pending, order.Status);
             Assert.Equal(500m, order.TotalAmount);
             Assert.Equal(10, order.PointsRedeemed);
 
@@ -131,7 +130,7 @@ public class CrmConsumerTests(TestFixture fixture)
 
             var order = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, order.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, order.Status);
             Assert.NotNull(order.RevenueAt);
             Assert.True(order.PointsEarned > 0);
         }
@@ -156,7 +155,7 @@ public class CrmConsumerTests(TestFixture fixture)
 
             var order = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, order.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, order.Status);
         }
     }
 }

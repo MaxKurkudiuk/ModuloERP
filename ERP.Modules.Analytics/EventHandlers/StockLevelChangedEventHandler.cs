@@ -9,13 +9,15 @@ namespace ERP.Modules.Analytics.EventHandlers;
 
 /// <summary>
 /// Projects the stock-level read model for a (warehouse, item) pair when
-/// Inventory publishes <see cref="StockLevelChangedEvent"/> (Stage 22, Step 4),
-/// and drains the pending stock-movement journal so the movements read model
-/// stays in step. The event carries only the key — the projector re-reads the
-/// absolute quantity from <c>inventory.Stocks</c>, so a replayed event can
-/// never resurrect an old quantity. The event is published after the inventory
-/// write commits; a projection failure is logged and never turns the request
-/// into an HTTP 500.
+/// Inventory publishes <see cref="StockLevelChangedEvent"/> (Stage 22, Step 4).
+/// Since Stage 31 Крок 3 the event carries the absolute post-change quantity
+/// and the handler projects from the payload alone — no source re-read. A null
+/// quantity marks a pre-Крок-3 journal row whose payload is insufficient: the
+/// projection is skipped (rebuild/reconcile repair it) instead of applying a
+/// wrong level. Movements are no longer drained here — they travel as
+/// <see cref="StockMovementRecordedEvent"/> facts. The event is published
+/// after the inventory write commits; a projection failure is logged and never
+/// turns the request into an HTTP 500.
 /// </summary>
 public class StockLevelChangedEventHandler(
     IReadModelProjector projector,
@@ -28,24 +30,32 @@ public class StockLevelChangedEventHandler(
     {
         try
         {
+            if (notification.Quantity is not int quantity)
+            {
+                logger.LogDebug(
+                    "StockLevelChangedEvent for warehouse {WarehouseId}, item {ItemId} carries no quantity (legacy row); projection skipped.",
+                    notification.WarehouseId, notification.ItemId);
+                return;
+            }
+
+            var data = new StockLevelProjectionData(
+                notification.WarehouseId, notification.ItemId, quantity);
+
             if (options.Value.IsInline)
             {
-                await projector.ProjectStockLevelAsync(notification.WarehouseId, notification.ItemId);
-                await projector.ProjectPendingMovementsAsync();
+                await projector.ProjectStockLevelAsync(data);
             }
             else
             {
-                queue.TryEnqueue(new ProjectStockLevelJob(notification.WarehouseId, notification.ItemId));
-                queue.TryEnqueue(new ProjectMovementsJob());
+                queue.TryEnqueue(new ProjectStockLevelJob(data));
             }
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 ex,
-                "Failed to project stock level {WarehouseId}/{ItemId} and pending movements.",
-                notification.WarehouseId,
-                notification.ItemId);
+                "Failed to project stock level {WarehouseId}/{ItemId}.",
+                notification.WarehouseId, notification.ItemId);
         }
     }
 }

@@ -65,6 +65,9 @@ public class FinanceConsumerTests(TestFixture fixture)
             {
                 s.AddDbContext<FinanceDbContext>(o => o.UseNpgsql(_fixture.ConnectionString));
                 s.AddScoped<IInvoiceCreationService, InvoiceCreationService>();
+                // Stage 31 Крок 2 (ADR 0003): the consumer records the
+                // committed-order projection next to the invoice.
+                s.AddScoped<ICommittedOrderProjectionService, CommittedOrderProjectionService>();
             },
             x => x.AddConsumer<FinanceOrderCommittedConsumer>());
 
@@ -106,6 +109,17 @@ public class FinanceConsumerTests(TestFixture fixture)
                 .SingleAsync(i => i.InvoiceId == invoiceId);
             Assert.Equal(1000m, item.LineTotal);
             Assert.Equal("T-1", item.ItemCode);
+
+            // Stage 31 Крок 2: the same event fills Finance's committed-order
+            // projection — the /sync repair and fiscal data source.
+            var projection = await db.CommittedOrders.AsNoTracking()
+                .SingleAsync(o => o.OrderId == orderId);
+            Assert.Equal(1000m, projection.TotalAmount);
+
+            var projectionLine = await db.CommittedOrderLines.AsNoTracking()
+                .SingleAsync(l => l.OrderId == orderId);
+            Assert.Equal("T-1", projectionLine.Code);
+            Assert.Equal(2, projectionLine.Quantity);
         }
 
         // Repeated delivery: the OrderId exists-check skips (the same code
@@ -121,6 +135,18 @@ public class FinanceConsumerTests(TestFixture fixture)
                 Subtotal = 1000m,
                 TotalAmount = 1000m,
             });
+
+            // The projection is idempotent the same way: a redelivered event
+            // carries the identical immutable snapshot and is a logged no-op.
+            var projectionService = scope.ServiceProvider.GetRequiredService<ICommittedOrderProjectionService>();
+            await projectionService.RecordAsync(new CommittedOrderProjectionData
+            {
+                OrderId = orderId,
+                CustomerName = "Інше ім'я",
+                Subtotal = 1000m,
+                TotalAmount = 1000m,
+                CommittedAt = DateTime.UtcNow,
+            });
         }
 
         using (var scope = _fixture.Factory.Services.CreateScope())
@@ -128,6 +154,10 @@ public class FinanceConsumerTests(TestFixture fixture)
             var db = scope.ServiceProvider.GetRequiredService<FinanceDbContext>();
             var count = await db.Invoices.AsNoTracking().CountAsync(i => i.OrderId == orderId);
             Assert.Equal(1, count);
+
+            var projectionCount = await db.CommittedOrders.AsNoTracking()
+                .CountAsync(o => o.OrderId == orderId);
+            Assert.Equal(1, projectionCount);
         }
     }
 

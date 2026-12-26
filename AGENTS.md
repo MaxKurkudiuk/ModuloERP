@@ -19,15 +19,34 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   `AddErpMessaging` registers the bus only when `Messaging:Mode != InProcess` and
   `RabbitMq:Enabled`; MassTransit is pinned to the last Apache-2.0 line (8.5.x).
 - `ERP.Modules.Inventory` (`inventory`), `ERP.Modules.Sales` (`sales`),
-  `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only, no DbContext).
+  `ERP.Modules.Finance` (`finance`), `ERP.Modules.Analytics` (read-only `analytics`
+  schema; since Stage 31 Крок 3 no foreign DbContext references — rebuild/reconcile
+  replay the Stage 23 journal through `IIntegrationEventJournal`).
+- Since Stage 31 Крок 4 **no module references another module**: CRM, Delivery and
+  Purchasing dropped their Sales/Inventory project references. Cross-module reads go
+  through in-process read contracts declared in `ERP.Contracts` (`ICatalogReader` →
+  `ERP.Core`, `IOrderReader` → Sales, `IInventoryReader` → Inventory; HTTP swap is
+  Stage 32/34). CRM reconcile replays the Stage 23 journal; Delivery mirrors
+  shipments through post-commit facts (see Event flow).
 - `ERP.IntegrationTests` — HTTP-level tests via `WebApplicationFactory<Program>` on a
   shared Testcontainers PostgreSQL container.
+- `ERP.ArchitectureTests` — metadata-only architecture rules (Stage 31 Крок 5,
+  xUnit + NetArchTest.Rules): modules never reference each other, module Services
+  never touch a foreign DbContext, `ERP.Contracts` stays reference-free with every
+  event inheriting `IntegrationEvent`, controllers never touch module `.Data`.
+  Fast, no Docker required.
 - The solution is `ModuloERP.slnx`, not a `.sln`.
 
 Cross-schema references (`ItemId`, `OrderId`, etc.) are plain integers; do not add FKs
-between module schemas. Cross-module side effects generally flow through MediatR events,
-but read-only cross-context queries are normal (`AnalyticsService`; `InvoiceService` also
-references Sales to sync invoices and update `Order.PaymentStatus`).
+between module schemas. Cross-module side effects flow through MediatR events or
+integration-event contracts; since Stage 31 Крок 4 cross-module reads go through the
+read contracts above, never through a foreign DbContext. Since Stage 31 Крок 2 (ADR
+0003) Finance no longer references Sales: invoice payment facts travel as
+`InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent` (Sales consumers apply
+them), and Finance keeps its own `CommittedOrders` projection instead of reading
+`sales."Orders"`. Since Stage 31 Крок 5 `ERP.ArchitectureTests` enforces these
+boundaries: a new cross-module call goes only through `ERP.Contracts` + bus or
+HTTP client, never through a `ProjectReference` to a sibling module.
 
 ## Setup and run
 
@@ -45,7 +64,8 @@ example that sets only `ConnectionStrings:DefaultConnection` is stale.
 Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
 containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
 since Stage 30 Крок 1 it also runs the RabbitMQ broker `erp_rabbitmq` (AMQP 5672,
-Management UI 15672 — inert until MassTransit lands in Крок 3);
+Management UI 15672 — the `ERP.Messaging` bus composition root landed in Stage 30
+Крок 3; the containerized API runs `Messaging__Mode=Dual`);
 use `docker compose up -d erp_db` for the database alone.
 
 Apply all eight contexts (migrations are per context; the dev DB is never auto-migrated).
@@ -81,6 +101,7 @@ applies there.
 
 ```bash
 # Stop any running ERP.API first on Windows: it locks DLLs and breaks the test build.
+dotnet test ERP.ArchitectureTests   # fast metadata rules — no Docker needed
 dotnet test ERP.IntegrationTests
 dotnet test ERP.IntegrationTests --filter FullyQualifiedName~FinanceInvoiceTests
 
@@ -91,13 +112,20 @@ npx ng test --watch=false --filter "OrderList"
 npx ng build
 ```
 
-Backend integration tests need Docker running. Frontend tests use Vitest through
+`ERP.ArchitectureTests` analyses assembly metadata only — no Docker. Backend
+integration tests need Docker running. Frontend tests use Vitest through
 `ng test` (not Karma). `.github/workflows/ci.yml` (Stage 29 Крок 4) runs build/test/
 docker-build on push and pull requests to `master`; there is still no lint script.
 Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or scripts.
 
 ## Data and API gotchas
 
+- Canonical API routes are `/api/v1/...` (Stage 31 Крок 6). The bare `/api/...`
+  alias is rewritten onto v1 before routing during the transition period —
+  the frontend, the nginx proxy, and the tests all use it deliberately. All
+  responses echo `X-Correlation-Id` (client/gateway-supplied or a fresh
+  GUID); the id is stamped onto integration events by `EventPublisher`.
+  Route→service map: `Docs/Architecture/Api-Route-Ownership.md`.
 - PostgreSQL identifiers are PascalCase and quoted (`core."Users"`). Npgsql folds
   unquoted names to lowercase, so keep the existing quoting/casing in queries and
   migrations.
@@ -123,6 +151,20 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   for Finance. Failures are logged, not returned to the client; missing invoices can be
   regenerated with `POST /api/finance/invoices/sync`. Invoice creation is idempotent per
   order, and cancelling an order does not automatically void its invoice.
+- Delivery mirrors shipments onto orders through post-commit facts
+  (`ShipmentSyncedIntegrationEvent` / `ShipmentDeliveredIntegrationEvent`, Stage 31
+  Крок 4): bus consumers apply them (Dual/Broker), the integration-event bridge feeds
+  the MediatR handlers in Sales (InProcess and the Dual MediatR half) — Dual runs both
+  halves idempotently (absolute field write + same-status no-op). A failing publish
+  never fails the sync response; the delivery `/sync` sweep republishes non-terminal
+  shipments. The Shipped transition guard and the `ShippedAt` stamp stay in Sales'
+  `UpdateOrderStatusAsync`.
+- CRM reconcile (`POST /api/crm/customers/reconcile`) replays the Stage 23 journal
+  into `CustomerOrders` (two disjoint passes: committed facts, then status
+  transitions); it never writes loyalty rows — discrepancies are reported for a
+  manual adjustment. An existing projection's status is only rewritten when the
+  journal carried a transition fact for that order (a committed-only fold must not
+  roll a live-applied status back).
 - A new `INotificationHandler` is only discovered if its assembly is registered in
   `ConfigureMediatR` (`ERP.API/Extensions/MediatRExtension.cs`). New modules need an
   `AssemblyMarker` class for this.
@@ -154,8 +196,16 @@ Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or
   self-registered test users are approved through `ActivateUserAsync`, not an admin UI.
 - Delegate writing new HTTP integration tests or colocated Vitest specs to the
   `test-writer` subagent; it follows these isolation rules and edits only test files.
-- Stages 20–29 in `Docs/Stages` are plans, not implemented behavior; current code goes
-  through Stage 19.
+- The shared fixture runs `Messaging:Mode=InProcess` with the bus disabled: MassTransit
+  consumers never run there — contract facts are applied through the journal drain →
+  `IntegrationEventBridge` → MediatR handlers (a bridge counterpart is why
+  `StockMovementRecordedEvent`/`ShipmentSyncedEvent`/`ShipmentDeliveredEvent` exist).
+  Bus-only facts without a bridge counterpart stay pending in the shared suite;
+  consumer logic itself is covered by `ConsumerHarnessSupport` harness tests
+  (in-memory MassTransit, no broker).
+- Stages 1–31 are implemented (Stage 30 merged via PR #20; Stage 31 closed
+  2026-12-25 — Крок 1–6 plus the stage-final docs/E2E verification); Stages
+  32–38 in `Docs/Stages` are future plans, not implemented behavior.
 
 ## Frontend
 

@@ -74,6 +74,10 @@ services:
       # credentials above (dev-only, deliberate non-secret).
       RabbitMq__Host: "erp_rabbitmq"
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-erp_dev_password}
+      # Stage 31 carryover (Stage 30 decision D5): the API container runs in
+      # Dual mode (MediatR bridge + bus) for dev stabilization; the app
+      # default stays Messaging:Mode=InProcess (appsettings.json).
+      Messaging__Mode: "Dual"
     depends_on:
       erp_db:
         condition: service_healthy

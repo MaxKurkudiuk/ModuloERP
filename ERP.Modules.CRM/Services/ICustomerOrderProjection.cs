@@ -11,7 +11,7 @@ public interface ICustomerOrderProjection
 {
     /// <summary>
     /// Returns the projection for <paramref name="orderId"/>, creating it in
-    /// <see cref="ERP.Modules.Sales.Entities.OrderStatus.Pending"/> when absent.
+    /// <see cref="CustomerOrderStatus.Pending"/> when absent.
     /// An existing row is never overwritten (status/amount/points belong to the
     /// transition handlers), so replays are safe.
     /// </summary>

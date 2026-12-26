@@ -12,7 +12,9 @@ namespace ERP.Modules.Finance.EventHandlers;
 /// Does <b>not</b> automatically void or refund the related invoice —
 /// invoice cancellation is an explicit user action in the Finance UI.
 /// The Sales module already resets the order's payment status to Unpaid
-/// when the order is cancelled (see <see cref="ERP.Modules.Sales.Services.SalesService.UpdateOrderPaymentStatusAsync"/>).
+/// in its cancellation branch (SalesService.UpdateOrderStatusAsync); the
+/// type is no longer referenced here — Stage 31 Крок 2 removed the
+/// Finance → Sales project reference.
 /// </summary>
 public class OrderCancelledCommittedEventHandler(
     FinanceDbContext financeDb,

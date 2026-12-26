@@ -1,6 +1,5 @@
 using ERP.Core.Events;
 using ERP.Modules.Finance.Services;
-using ERP.Modules.Sales.Entities;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -31,8 +30,10 @@ public class OrderStatusChangedCommittedEventHandler(
 
     public async Task Handle(OrderStatusChangedCommittedEvent notification, CancellationToken cancellationToken)
     {
-        if (!Enum.TryParse<OrderStatus>(notification.NewStatus, ignoreCase: true, out var newStatus)
-            || newStatus != OrderStatus.Paid)
+        // Stage 31 Крок 2 (ADR 0003): the legacy event already carries the
+        // status as a string — compare against the contract value, never a
+        // Sales enum.
+        if (!string.Equals(notification.NewStatus, "Paid", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }

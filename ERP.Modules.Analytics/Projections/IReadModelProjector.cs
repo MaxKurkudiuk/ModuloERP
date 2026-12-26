@@ -1,61 +1,58 @@
 namespace ERP.Modules.Analytics.Projections;
 
 /// <summary>
-/// Projects source data (core/inventory/sales) into the
-/// <see cref="ERP.Modules.Analytics.Data.AnalyticsDbContext"/> read models
-/// (Stage 22, Step 4). Source reads are always <c>AsNoTracking</c>; upserts
-/// are written into the analytics context. Every operation is idempotent —
-/// re-projecting the same id never creates duplicate read rows.
+/// Projects normalized facts into the <see cref="ERP.Modules.Analytics.Data.AnalyticsDbContext"/>
+/// read models (Stage 22, Step 4). Since Stage 31 Крок 3 every fact arrives as
+/// a <see cref="ProjectionData"/> record — a live event mapped by the handlers/
+/// consumers or a journal row mapped by the replay — and the projector reads
+/// nothing but the analytics context: denormalized names come from the
+/// Analytics read models themselves, never from a source schema. Every
+/// operation is idempotent — re-projecting the same key never creates
+/// duplicate read rows.
 /// </summary>
 public interface IReadModelProjector
 {
     /// <summary>
-    /// Upserts the item read model and refreshes <c>ItemCode</c>/<c>ItemName</c>
-    /// in the item's stock-level rows. When <paramref name="deleted"/> is true
-    /// (or the item no longer exists in core) the read rows are removed.
+    /// Upserts the item read model from the catalog fact and refreshes the
+    /// <c>ItemCode</c>/<c>ItemName</c> snapshots in the item's stock-level
+    /// rows. Item deletion does not exist in the catalog yet.
     /// </summary>
-    Task ProjectItemAsync(int itemId, bool deleted = false);
+    Task ProjectItemAsync(ItemProjectionData data);
 
     /// <summary>
-    /// Upserts the warehouse read model. When <paramref name="deleted"/> is true
-    /// (or the warehouse no longer exists in inventory) the warehouse read row
-    /// and its stock-level rows are removed; movements are left untouched.
+    /// Upserts the warehouse read model from the catalog fact;
+    /// <see cref="WarehouseProjectionData.Deleted"/> removes the read row and
+    /// its stock-level rows (movements stay untouched).
     /// </summary>
-    Task ProjectWarehouseAsync(int warehouseId, bool deleted = false);
+    Task ProjectWarehouseAsync(WarehouseProjectionData data);
 
     /// <summary>
-    /// Upserts one stock-level read model row by <c>(WarehouseId, ItemId)</c>
-    /// with the absolute quantity from <c>inventory.Stocks</c>. When there is
-    /// no stock row for the pair the read row is removed.
+    /// Upserts one stock-level read row with the absolute post-change
+    /// quantity; names are resolved from the Analytics item/warehouse read
+    /// models. There is no delete variant: stock rows are never removed, and
+    /// warehouse deletion is handled by <see cref="ProjectWarehouseAsync"/>.
     /// </summary>
-    Task ProjectStockLevelAsync(int warehouseId, int itemId);
+    Task ProjectStockLevelAsync(StockLevelProjectionData data);
 
     /// <summary>
-    /// Upserts the order read model from <c>sales.Orders</c> + <c>OrderItems</c>
-    /// and refreshes the stock-level rows for the order's warehouse/items
-    /// (the order's stock write was already committed).
+    /// Upserts the order read model from the OrderCommitted fact. The order's
+    /// stock levels are refreshed separately by the StockLevelChanged facts
+    /// (the Inventory post-commit cascade) — not here.
     /// </summary>
-    Task ProjectOrderAsync(int orderId);
+    Task ProjectOrderAsync(OrderProjectionData data);
 
     /// <summary>
-    /// Upserts a single stock movement read row by its source id. Missing
-    /// source rows remove the read row; used by reconciliation to repair the
-    /// journal without replaying it from the first id.
+    /// Applies an order-status fact (OrderStatusChanged / OrderCancelled) to
+    /// the order read model. A missing row is a no-op: OrderCommitted always
+    /// projects the row before any transition arrives.
     /// </summary>
-    Task ProjectMovementAsync(int movementId, CancellationToken cancellationToken = default);
+    Task ProjectOrderStatusAsync(OrderStatusProjectionData data);
 
     /// <summary>
-    /// Drains pending stock movements (<c>Id</c> greater than the
-    /// <c>StockMovements</c> checkpoint) into the movements read model in
-    /// batches and advances the checkpoint to the max processed <c>Id</c>.
+    /// Upserts one movement read row from the StockMovementRecorded fact,
+    /// keyed by the source journal id (replay-idempotent). Names are resolved
+    /// from the Analytics item/warehouse read models; the movement gate
+    /// serializes concurrent upserts of the same id.
     /// </summary>
-    Task ProjectPendingMovementsAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Full rebuild of the movements read model: deletes every read row,
-    /// resets the journal checkpoint and drains the whole source journal.
-    /// Serialized with <see cref="ProjectPendingMovementsAsync"/> by the
-    /// movement gate.
-    /// </summary>
-    Task RebuildMovementsAsync(CancellationToken cancellationToken = default);
+    Task ProjectMovementAsync(MovementProjectionData data, CancellationToken cancellationToken = default);
 }

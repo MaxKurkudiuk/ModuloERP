@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// creation for the same order is 409.
 /// </summary>
 [ApiController]
-[Route("api/delivery")]
+[Route("api/v1/delivery")]
 [Authorize(Roles = "Admin,Manager")]
 public class DeliveryController(
     IDeliveryService delivery,

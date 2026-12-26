@@ -5,7 +5,9 @@ using ERP.Core.Data;
 using ERP.Core.Entities;
 using ERP.Core.Events;
 using ERP.Modules.CRM.Data;
+using ERP.Modules.CRM.Entities;
 using ERP.Modules.CRM.Enums;
+using ERP.Modules.Finance.Services;
 using ERP.Modules.Sales.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +44,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
         var projection = await db.CustomerOrders.AsNoTracking()
             .SingleAsync(o => o.OrderId == orderId);
-        Assert.Equal(OrderStatus.Pending, projection.Status);
+        Assert.Equal(CustomerOrderStatus.Pending, projection.Status);
         // TotalAmount is the payable total: 300 − 60 points (1 UAH per point).
         Assert.Equal(240m, projection.TotalAmount);
         Assert.Equal(60, projection.PointsRedeemed);
@@ -90,7 +92,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, projection.Status);
             Assert.NotNull(projection.RevenueAt);
             Assert.Equal(3, projection.PointsEarned);
         }
@@ -110,7 +112,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Shipped, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Shipped, projection.Status);
         }
 
         var card = await GetCardAsync(client, customerId);
@@ -147,7 +149,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
 
         var projection = await db.CustomerOrders.AsNoTracking()
             .SingleAsync(o => o.OrderId == orderId);
-        Assert.Equal(OrderStatus.Cancelled, projection.Status);
+        Assert.Equal(CustomerOrderStatus.Cancelled, projection.Status);
         Assert.NotNull(projection.CancelledAt);
 
         var card = await GetCardAsync(client, customerId);
@@ -255,6 +257,25 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
         var orderId = await _fixture.SeedSalesOrderAsync(
             customerId, 500m, OrderStatus.Paid, DateTime.UtcNow.AddMinutes(-1));
 
+        // Stage 31 Крок 2 (ADR 0003): the fiscal handler reads Finance's own
+        // committed-order projection. The seeded order has no event trail, so
+        // the projection row the OrderCommitted event would have produced is
+        // seeded here too — CRM still never saw the committed event.
+        using (var seedScope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var projectionService = seedScope.ServiceProvider
+                .GetRequiredService<ICommittedOrderProjectionService>();
+            await projectionService.RecordAsync(new CommittedOrderProjectionData
+            {
+                OrderId = orderId,
+                CustomerName = "Тестовий клієнт",
+                CustomerInfo = """{"name":"Тест","phone":"+380000000000"}""",
+                Subtotal = 500m,
+                TotalAmount = 500m,
+                CommittedAt = DateTime.UtcNow.AddMinutes(-1),
+            });
+        }
+
         // Simulate the out-of-order case: CRM never saw OrderCommittedEvent.
         var client = await ManagerClientAsync();
         await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
@@ -277,7 +298,7 @@ public class CrmOrderLoyaltyTests(TestFixture fixture)
             var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
             var projection = await db.CustomerOrders.AsNoTracking()
                 .SingleAsync(o => o.OrderId == orderId);
-            Assert.Equal(OrderStatus.Paid, projection.Status);
+            Assert.Equal(CustomerOrderStatus.Paid, projection.Status);
             Assert.NotNull(projection.RevenueAt);
 
             var earned = await db.LoyaltyTransactions.AsNoTracking()

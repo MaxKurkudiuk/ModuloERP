@@ -12,7 +12,7 @@ namespace ERP.API.Controllers;
 /// Deactivation is a soft delete - orders snapshot the rule they used.
 /// </summary>
 [ApiController]
-[Route("api/crm/discount-rules")]
+[Route("api/v1/crm/discount-rules")]
 [Authorize(Roles = "Admin,Manager")]
 public class DiscountRulesController(
     IDiscountRuleService rules,

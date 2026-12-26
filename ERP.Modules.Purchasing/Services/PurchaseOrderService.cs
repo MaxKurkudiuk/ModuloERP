@@ -1,9 +1,9 @@
+using ERP.Contracts.Core;
+using ERP.Contracts.Inventory;
 using ERP.Contracts.Purchasing;
-using ERP.Core.Data;
 using ERP.Core.Exceptions;
 using ERP.Core.Messaging;
 using ERP.Core.Services;
-using ERP.Modules.Inventory.Data;
 using ERP.Modules.Purchasing.Data;
 using ERP.Modules.Purchasing.DTOs;
 using ERP.Modules.Purchasing.Entities;
@@ -17,18 +17,20 @@ namespace ERP.Modules.Purchasing.Services;
 /// <summary>
 /// Purchase orders (Stage 20). Cross-schema references stay logical: the
 /// supplier lives in this schema, the warehouse in Inventory and items in Core.
-/// Both are only read here — Purchasing never writes to those schemas.
+/// Both are only read here — Purchasing never writes to those schemas. Stage 31
+/// Крок 4: both reads go through contracts (<see cref="ICatalogReader"/>,
+/// <see cref="IInventoryReader"/>).
 /// </summary>
 public class PurchaseOrderService(
     PurchasingDbContext purchasingDb,
-    CoreDbContext coreDb,
-    InventoryDbContext inventoryDb,
+    ICatalogReader catalog,
+    IInventoryReader inventory,
     IEventPublisher publisher,
     ILogger<PurchaseOrderService> logger) : IPurchaseOrderService
 {
     private readonly PurchasingDbContext _purchasingDb = purchasingDb;
-    private readonly CoreDbContext _coreDb = coreDb;
-    private readonly InventoryDbContext _inventoryDb = inventoryDb;
+    private readonly ICatalogReader _catalog = catalog;
+    private readonly IInventoryReader _inventory = inventory;
     private readonly IEventPublisher _publisher = publisher;
     private readonly ILogger<PurchaseOrderService> _logger = logger;
 
@@ -371,7 +373,9 @@ public class PurchaseOrderService(
 
     private async Task EnsureWarehouseExistsAsync(int warehouseId)
     {
-        var exists = await _inventoryDb.Warehouses.AnyAsync(w => w.Id == warehouseId);
+        // Stage 31 Крок 4: existence through the read contract — an absent
+        // snapshot is the same "not found" the direct query produced.
+        var exists = (await _inventory.GetWarehousesAsync([warehouseId])).Count > 0;
         if (!exists)
         {
             throw new KeyNotFoundException($"Склад з Id={warehouseId} не знайдено.");
@@ -379,7 +383,8 @@ public class PurchaseOrderService(
     }
 
     /// <summary>
-    /// Validates items against Core, groups duplicate ItemIds (summing quantity)
+    /// Validates items against the catalog (Stage 31 Крок 4: through
+    /// <see cref="ICatalogReader"/>), groups duplicate ItemIds (summing quantity)
     /// and resolves unit costs: explicit request cost wins; otherwise the active
     /// supplier price is used; with neither, the order is rejected.
     /// </summary>
@@ -406,13 +411,9 @@ public class PurchaseOrderService(
 
         var itemIds = grouped.Select(g => g.ItemId).ToList();
 
-        var catalog = await _coreDb.Items
-            .AsNoTracking()
-            .Where(i => itemIds.Contains(i.Id))
-            .Select(i => new { i.Id, i.Code, i.Name })
-            .ToDictionaryAsync(i => i.Id);
+        var catalogItems = (await _catalog.GetItemsAsync(itemIds)).ToDictionary(i => i.Id);
 
-        var missing = itemIds.Except(catalog.Keys).ToList();
+        var missing = itemIds.Except(catalogItems.Keys).ToList();
         if (missing.Count > 0)
         {
             throw new KeyNotFoundException(
@@ -461,7 +462,7 @@ public class PurchaseOrderService(
                     $"Ціна товару Id={group.ItemId} не може бути від'ємною.");
             }
 
-            var item = catalog[group.ItemId];
+            var item = catalogItems[group.ItemId];
             lines.Add(new PurchaseOrderItem
             {
                 ItemId = group.ItemId,

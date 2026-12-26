@@ -120,19 +120,28 @@ public class ReadModelProjectionWorker(
         switch (job)
         {
             case ProjectItemJob itemJob:
-                await projector.ProjectItemAsync(itemJob.ItemId, itemJob.Deleted);
+                await projector.ProjectItemAsync(itemJob.Data);
                 break;
             case ProjectWarehouseJob warehouseJob:
-                await projector.ProjectWarehouseAsync(warehouseJob.WarehouseId, warehouseJob.Deleted);
+                await projector.ProjectWarehouseAsync(warehouseJob.Data);
                 break;
             case ProjectStockLevelJob stockLevelJob:
-                await projector.ProjectStockLevelAsync(stockLevelJob.WarehouseId, stockLevelJob.ItemId);
+                await projector.ProjectStockLevelAsync(stockLevelJob.Data);
                 break;
             case ProjectOrderJob orderJob:
-                await projector.ProjectOrderAsync(orderJob.OrderId);
+                await projector.ProjectOrderAsync(orderJob.Data);
                 break;
-            case ProjectMovementsJob:
-                await projector.ProjectPendingMovementsAsync();
+            case ProjectOrderStatusJob orderStatusJob:
+                await projector.ProjectOrderStatusAsync(orderStatusJob.Data);
+                break;
+            case ProjectMovementJob movementJob:
+                await projector.ProjectMovementAsync(movementJob.Data, stoppingToken);
+                break;
+            default:
+                // A future job type must never be silently dropped: log it so
+                // the gap is visible in the worker's logs.
+                logger.LogWarning(
+                    "Unknown projection job type '{JobType}'; ignored.", job.GetType().Name);
                 break;
         }
     }

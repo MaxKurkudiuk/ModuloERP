@@ -8,11 +8,14 @@ namespace ERP.Modules.Analytics.Consumers;
 /// <summary>
 /// Integration consumer for <see cref="StockLevelChangedIntegrationEvent"/>
 /// (Stage 30 Крок 5): upserts the stock-level read model for the
-/// (warehouse, item) pair and drains the pending stock-movement journal,
-/// mirroring the legacy MediatR handler. The event carries only the key —
-/// the projector re-reads the absolute quantity from inventory.Stocks, so a
-/// replayed event can never resurrect an old quantity. Direct projection,
-/// no in-process queue; failures are logged and acked.
+/// (warehouse, item) pair from the event payload, mirroring the legacy
+/// MediatR handler. Since Stage 31 Крок 3 the contract carries the absolute
+/// post-change quantity — the projector reads no source. A null quantity
+/// marks a pre-Крок-3 journal row: the projection is skipped (log + ack)
+/// instead of applying a wrong level; rebuild/reconcile repair it. Movements
+/// are no longer drained here — they travel as
+/// <see cref="StockMovementRecordedIntegrationEvent"/> facts. Direct
+/// projection, no in-process queue; failures are logged and acked.
 /// </summary>
 public class AnalyticsStockLevelChangedConsumer(
     IReadModelProjector projector,
@@ -25,14 +28,22 @@ public class AnalyticsStockLevelChangedConsumer(
 
         try
         {
-            await projector.ProjectStockLevelAsync(message.WarehouseId, message.ItemId);
-            await projector.ProjectPendingMovementsAsync(context.CancellationToken);
+            var data = ContractProjectionMapper.ToStockLevelData(message);
+            if (data is null)
+            {
+                logger.LogDebug(
+                    "StockLevelChangedIntegrationEvent for warehouse {WarehouseId}, item {ItemId} carries no quantity (legacy row); projection skipped.",
+                    message.WarehouseId, message.ItemId);
+                return;
+            }
+
+            await projector.ProjectStockLevelAsync(data);
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 ex,
-                "Failed to project stock level {WarehouseId}/{ItemId} and pending movements.",
+                "Failed to project stock level {WarehouseId}/{ItemId}.",
                 message.WarehouseId, message.ItemId);
         }
     }

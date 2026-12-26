@@ -1,5 +1,6 @@
 using ERP.Contracts.Common;
 using ERP.Contracts.Core;
+using ERP.Contracts.Delivery;
 using ERP.Contracts.Inventory;
 using ERP.Contracts.Purchasing;
 using ERP.Contracts.Sales;
@@ -49,6 +50,9 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
         {
             WarehouseId = m.WarehouseId,
             ItemId = m.ItemId,
+            // Stage 31 Крок 3: the absolute quantity travels with the event;
+            // pre-Крок-3 rows deserialize to null and stay null here.
+            Quantity = m.Quantity,
             OccurredAt = m.OccurredAt,
         },
         PurchaseOrderReceivedIntegrationEvent m => new PurchaseOrderReceivedEvent
@@ -106,9 +110,19 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
             WasPaid = m.WasPaid,
             TotalAmount = m.TotalAmount,
             CancelledAt = m.OccurredAt,
-            // WarehouseId/Items are deliberately dropped: the stock compensation
-            // travels through the in-transaction OrderCancelledEvent; this
-            // contract is the post-commit closure fact.
+            // Stage 31 Крок 3: WarehouseId/Items were initially dropped (the
+            // stock compensation travels through the in-transaction
+            // OrderCancelledEvent); Крок 3 re-adds them so the Inventory
+            // post-commit publisher and the Analytics projections can see the
+            // return detail. Finance's closure path ignores the new fields.
+            WarehouseId = m.WarehouseId,
+            Items = m.Items
+                .Select(i => new OrderStockItem
+                {
+                    ItemId = i.ItemId,
+                    Quantity = i.Quantity,
+                })
+                .ToList(),
         },
         OrderStatusChangedIntegrationEvent m => new OrderStatusChangedCommittedEvent
         {
@@ -119,6 +133,43 @@ public sealed class IntegrationEventBridge : IIntegrationEventBridge
             TotalAmount = m.TotalAmount,
             PointsRedeemed = m.PointsRedeemed,
             ChangedAt = m.OccurredAt,
+        },
+        // Stage 31 Крок 3: the movements contract gains a legacy counterpart so
+        // the InProcess/Dual MediatR halves can feed the movements projection
+        // without a bus. CreatedAt/OccurredAt = the moment the
+        // inventory.StockMovements row was created (the fact moment).
+        StockMovementRecordedIntegrationEvent m => new StockMovementRecordedEvent
+        {
+            MovementId = m.MovementId,
+            SourceWarehouseId = m.SourceWarehouseId,
+            TargetWarehouseId = m.TargetWarehouseId,
+            ItemId = m.ItemId,
+            Type = m.Type,
+            Quantity = m.Quantity,
+            CreatedBy = m.CreatedBy,
+            CreatedAt = m.OccurredAt,
+            Reference = m.Reference,
+            OccurredAt = m.OccurredAt,
+        },
+        // Stage 31 Крок 4: the delivery facts gain legacy counterparts so the
+        // InProcess/Dual MediatR halves apply the order mirror and the Shipped
+        // transition without a bus — same rationale as Крок 3's movements
+        // mapping. DeliveryStatus travels as a string; the Sales handler parses
+        // it and skips unknown values (ADR 0004 §4).
+        ShipmentSyncedIntegrationEvent m => new ShipmentSyncedEvent
+        {
+            OrderId = m.OrderId,
+            TrackingNumber = m.TrackingNumber,
+            ProviderId = m.ProviderId,
+            DeliveryCost = m.DeliveryCost,
+            DeliveryStatus = m.DeliveryStatus,
+            OccurredAt = m.OccurredAt,
+        },
+        ShipmentDeliveredIntegrationEvent m => new ShipmentDeliveredEvent
+        {
+            OrderId = m.OrderId,
+            ShipmentId = m.ShipmentId,
+            OccurredAt = m.OccurredAt,
         },
         // OrderSubmittedIntegrationEvent and every not-yet-migrated contract
         // (CustomerRegistered, PaymentStatusChanged, Invoice*, StockReserved…):

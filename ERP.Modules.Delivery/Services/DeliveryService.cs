@@ -1,11 +1,12 @@
+using ERP.Contracts.Delivery;
+using ERP.Contracts.Sales;
 using ERP.Core.Exceptions;
+using ERP.Core.Messaging;
 using ERP.Modules.Delivery.Data;
 using ERP.Modules.Delivery.DTOs;
 using ERP.Modules.Delivery.Entities;
 using ERP.Modules.Delivery.Enums;
 using ERP.Modules.Delivery.Options;
-using ERP.Modules.Sales.Entities;
-using ERP.Modules.Sales.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,19 +16,26 @@ namespace ERP.Modules.Delivery.Services;
 
 /// <summary>
 /// Delivery module orchestration (Stage 28 step 2): talks to the carrier
-/// APIs, stores shipments/status history in the <c>delivery</c> schema and
-/// mirrors the result onto the order through <see cref="ISalesService"/>.
+/// APIs and stores shipments/status history in the <c>delivery</c> schema.
+/// Stage 31 Крок 4: the order is read through <see cref="IOrderReader"/> and
+/// the result is mirrored onto it through post-commit delivery facts
+/// (<see cref="ShipmentSyncedIntegrationEvent"/> /
+/// <see cref="ShipmentDeliveredIntegrationEvent"/>) applied on the Sales side
+/// by bus consumers or — without a bus — bridge-delivered MediatR handlers;
+/// no synchronous Sales call and no Sales types remain in this module.
 /// </summary>
 public class DeliveryService(
     DeliveryDbContext deliveryDb,
-    ISalesService sales,
+    IOrderReader orders,
+    IEventPublisher publisher,
     INovaPoshtaApiService novaPoshta,
     IUkrposhtaApiService ukrposhta,
     IOptions<DeliveryOptions> options,
     ILogger<DeliveryService> logger) : IDeliveryService
 {
     private readonly DeliveryDbContext _deliveryDb = deliveryDb;
-    private readonly ISalesService _sales = sales;
+    private readonly IOrderReader _orders = orders;
+    private readonly IEventPublisher _publisher = publisher;
     private readonly INovaPoshtaApiService _novaPoshta = novaPoshta;
     private readonly IUkrposhtaApiService _ukrposhta = ukrposhta;
     private readonly DeliveryOptions _options = options.Value;
@@ -35,9 +43,11 @@ public class DeliveryService(
 
     public async Task<ShipmentDetailsDto> CreateShipmentAsync(CreateShipmentDto dto)
     {
-        // Sales owns the order: a missing one surfaces as 404 through the
-        // middleware, and its customer snapshot prefills the recipient name.
-        var order = await _sales.GetOrderAsync(dto.OrderId);
+        // Sales owns the order (Stage 31 Крок 4: read through the contract): a
+        // missing one surfaces as 404 through the middleware, and its customer
+        // snapshot prefills the recipient name.
+        var order = await _orders.GetOrderSnapshotAsync(dto.OrderId)
+            ?? throw new KeyNotFoundException($"Замовлення з Id={dto.OrderId} не знайдено.");
 
         var provider = await _deliveryDb.DeliveryProviders
             .AsNoTracking()
@@ -92,14 +102,14 @@ public class DeliveryService(
             UpdatedAt = now,
         };
 
-        // The carrier already holds the document, so the local rows and the
-        // order update are written together: if Sales refuses, the shipment
-        // rolls back instead of leaving an orphan ТТН behind. Sales saves
-        // through its own connection, so the one residual window left is a
-        // failure after the Sales commit (the final SaveChanges or Commit
-        // here): the order stays mirrored while the shipment rolls back. That
-        // case is logged below and reconcilable with the next sync/creation.
-        // ShippedAt stays null - Крок 4 stamps it on the Shipped transition.
+        // The carrier already holds the document, so the local rows commit
+        // first (Stage 31 Крок 4): the order mirror travels as a post-commit
+        // ShipmentSynced fact instead of a synchronous Sales call inside this
+        // transaction. The residual window flipped — a failure between the
+        // commit and the publish leaves the order un-mirrored until the next
+        // sync/sweep republishes it; the shipment itself can no longer roll
+        // back because of Sales. ShippedAt stays null — the Sales Shipped
+        // transition stamps it.
         await using var transaction = await _deliveryDb.Database.BeginTransactionAsync();
         try
         {
@@ -114,10 +124,6 @@ public class DeliveryService(
                 OccurredAt = now,
                 CreatedAt = now,
             });
-
-            await _sales.UpdateOrderDeliveryAsync(
-                order.Id, shipment.TrackingNumber, provider.Id, dto.Cost,
-                DeliveryStatus.Created, null);
 
             await _deliveryDb.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -136,7 +142,7 @@ public class DeliveryService(
             _deliveryDb.ChangeTracker.Clear();
             _logger.LogWarning(
                 "Паралельний запит уже створив ТТН для замовлення {OrderId}; документ у перевізника міг створитися.",
-                order.Id);
+                order.OrderId);
             throw new DuplicateResourceException($"Для замовлення {dto.OrderId} ТТН уже створено.");
         }
         catch
@@ -145,12 +151,16 @@ public class DeliveryService(
             _deliveryDb.ChangeTracker.Clear();
             _logger.LogWarning(
                 "Локальні дані ТТН для замовлення {OrderId} відкачено; документ у перевізника міг створитися.",
-                order.Id);
+                order.OrderId);
             throw;
         }
 
+        await PublishShipmentSyncedAsync(
+            shipment.OrderId, shipment.TrackingNumber, provider.Id, shipment.Cost,
+            MapToOrderDeliveryStatus(ShipmentStatus.Created));
+
         _logger.LogInformation("ТТН {TrackingNumber} створено для замовлення {OrderId} ({Provider}).",
-            shipment.TrackingNumber, order.Id, provider.Name);
+            shipment.TrackingNumber, order.OrderId, provider.Name);
 
         return await GetShipmentAsync(shipment.Id);
     }
@@ -248,10 +258,10 @@ public class DeliveryService(
             ? shipment.Status
             : report.Status;
 
-        // Same write pattern as creation: Sales refuses -> the local tracking
-        // row rolls back. A commit failure after the Sales save is the same
-        // documented residual window; the sweep clears the change tracker so a
-        // rolled-back row cannot leak into the next shipment's SaveChanges.
+        // Same pattern as creation (Stage 31 Крок 4): the local rows commit
+        // first and the order mirror travels as a post-commit fact. The sweep
+        // clears the change tracker so a rolled-back row cannot leak into the
+        // next shipment's SaveChanges.
         await using var transaction = await _deliveryDb.Database.BeginTransactionAsync();
         try
         {
@@ -272,13 +282,6 @@ public class DeliveryService(
 
             await _deliveryDb.SaveChangesAsync();
 
-            // Mirror the delivery fields onto the order. The order's own status
-            // moves to Shipped after the commit below (Крок 4) and only when
-            // the carrier reports Delivered.
-            await _sales.UpdateOrderDeliveryAsync(
-                shipment.OrderId, shipment.TrackingNumber, shipment.ProviderId,
-                shipment.Cost, MapToOrderDeliveryStatus(status), null);
-
             await transaction.CommitAsync();
         }
         catch
@@ -291,35 +294,38 @@ public class DeliveryService(
             throw;
         }
 
-        // Stage 28 Крок 4: a Delivered report ships the order. The transition
-        // goes through Sales' own AllowedTransitions guard, so a non-Paid order
-        // (e.g. Pending) is simply left alone and a manager can still ship it
-        // manually. A failure here must never fail the sync response, and the
-        // same-status no-op in UpdateOrderStatusAsync makes stale/repeated
-        // Delivered polls harmless.
+        // Mirror the delivery fields onto the order. The order's own status
+        // moves to Shipped separately, and only when the carrier reports
+        // Delivered (below).
+        await PublishShipmentSyncedAsync(
+            shipment.OrderId, shipment.TrackingNumber, shipment.ProviderId,
+            shipment.Cost, MapToOrderDeliveryStatus(status));
+
+        // Stage 31 Крок 4: a Delivered report publishes the delivery fact —
+        // the Sales-side mirror path (bus consumer or bridge handler) attempts
+        // the Shipped transition behind its own AllowedTransitions guard, so
+        // a non-Paid order (e.g. Pending) is simply left alone and a manager
+        // can still ship it manually. A failing publish never fails the sync
+        // response, and the same-status no-op on the Sales side makes
+        // stale/repeated Delivered polls harmless.
         if (status == ShipmentStatus.Delivered)
         {
             try
             {
-                await _sales.UpdateOrderStatusAsync(shipment.OrderId, OrderStatus.Shipped);
+                await _publisher.PublishAsync(new ShipmentDeliveredIntegrationEvent
+                {
+                    OrderId = shipment.OrderId,
+                    ShipmentId = shipment.Id,
+                });
                 _logger.LogInformation(
-                    "Замовлення {OrderId} переведено у Shipped після доставки відвантаження {ShipmentId}.",
-                    shipment.OrderId, shipmentId);
-            }
-            catch (InvalidOrderStatusTransitionException)
-            {
-                // Expected, not an alarm: a non-Paid order (e.g. Pending)
-                // cannot ship yet. The manager can still ship it manually
-                // once the payment lands, so this stays at information level.
-                _logger.LogInformation(
-                    "Замовлення {OrderId} не переведено у Shipped: поточний статус не дозволяє цей перехід.",
-                    shipment.OrderId);
+                    "Подію доставки відвантаження {ShipmentId} опубліковано; замовлення {OrderId} переводиться у Shipped консьюмером Sales.",
+                    shipmentId, shipment.OrderId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex,
-                    "Не вдалося перевести замовлення {OrderId} у Shipped після доставки відвантаження {ShipmentId}.",
-                    shipment.OrderId, shipmentId);
+                    "Не вдалося опублікувати подію доставки відвантаження {ShipmentId} для замовлення {OrderId}.",
+                    shipmentId, shipment.OrderId);
             }
         }
 
@@ -412,15 +418,50 @@ public class DeliveryService(
             ? _options.NovaPoshta.ApiKey
             : _options.Ukrposhta.ApiKey);
 
-    private static DeliveryStatus MapToOrderDeliveryStatus(ShipmentStatus status) => status switch
+    // Stage 31 Крок 4: the contract carries the Sales DeliveryStatus member
+    // NAME (string), so no Sales enum is referenced here. The mapping is the
+    // identity over the shipment statuses — Sales parses the name back into
+    // its own enum and skips unknown values with a warning (ADR 0004 §4).
+    private static string MapToOrderDeliveryStatus(ShipmentStatus status) => status switch
     {
-        ShipmentStatus.Created => DeliveryStatus.Created,
-        ShipmentStatus.InTransit => DeliveryStatus.InTransit,
-        ShipmentStatus.Delivered => DeliveryStatus.Delivered,
-        ShipmentStatus.Exception => DeliveryStatus.Exception,
-        ShipmentStatus.Cancelled => DeliveryStatus.Cancelled,
-        _ => DeliveryStatus.None,
+        ShipmentStatus.Created => "Created",
+        ShipmentStatus.InTransit => "InTransit",
+        ShipmentStatus.Delivered => "Delivered",
+        ShipmentStatus.Exception => "Exception",
+        ShipmentStatus.Cancelled => "Cancelled",
+        _ => "None",
     };
+
+    // Stage 31 Крок 4 (decision D3): post-commit facts — a failing publish
+    // must never turn a committed shipment into a 500; the delivery /sync
+    // sweep republishes the mirror for non-terminal shipments.
+    private async Task PublishShipmentSyncedAsync(
+        int orderId, string? trackingNumber, int providerId, decimal cost, string deliveryStatus)
+    {
+        try
+        {
+            await _publisher.PublishAsync(new ShipmentSyncedIntegrationEvent
+            {
+                OrderId = orderId,
+                // The contract field is non-null; a shipment always carries a
+                // carrier number in practice — degrade an impossible null.
+                TrackingNumber = trackingNumber ?? string.Empty,
+                ProviderId = providerId,
+                DeliveryCost = cost,
+                DeliveryStatus = deliveryStatus,
+            });
+        }
+        // A cancelled request must surface as a cancellation, never as a
+        // swallowed warning (same filter as the Delivered publish above).
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to publish ShipmentSyncedIntegrationEvent for order {OrderId} " +
+                "(ТТН {TrackingNumber}); the order mirror can be repaired via the delivery /sync endpoint.",
+                orderId, trackingNumber);
+        }
+    }
 
     private static string? Truncate(string? value, int maxLength)
         => string.IsNullOrEmpty(value) || value.Length <= maxLength ? value : value[..maxLength];

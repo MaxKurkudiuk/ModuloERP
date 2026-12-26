@@ -1,12 +1,13 @@
-using ERP.Core.Data;
+using ERP.Contracts.Core;
+using ERP.Contracts.Inventory;
+using ERP.Contracts.Sales;
 using ERP.Core.Exceptions;
+using ERP.Core.Messaging;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.Analytics.DTOs;
 using ERP.Modules.Analytics.Entities;
 using ERP.Modules.Analytics.Options;
 using ERP.Modules.Analytics.Projections;
-using ERP.Modules.Inventory.Data;
-using ERP.Modules.Sales.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,10 +15,33 @@ using Microsoft.Extensions.Options;
 namespace ERP.Modules.Analytics.Services;
 
 /// <summary>
-/// Rebuilds the analytics read models from their source schemas (Stage 22,
-/// Step 6). Used after the migration, after data imports, or to recover from a
-/// lost projection. Source schemas are read only; the analytics schema is the
-/// only thing written. Runs are serialized by <see cref="ReadModelRebuildGate"/>.
+/// Rebuilds the analytics read models by replaying the Stage 23 integration
+/// event journal (Stage 22, Step 6; rewritten by Stage 31 Крок 3). The journal
+/// (<c>core."OutboxMessages"</c>, read through <see cref="IIntegrationEventJournal"/>)
+/// is the durable history of every published fact, so the rebuild needs no
+/// source schema: each projection replays its own contract types in dependency
+/// order and upserts through the payload projectors. Rows whose payload cannot
+/// be decoded, or whose fact is insufficient (a pre-Крок-3 stock-level row
+/// without a quantity, an unknown status/type string), are logged and skipped
+/// (ADR 0004 §4 — visible, never silent). The analytics schema is the only
+/// thing written. Runs are serialized by <see cref="ReadModelRebuildGate"/>.
+/// <para>
+/// Contract-era horizon: every replay filter matches contract CLR type names
+/// only, while the journal also carries legacy MediatR-format rows (published
+/// before Stage 30 Крок 6) that the filters never match. A rebuild on a
+/// database with pre-contract-era history therefore reproduces contract-era
+/// facts only: read-model rows whose sole history is legacy-era are deleted
+/// and not recreated. Stock levels are the visible exception — a pre-Крок-3
+/// contract row without a quantity is skipped and counted in the log. The
+/// non-destructive counterpart is reconcile: rows without a verifiable
+/// journal fact are left alone, never deleted.
+/// </para>
+/// <para>
+/// Journal caveat: the Admin cleanup (<c>DELETE /api/core/outbox/processed</c>)
+/// deletes processed rows, so a replay can never see history past the last
+/// cleanup cutoff — deployments that rely on journal replay keep the default
+/// (no automatic cleanup).
+/// </para>
 /// </summary>
 public interface IReadModelRebuildService
 {
@@ -36,17 +60,12 @@ public interface IReadModelRebuildService
 
 public sealed class ReadModelRebuildService(
     AnalyticsDbContext analyticsDb,
-    CoreDbContext coreDb,
-    InventoryDbContext inventoryDb,
-    SalesDbContext salesDb,
+    IIntegrationEventJournal journal,
     IReadModelProjector projector,
     IOptions<AnalyticsOptions> options,
     ReadModelRebuildGate gate,
     ILogger<ReadModelRebuildService> logger) : IReadModelRebuildService
 {
-    private const string MissingName = "—";
-    private const int NoWarehouseId = 0;
-
     // Dependencies: stock levels read names from the projected items and
     // warehouses, orders read the projected warehouse name. Rebuilding in this
     // order keeps a full rebuild consistent at every step.
@@ -60,9 +79,7 @@ public sealed class ReadModelRebuildService(
     ];
 
     private readonly AnalyticsDbContext _analyticsDb = analyticsDb;
-    private readonly CoreDbContext _coreDb = coreDb;
-    private readonly InventoryDbContext _inventoryDb = inventoryDb;
-    private readonly SalesDbContext _salesDb = salesDb;
+    private readonly IIntegrationEventJournal _journal = journal;
     private readonly IReadModelProjector _projector = projector;
     private readonly IOptions<AnalyticsOptions> _options = options;
     private readonly ReadModelRebuildGate _gate = gate;
@@ -100,7 +117,7 @@ public sealed class ReadModelRebuildService(
             {
                 try
                 {
-                    var (rows, sourceCount) = name switch
+                    var (rows, journalCount) = name switch
                     {
                         ProjectionNames.Items => await RebuildItemsAsync(cancellationToken),
                         ProjectionNames.Warehouses => await RebuildWarehousesAsync(cancellationToken),
@@ -116,13 +133,14 @@ public sealed class ReadModelRebuildService(
                     {
                         Name = name,
                         Rows = rows,
-                        SourceCount = sourceCount,
+                        JournalCount = journalCount,
                     });
 
                     _logger.LogInformation(
-                        "Rebuilt read-model projection '{Projection}': {Rows} row(s).",
+                        "Rebuilt read-model projection '{Projection}' from the journal: {Rows} row(s), {JournalCount} fact(s) replayed.",
                         name,
-                        rows);
+                        rows,
+                        journalCount);
                 }
                 catch (Exception ex)
                 {
@@ -144,242 +162,275 @@ public sealed class ReadModelRebuildService(
         }
     }
 
-    private async Task<(int Rows, int SourceCount)> RebuildItemsAsync(
+    private async Task<(int Rows, int JournalCount)> RebuildItemsAsync(
         CancellationToken cancellationToken)
     {
         await _analyticsDb.ItemReadModels.ExecuteDeleteAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
-        var rows = 0;
-        var lastId = 0;
-
-        while (true)
-        {
-            var batch = await _coreDb.Items
-                .AsNoTracking()
-                .Where(i => i.Id > lastId)
-                .OrderBy(i => i.Id)
-                .Take(BatchSize)
-                .Select(i => new { i.Id, i.Code, i.Name, i.BasePrice })
-                .ToListAsync(cancellationToken);
-
-            if (batch.Count == 0)
+        var projected = 0;
+        await JournalReplayer.ReplayAsync(
+            _journal, ContractProjectionMapper.ItemTypes, BatchSize,
+            async (page, token) =>
             {
-                break;
-            }
+                foreach (var row in page)
+                {
+                    var payload = JournalPayloadReader.Read<ItemChangedIntegrationEvent>(row, _logger);
+                    if (payload is null)
+                    {
+                        continue;
+                    }
 
-            _analyticsDb.ItemReadModels.AddRange(batch.Select(i => new ItemReadModel
-            {
-                ItemId = i.Id,
-                Code = i.Code,
-                Name = i.Name,
-                BasePrice = i.BasePrice,
-                UpdatedAt = now,
-            }));
+                    await _projector.ProjectItemAsync(ContractProjectionMapper.ToItemData(payload));
+                    projected++;
+                }
+            },
+            cancellationToken);
 
-            await _analyticsDb.SaveChangesAsync(cancellationToken);
-            lastId = batch[^1].Id;
-            rows += batch.Count;
-        }
-
-        return (rows, await _coreDb.Items.CountAsync(cancellationToken));
+        var rows = await _analyticsDb.ItemReadModels.CountAsync(cancellationToken);
+        return (rows, projected);
     }
 
-    private async Task<(int Rows, int SourceCount)> RebuildWarehousesAsync(
+    private async Task<(int Rows, int JournalCount)> RebuildWarehousesAsync(
         CancellationToken cancellationToken)
     {
         await _analyticsDb.WarehouseReadModels.ExecuteDeleteAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
-        var rows = 0;
-        var lastId = 0;
-
-        while (true)
-        {
-            var batch = await _inventoryDb.Warehouses
-                .AsNoTracking()
-                .Where(w => w.Id > lastId)
-                .OrderBy(w => w.Id)
-                .Take(BatchSize)
-                .Select(w => new { w.Id, w.Name, w.Location })
-                .ToListAsync(cancellationToken);
-
-            if (batch.Count == 0)
+        var projected = 0;
+        await JournalReplayer.ReplayAsync(
+            _journal, ContractProjectionMapper.WarehouseTypes, BatchSize,
+            async (page, token) =>
             {
-                break;
-            }
+                foreach (var row in page)
+                {
+                    var payload = JournalPayloadReader.Read<WarehouseChangedIntegrationEvent>(row, _logger);
+                    if (payload is null)
+                    {
+                        continue;
+                    }
 
-            _analyticsDb.WarehouseReadModels.AddRange(batch.Select(w => new WarehouseReadModel
-            {
-                WarehouseId = w.Id,
-                Name = w.Name,
-                Location = w.Location,
-                UpdatedAt = now,
-            }));
+                    await _projector.ProjectWarehouseAsync(ContractProjectionMapper.ToWarehouseData(payload));
+                    projected++;
+                }
+            },
+            cancellationToken);
 
-            await _analyticsDb.SaveChangesAsync(cancellationToken);
-            lastId = batch[^1].Id;
-            rows += batch.Count;
-        }
-
-        return (rows, await _inventoryDb.Warehouses.CountAsync(cancellationToken));
+        var rows = await _analyticsDb.WarehouseReadModels.CountAsync(cancellationToken);
+        return (rows, projected);
     }
 
-    private async Task<(int Rows, int SourceCount)> RebuildStockLevelsAsync(
+    private async Task<(int Rows, int JournalCount)> RebuildStockLevelsAsync(
         CancellationToken cancellationToken)
     {
         await _analyticsDb.StockLevelReadModels.ExecuteDeleteAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
-        var rows = 0;
-        var lastId = 0;
-
-        while (true)
-        {
-            var batch = await _inventoryDb.Stocks
-                .AsNoTracking()
-                .Where(s => s.Id > lastId)
-                .OrderBy(s => s.Id)
-                .Take(BatchSize)
-                .Select(s => new { s.Id, s.WarehouseId, s.ItemId, s.Quantity })
-                .ToListAsync(cancellationToken);
-
-            if (batch.Count == 0)
+        var projected = 0;
+        var skipped = 0;
+        await JournalReplayer.ReplayAsync(
+            _journal, ContractProjectionMapper.StockLevelTypes, BatchSize,
+            async (page, token) =>
             {
-                break;
-            }
-
-            var itemIds = batch.Select(s => s.ItemId).Distinct().ToList();
-            var items = await _coreDb.Items
-                .AsNoTracking()
-                .Where(i => itemIds.Contains(i.Id))
-                .ToDictionaryAsync(i => i.Id, cancellationToken);
-
-            var warehouseIds = batch.Select(s => s.WarehouseId).Distinct().ToList();
-            var warehouses = await _inventoryDb.Warehouses
-                .AsNoTracking()
-                .Where(w => warehouseIds.Contains(w.Id))
-                .ToDictionaryAsync(w => w.Id, cancellationToken);
-
-            _analyticsDb.StockLevelReadModels.AddRange(batch.Select(s =>
-            {
-                items.TryGetValue(s.ItemId, out var item);
-                warehouses.TryGetValue(s.WarehouseId, out var warehouse);
-                return new StockLevelReadModel
+                foreach (var row in page)
                 {
-                    WarehouseId = s.WarehouseId,
-                    ItemId = s.ItemId,
-                    WarehouseName = warehouse?.Name ?? MissingName,
-                    ItemCode = item?.Code ?? MissingName,
-                    ItemName = item?.Name ?? MissingName,
-                    Quantity = s.Quantity,
-                    UpdatedAt = now,
-                };
-            }));
+                    var payload = JournalPayloadReader.Read<StockLevelChangedIntegrationEvent>(row, _logger);
+                    if (payload is null)
+                    {
+                        continue;
+                    }
 
-            await _analyticsDb.SaveChangesAsync(cancellationToken);
-            lastId = batch[^1].Id;
-            rows += batch.Count;
+                    // A pre-Крок-3 row carries no quantity: applying it would
+                    // invent a level, so it is skipped and counted in the log
+                    // below. Reconcile cannot repair the pair either (its only
+                    // journal facts are unverifiable) — the pair reappears only
+                    // after a fresh adjust/receipt publishes a quantity fact.
+                    var data = ContractProjectionMapper.ToStockLevelData(payload);
+                    if (data is null)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    await _projector.ProjectStockLevelAsync(data);
+                    projected++;
+                }
+            },
+            cancellationToken);
+
+        if (skipped > 0)
+        {
+            _logger.LogInformation(
+                "Stock-level rebuild skipped {Skipped} legacy journal row(s) published without a quantity.",
+                skipped);
         }
 
-        return (rows, await _inventoryDb.Stocks.CountAsync(cancellationToken));
+        var rows = await _analyticsDb.StockLevelReadModels.CountAsync(cancellationToken);
+        return (rows, projected);
     }
 
-    private async Task<(int Rows, int SourceCount)> RebuildStockMovementsAsync(
+    private async Task<(int Rows, int JournalCount)> RebuildStockMovementsAsync(
         CancellationToken cancellationToken)
     {
-        // Owned by the projector: the delete, checkpoint reset and journal
-        // drain must hold the movement gate (shared with the queue worker and
-        // the safety-net sweep).
-        await _projector.RebuildMovementsAsync(cancellationToken);
+        // The delete and the replay are separate steps by design: the safety-net
+        // sweep may re-insert rows between them, but every projector upsert is
+        // idempotent by MovementId and serialized by the movement gate, so the
+        // replay always converges to the full journal.
+        await _analyticsDb.StockMovementReadModels.ExecuteDeleteAsync(cancellationToken);
+
+        var projected = 0;
+        var maxMovementId = 0;
+        DateTime? lastOccurredAt = null;
+
+        await JournalReplayer.ReplayAsync(
+            _journal, ContractProjectionMapper.StockMovementTypes, BatchSize,
+            async (page, token) =>
+            {
+                foreach (var row in page)
+                {
+                    var payload = JournalPayloadReader.Read<StockMovementRecordedIntegrationEvent>(row, _logger);
+                    if (payload is null)
+                    {
+                        continue;
+                    }
+
+                    var data = ContractProjectionMapper.ToMovementData(payload);
+                    if (data is null)
+                    {
+                        continue;
+                    }
+
+                    await _projector.ProjectMovementAsync(data, token);
+                    projected++;
+
+                    if (data.MovementId > maxMovementId)
+                    {
+                        maxMovementId = data.MovementId;
+                    }
+
+                    lastOccurredAt = row.OccurredAt;
+                }
+            },
+            cancellationToken);
+
+        // The checkpoint doubles as the safety-net sweep watermark:
+        // LastSourceAt is the newest replayed journal moment, LastSourceId the
+        // highest movement id seen (informational — the sweep keys on the
+        // timestamp). Only advanced when the replay actually projected facts;
+        // an empty journal leaves the previous watermark untouched.
+        if (projected > 0)
+        {
+            var checkpoint = await GetOrCreateCheckpointAsync(cancellationToken);
+            checkpoint.LastSourceId = maxMovementId;
+            checkpoint.LastSourceAt = lastOccurredAt;
+            await _analyticsDb.SaveChangesAsync(cancellationToken);
+        }
 
         var rows = await _analyticsDb.StockMovementReadModels.CountAsync(cancellationToken);
-        var sourceCount = await _inventoryDb.StockMovements.CountAsync(cancellationToken);
-        return (rows, sourceCount);
+        return (rows, projected);
     }
 
-    private async Task<(int Rows, int SourceCount)> RebuildOrdersAsync(
+    private async Task<(int Rows, int JournalCount)> RebuildOrdersAsync(
         CancellationToken cancellationToken)
     {
         await _analyticsDb.OrderReadModels.ExecuteDeleteAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
-        var rows = 0;
-        var lastId = 0;
+        var projected = 0;
 
-        while (true)
+        // Two passes, not one interleaved pass: the journal orders rows by
+        // (OccurredAt, Guid Id) and the Guid is NOT monotonic, so a transition
+        // created in the same millisecond as its OrderCommitted can sort
+        // BEFORE it — a status fact applied to a not-yet-projected row is a
+        // no-op (ProjectOrderStatusAsync) and the row would stay Pending
+        // forever. Replaying every commit first and the transitions after
+        // makes the dependency order true by construction. Within the
+        // transitions pass, same-millisecond ties remain ambiguous (the
+        // journal cannot tell which transition was real-final) — reconcile is
+        // the repair path for those.
+        await JournalReplayer.ReplayAsync(
+            _journal,
+            [ContractProjectionMapper.OrderCommittedTypeName],
+            BatchSize,
+            async (page, token) =>
+            {
+                foreach (var row in page)
+                {
+                    var payload = JournalPayloadReader.Read<OrderCommittedIntegrationEvent>(row, _logger);
+                    if (payload is null)
+                    {
+                        continue;
+                    }
+
+                    await _projector.ProjectOrderAsync(ContractProjectionMapper.ToOrderData(payload));
+                    projected++;
+                }
+            },
+            cancellationToken);
+
+        await JournalReplayer.ReplayAsync(
+            _journal,
+            [
+                ContractProjectionMapper.OrderStatusChangedTypeName,
+                ContractProjectionMapper.OrderCancelledTypeName,
+            ],
+            BatchSize,
+            async (page, token) =>
+            {
+                foreach (var row in page)
+                {
+                    // if/else chain, not switch: the type names are
+                    // typeof(...).FullName (static readonly, not const).
+                    if (row.Type == ContractProjectionMapper.OrderStatusChangedTypeName)
+                    {
+                        var payload = JournalPayloadReader.Read<OrderStatusChangedIntegrationEvent>(row, _logger);
+                        if (payload is null)
+                        {
+                            continue;
+                        }
+
+                        var data = ContractProjectionMapper.ToOrderStatusData(payload);
+                        if (data is null)
+                        {
+                            continue;
+                        }
+
+                        await _projector.ProjectOrderStatusAsync(data);
+                        projected++;
+                    }
+                    else
+                    {
+                        var payload = JournalPayloadReader.Read<OrderCancelledIntegrationEvent>(row, _logger);
+                        if (payload is null)
+                        {
+                            continue;
+                        }
+
+                        await _projector.ProjectOrderStatusAsync(
+                            ContractProjectionMapper.ToOrderCancelledData(payload));
+                        projected++;
+                    }
+                }
+            },
+            cancellationToken);
+
+        var rows = await _analyticsDb.OrderReadModels.CountAsync(cancellationToken);
+        return (rows, projected);
+    }
+
+    private async Task<ProjectionCheckpoint> GetOrCreateCheckpointAsync(
+        CancellationToken cancellationToken)
+    {
+        var checkpoint = await _analyticsDb.ProjectionCheckpoints
+            .FirstOrDefaultAsync(c => c.Name == ProjectionNames.StockMovements, cancellationToken);
+
+        if (checkpoint is not null)
         {
-            var batch = await _salesDb.Orders
-                .AsNoTracking()
-                .Where(o => o.Id > lastId)
-                .OrderBy(o => o.Id)
-                .Take(BatchSize)
-                .Select(o => new
-                {
-                    o.Id,
-                    o.UserId,
-                    o.CustomerId,
-                    o.CustomerName,
-                    o.CustomerPhone,
-                    o.Status,
-                    o.WarehouseId,
-                    o.TotalAmount,
-                    o.CreatedAt,
-                })
-                .ToListAsync(cancellationToken);
-
-            if (batch.Count == 0)
-            {
-                break;
-            }
-
-            var orderIds = batch.Select(o => o.Id).ToList();
-            var itemCounts = await _salesDb.OrderItems
-                .AsNoTracking()
-                .Where(i => orderIds.Contains(i.OrderId))
-                .GroupBy(i => i.OrderId)
-                .Select(g => new { OrderId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.OrderId, g => g.Count, cancellationToken);
-
-            var warehouseIds = batch
-                .Where(o => o.WarehouseId is not null)
-                .Select(o => o.WarehouseId!.Value)
-                .Distinct()
-                .ToList();
-            var warehouses = await _analyticsDb.WarehouseReadModels
-                .AsNoTracking()
-                .Where(w => warehouseIds.Contains(w.WarehouseId))
-                .ToDictionaryAsync(w => w.WarehouseId, cancellationToken);
-
-            _analyticsDb.OrderReadModels.AddRange(batch.Select(o =>
-            {
-                var warehouseId = o.WarehouseId ?? NoWarehouseId;
-                warehouses.TryGetValue(warehouseId, out var warehouse);
-                return new OrderReadModel
-                {
-                    OrderId = o.Id,
-                    UserId = o.UserId,
-                    CustomerId = o.CustomerId,
-                    CustomerName = string.IsNullOrWhiteSpace(o.CustomerName)
-                        ? MissingName : o.CustomerName,
-                    CustomerPhone = string.IsNullOrWhiteSpace(o.CustomerPhone)
-                        ? MissingName : o.CustomerPhone,
-                    Status = o.Status,
-                    WarehouseId = warehouseId,
-                    WarehouseName = warehouse?.Name ?? MissingName,
-                    TotalAmount = o.TotalAmount,
-                    ItemsCount = itemCounts.TryGetValue(o.Id, out var count) ? count : 0,
-                    CreatedAt = o.CreatedAt,
-                    UpdatedAt = now,
-                };
-            }));
-
-            await _analyticsDb.SaveChangesAsync(cancellationToken);
-            lastId = batch[^1].Id;
-            rows += batch.Count;
+            return checkpoint;
         }
 
-        return (rows, await _salesDb.Orders.CountAsync(cancellationToken));
+        // The migration seeds the rows; a missing row is a data error -
+        // recreate it so the projection can still run.
+        checkpoint = new ProjectionCheckpoint { Name = ProjectionNames.StockMovements };
+        _analyticsDb.ProjectionCheckpoints.Add(checkpoint);
+        await _analyticsDb.SaveChangesAsync(cancellationToken);
+        return checkpoint;
     }
 
     private async Task MarkUninitializedAsync(

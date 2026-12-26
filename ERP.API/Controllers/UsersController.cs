@@ -17,7 +17,7 @@ namespace ERP.API.Controllers;
 /// alternative. Business rules live in <see cref="IUserAdminService"/>.
 /// </summary>
 [ApiController]
-[Route("api/users")]
+[Route("api/v1/users")]
 [Authorize(Roles = "Admin")]
 public class UsersController(
     IUserAdminService users,

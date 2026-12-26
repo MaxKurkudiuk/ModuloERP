@@ -60,7 +60,7 @@ and `RabbitMQ.Client` is Apache-2.0.
 
 ### New projects
 
-- `ERP.Contracts` — 16 integration-event contracts + base envelope;
+- `ERP.Contracts` — 18 integration-event contracts + base envelope;
   immutable records of primitives and own DTOs only, **zero
   project/package references** (future services consume the same contracts).
 - `ERP.Messaging` — bus composition root: `AddErpMessaging` (registers the
@@ -83,6 +83,9 @@ publishes (decision D1 — revisit with the Stage 33 reservation saga).
 Switchover to `Mode=Broker` (and removal of the 15 cross-context MediatR
 handlers, keeping `OrderCreatedEventHandler` until the saga) is **deferred
 to Stage 33** — see `Docs/plans/2026-12-22-d5-broker-switchover.md`.
+Note: the plan's removal list predates Stage 31 Крок 3–4 (handlers were
+added to and one replaced in the cross-context set since) — recount at
+switchover time.
 Dev stabilization runs in `Dual` via user-secrets; the integration suite is
 pinned to `InProcess` (`TestFixture`).
 
@@ -131,5 +134,6 @@ API). Note: `/metrics` does **not** export MassTransit/broker metrics yet
   stop → 503 Unhealthy; messages journaled during the outage were delivered
   and projected exactly once after recovery).
 - Transitive dependency `Microsoft.Bcl.Cryptography` 10.0.2 in module
-  projects triggers NU1903 (CVE-2026-128145, patched in 10.0.16) — pin
-  decision pending (see Stage 30 carry-overs).
+  projects triggers NU1903 (CVE-2026-128145, patched in 10.0.16) —
+  resolved: 10.0.16 is pinned in the csprojs that pull it in (Core,
+  Messaging, Delivery, Finance, Inventory).

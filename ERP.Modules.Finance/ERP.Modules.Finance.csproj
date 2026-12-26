@@ -28,7 +28,9 @@
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
     <!-- Stage 30 (Крок 5): integration event contracts consumed by the module. -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
-    <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
+    <!-- Stage 31 Крок 2 (ADR 0003): the ERP.Modules.Sales reference is gone —
+         payment facts leave as InvoicePaid/InvoiceVoided integration events
+         and the committed-order projection replaces the sales."Orders" reads. -->
   </ItemGroup>
 
 </Project>

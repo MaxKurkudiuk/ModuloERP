@@ -163,14 +163,30 @@ public class TestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Runs one outbox cycle. The polling loop is disabled in tests, so the
+    /// Drains the journal. The polling loop is disabled in tests, so the
     /// HTTP client drains after every write to keep the Stage 22 assertion
     /// style ("a GET after a POST sees the projection") deterministic.
+    /// Stage 31 Крок 3: a handler can journal further rows while a batch is
+    /// being processed (the Inventory order fact cascade publishes the
+    /// ORDER-/ORD- movement and level facts from the committed OrderCommitted/
+    /// OrderCancelled row), so a single cycle is no longer quiescence - keep
+    /// running cycles until the journal is empty. The cap only guards against
+    /// a pathological producer; failing rows drop out of the batch once their
+    /// retry limit is reached.
     /// </summary>
     public async Task DrainOutboxAsync()
     {
+        const int maxCycles = 20;
         var processor = Factory.Services.GetRequiredService<OutboxProcessor>();
-        await processor.RunOnceAsync();
+
+        for (var cycle = 0; cycle < maxCycles; cycle++)
+        {
+            var attempted = await processor.RunOnceAsync();
+            if (attempted == 0)
+            {
+                return;
+            }
+        }
     }
 
     /// <summary>
@@ -371,12 +387,14 @@ public class TestFixture : IAsyncLifetime
     /// Seeds a CRM <c>CustomerOrder</c> projection directly (Stage 21, Step 5
     /// metrics tests). Bypasses the event handlers so LTV/RFM thresholds can be
     /// pinned without creating real orders; <c>OrderId</c> uses a high synthetic
-    /// range so it never collides with a real sales order.
+    /// range so it never collides with a real sales order. Stage 31 Крок 4: the
+    /// status is the CRM-owned <see cref="CustomerOrderStatus"/> enum (member
+    /// names identical to the Sales statuses, stored as string).
     /// </summary>
     public async Task<int> SeedCustomerOrderAsync(
         int customerId,
         decimal totalAmount,
-        OrderStatus status = OrderStatus.Paid,
+        CustomerOrderStatus status = CustomerOrderStatus.Paid,
         DateTime? revenueAt = null,
         DateTime? orderedAt = null,
         int pointsRedeemed = 0)
@@ -392,10 +410,10 @@ public class TestFixture : IAsyncLifetime
             TotalAmount = totalAmount,
             Status = status,
             OrderedAt = orderedAt ?? now,
-            RevenueAt = status is OrderStatus.Paid or OrderStatus.Shipped
+            RevenueAt = status is CustomerOrderStatus.Paid or CustomerOrderStatus.Shipped
                 ? revenueAt ?? now
                 : null,
-            CancelledAt = status == OrderStatus.Cancelled ? now : null,
+            CancelledAt = status == CustomerOrderStatus.Cancelled ? now : null,
             PointsRedeemed = pointsRedeemed,
             CreatedAt = now,
             UpdatedAt = now,

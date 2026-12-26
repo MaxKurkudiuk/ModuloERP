@@ -11,7 +11,7 @@ namespace ERP.API.Controllers;
 /// Admin/Manager capability: WarehouseWorker gets 403.
 /// </summary>
 [ApiController]
-[Route("api/purchasing/suppliers")]
+[Route("api/v1/purchasing/suppliers")]
 [Authorize(Roles = "Admin,Manager")]
 public class SuppliersController(
     ISupplierService suppliers,

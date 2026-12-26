@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ERP.API.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 public class AuthController(CoreDbContext db, IJwtTokenService tokens) : ControllerBase
 {
     private readonly CoreDbContext _db = db;

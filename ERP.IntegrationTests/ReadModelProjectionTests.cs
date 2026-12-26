@@ -4,8 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.Modules.Analytics.Data;
 using ERP.Modules.Analytics.Entities;
-using ERP.Modules.Inventory.Entities;
-using ERP.Modules.Sales.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,9 +11,12 @@ namespace ERP.IntegrationTests;
 
 // Stage 22, Step 4: the analytics event handlers project the read models
 // inline (TestFixture sets Analytics:ProjectionMode=Inline), so after every
-// write the projected rows are visible immediately. Shared container: every
-// test uses its own tagged warehouse/item and assertions are scoped to those
-// rows (deltas), never absolute counts.
+// write the projected rows are visible immediately. Stage 31 Крок 3: the
+// read models own their enums (OrderStatus/StockMovementType mirrors of the
+// Sales/Inventory ones), and the order stock facts arrive through the
+// Inventory post-commit cascade. Shared container: every test uses its own
+// tagged warehouse/item and assertions are scoped to those rows (deltas),
+// never absolute counts.
 [Collection("integration")]
 public class ReadModelProjectionTests(TestFixture fixture)
 {
@@ -163,8 +164,9 @@ public class ReadModelProjectionTests(TestFixture fixture)
         Assert.Equal($"WH-rm-{tag}", order.WarehouseName);
 
         // The order's outbound deduction was committed inside the Sales
-        // transaction; ProjectOrderAsync refreshes the stock-level row after
-        // the committed event lands.
+        // transaction; the Inventory post-commit cascade (OrderCommitted ->
+        // ORDER-{orderId} facts) journals the StockLevelChanged fact with the
+        // absolute post-deduction quantity, so the level row shows 8.
         var level = await GetStockLevelReadModelAsync(warehouseId, itemId);
         Assert.NotNull(level);
         Assert.Equal(8, level.Quantity);
@@ -193,7 +195,9 @@ public class ReadModelProjectionTests(TestFixture fixture)
         Assert.Equal(OrderStatus.Cancelled, order.Status);
 
         // The cancellation's inbound return is committed before the
-        // committed events project, so the level shows the restored stock.
+        // committed events project; the Inventory cancellation cascade
+        // journals the ORD-{orderId} facts, so the level shows the restored
+        // stock and the return movement is projected from its fact.
         var level = await GetStockLevelReadModelAsync(warehouseId, itemId);
         Assert.NotNull(level);
         Assert.Equal(10, level.Quantity);

@@ -68,6 +68,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      # Stage 31 Крок 5: architecture rules — metadata-only and fast (no
+      # Testcontainers), so they run first and fail boundary violations in
+      # seconds before the container-backed suite starts.
+      - name: dotnet test architecture rules
+        run: dotnet test ERP.ArchitectureTests --nologo
+
       - name: dotnet test
         run: dotnet test ERP.IntegrationTests --nologo
 

@@ -23,6 +23,77 @@ namespace ERP.Modules.Finance.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ERP.Modules.Finance.Entities.CommittedOrder", b =>
+                {
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CommittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomerInfo")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.HasKey("OrderId");
+
+                    b.ToTable("CommittedOrders", "finance");
+                });
+
+            modelBuilder.Entity("ERP.Modules.Finance.Entities.CommittedOrderLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("CommittedOrderLines", "finance");
+                });
+
             modelBuilder.Entity("ERP.Modules.Finance.Entities.CurrencyRate", b =>
                 {
                     b.Property<int>("Id")
@@ -476,6 +547,17 @@ namespace ERP.Modules.Finance.Data.Migrations
                     b.ToTable("OutboxState", "finance");
                 });
 
+            modelBuilder.Entity("ERP.Modules.Finance.Entities.CommittedOrderLine", b =>
+                {
+                    b.HasOne("ERP.Modules.Finance.Entities.CommittedOrder", "CommittedOrder")
+                        .WithMany("Lines")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CommittedOrder");
+                });
+
             modelBuilder.Entity("ERP.Modules.Finance.Entities.InvoiceItem", b =>
                 {
                     b.HasOne("ERP.Modules.Finance.Entities.Invoice", "Invoice")
@@ -497,6 +579,11 @@ namespace ERP.Modules.Finance.Data.Migrations
                         .WithMany()
                         .HasForeignKey("InboxMessageId", "InboxConsumerId")
                         .HasPrincipalKey("MessageId", "ConsumerId");
+                });
+
+            modelBuilder.Entity("ERP.Modules.Finance.Entities.CommittedOrder", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

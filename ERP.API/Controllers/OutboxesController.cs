@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// these endpoints expose event payloads and can redeliver messages.
 /// </summary>
 [ApiController]
-[Route("api/core/outbox")]
+[Route("api/v1/core/outbox")]
 [Authorize(Roles = "Admin")]
 public class OutboxesController(
     IOutboxAdminService outbox,

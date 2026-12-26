@@ -7,10 +7,13 @@ namespace ERP.Modules.Analytics.Consumers;
 
 /// <summary>
 /// Integration consumer for <see cref="OrderCommittedIntegrationEvent"/>
-/// (Stage 30 Крок 5): upserts the order read model and drains the pending
-/// stock-movement journal — the order's stock deduction was committed
-/// together with the order — mirroring the legacy MediatR handler. Direct
-/// projection, no in-process queue; failures are logged and acked.
+/// (Stage 30 Крок 5): upserts the order read model from the event payload via
+/// <see cref="IReadModelProjector"/>, mirroring the legacy MediatR handler
+/// (Stage 31 Крок 3: payload-driven, no source re-read; the order's stock
+/// levels are refreshed separately by the Inventory post-commit
+/// StockLevelChanged facts). A committed order is always created Pending, so
+/// the projection defaults the status. Direct projection, no in-process
+/// queue; failures are logged and acked.
 /// </summary>
 public class AnalyticsOrderCommittedConsumer(
     IReadModelProjector projector,
@@ -23,14 +26,13 @@ public class AnalyticsOrderCommittedConsumer(
 
         try
         {
-            await projector.ProjectOrderAsync(message.OrderId);
-            await projector.ProjectPendingMovementsAsync(context.CancellationToken);
+            await projector.ProjectOrderAsync(ContractProjectionMapper.ToOrderData(message));
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 ex,
-                "Failed to project order {OrderId} read model and pending movements.",
+                "Failed to project order {OrderId} read model.",
                 message.OrderId);
         }
     }

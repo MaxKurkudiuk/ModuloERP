@@ -13,7 +13,7 @@ namespace ERP.API.Controllers;
 /// Admin/Manager. Customers are never deleted - status changes replace DELETE.
 /// </summary>
 [ApiController]
-[Route("api/crm/customers")]
+[Route("api/v1/crm/customers")]
 [Authorize]
 public class CustomersController(
     ICustomerService customers,
@@ -162,8 +162,9 @@ public class CustomersController(
             ? NoContent()
             : NotFound();
 
-    // Repair the CustomerOrders projection from sales."Orders" (Admin). CRM
-    // reads Sales but never writes it; the loyalty ledger is only inspected.
+    // Repair the CustomerOrders projection by replaying the Stage 23 journal
+    // (Admin; Stage 31 Крок 4 — CRM no longer reads sales."Orders"). The
+    // loyalty ledger is only inspected, never written.
     [HttpPost("reconcile")]
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<ReconcileResultDto>> Reconcile()

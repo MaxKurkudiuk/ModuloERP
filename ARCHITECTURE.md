@@ -34,7 +34,7 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         │
         ▼
 PostgreSQL 17 — one database, seven source schemas + analytics
-RabbitMQ 4    — integration bus (Stage 30): 14 per-event queues
+RabbitMQ 4    — integration bus (Stage 30): 19 per-event queues
                 `erp-api-<module>-<event>` + `<queue>_error` DLQs, selected by
                 `Messaging:Mode` (InProcess default / Dual / Broker)
 ```
@@ -56,52 +56,64 @@ module/project boundaries below are the reliable architectural unit.
 
 | Area | Location | Owns / responsibility |
 |---|---|---|
-| API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers |
-| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions, `IEventPublisher` (contract-event journaling) |
-| Integration contracts | `ERP.Contracts/` | 16 integration-event contracts + base envelope; immutable records of primitives and own DTOs only, **zero project/package references** (Stage 30 — future services consume the same contracts) |
+| API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers; canonical `/api/v1` routes + the `/api` alias rewrite — «route → future service» map: `Docs/Architecture/Api-Route-Ownership.md` (Stage 31 Крок 6) |
+| Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions, `IEventPublisher` (contract-event journaling), in-process `ICatalogReader` (`CoreCatalogReader`, Stage 31 Крок 4) |
+| Integration contracts | `ERP.Contracts/` | 18 integration-event contracts (Stage 31 Крок 4: +`ShipmentSynced`/`ShipmentDelivered`) + base envelope + three in-process read contracts (`ICatalogReader`/`IOrderReader`/`IInventoryReader` — HTTP swap Stage 32/34); immutable records of primitives and own DTOs only, **zero project/package references** (Stage 30 — future services consume the same contracts) |
 | Integration bus | `ERP.Messaging/` | MassTransit composition root: `AddErpMessaging` (bus only when `Messaging:Mode != InProcess` **and** `RabbitMq:Enabled`), mode-aware outbox contract dispatchers (Bridge/Dual/Bus), Admin queue/DLQ service, RabbitMQ health check |
-| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events |
-| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus`); publishes order events |
-| CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, reconcile; post-commit order handlers |
-| Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts |
-| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`; invoice sync, payment-status propagation, NBU rates, profit summary; ПРРО fiscalization (Checkbox / Вчасно.Каса typed clients) issuing a receipt on the committed `Paid` transition with a Failed-row repair path |
-| Delivery | `ERP.Modules.Delivery/` | `delivery` schema: `DeliveryProviders`, `Shipments` (unique `OrderId`), `ShipmentTracking` (append-only carrier history); Nova Poshta / Ukrposhta typed HTTP clients, ТТН creation, tracking sync/sweep, post-commit mirror onto the Sales order fields; listens to `OrderStatusChangedCommittedEvent` (`Shipped` advances a `Created` shipment to `InTransit`) |
-| Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); event handlers/queue project writes, MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
+| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events; serves warehouse/stock reads via the `IInventoryReader` contract (Stage 31 Крок 4) |
+| Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus` — applied by Sales' shipment consumers/bridge handlers from Delivery's post-commit facts, Stage 31 Крок 4); publishes order events; consumes `ShipmentSynced`/`ShipmentDelivered` (Крок 4) |
+| CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, journal-driven reconcile (replays the Stage 23 journal; no Sales reference since Stage 31 Крок 4); post-commit order handlers |
+| Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts; item/warehouse/stock reads via `ICatalogReader`/`IInventoryReader` (no Inventory reference since Stage 31 Крок 4) |
+| Finance | `ERP.Modules.Finance/` | `finance` schema: `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`, `CommittedOrders`/`CommittedOrderLines` (own projection of the committed-order fact, Stage 31 Крок 2); invoice sync from its own projection, payment facts published as `InvoicePaid`/`InvoiceVoided` integration events (ADR 0003 — no Sales dependency), NBU rates, profit summary; ПРРО fiscalization (Checkbox / Вчасно.Каса typed clients) issuing a receipt on the committed `Paid` transition with a Failed-row repair path |
+| Delivery | `ERP.Modules.Delivery/` | `delivery` schema: `DeliveryProviders`, `Shipments` (unique `OrderId`), `ShipmentTracking` (append-only carrier history); Nova Poshta / Ukrposhta typed HTTP clients, ТТН creation, tracking sync/sweep; order lookup via the `IOrderReader` contract and the Sales mirror via post-commit `ShipmentSynced`/`ShipmentDelivered` facts (Stage 31 Крок 4 — no Sales reference); listens to `OrderStatusChangedCommittedEvent` (`Shipped` advances a `Created` shipment to `InTransit`) |
+| Analytics | `ERP.Modules.Analytics/` | `analytics` schema: CQRS read models (`ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints`); payload-only projections fed by integration-event facts and journal replay (`IIntegrationEventJournal`, Stage 31 Крок 3 — references ERP.Core/ERP.Contracts only, no foreign DbContexts), MediatR queries serve dashboard/stock/movement reads, rebuild/reconcile/status operations repair drift |
 | Frontend | `erp-frontend/` | Angular 21 standalone SPA; lazy feature routes (`crm`, `purchasing`, `delivery`, `fiscal`, `admin`, …), auth/guest/admin guards, JWT interceptor, global error/toast handling |
-| Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database |
+| Test harness | `ERP.IntegrationTests/` | HTTP-level tests through `WebApplicationFactory<Program>` and a shared Testcontainers PostgreSQL database; Stage 31 Крок 6 adds `ApiVersioningTests`/`CorrelationIdTests` and an `EventPublisher` correlation-stamping harness (commit series 31.6.x) |
+| Architecture tests | `ERP.ArchitectureTests/` | Metadata-only boundary rules (module boundaries, contracts, thin controllers) — no host/database; CI fail-fast step (Stage 31 Крок 5) |
 | Containerization & CI | `Dockerfile`, `erp-frontend/Dockerfile`, `docker-compose.yml`, `prometheus/`, `grafana/`, `.github/workflows/` | Container images (API, frontend + nginx), the compose dev stack, monitoring configs, GitHub Actions CI |
 
 ### Project dependencies
 
 ```text
 ERP.API       → ERP.Core, ERP.Messaging, Inventory, Sales, CRM, Purchasing, Delivery, Finance, Analytics
-Purchasing    → ERP.Core, ERP.Contracts, Inventory (read-only stock/warehouse checks)
-CRM           → ERP.Core, ERP.Contracts, Sales (read-only reconciliation)
-Delivery      → ERP.Core, ERP.Contracts, Sales (read-only order lookup + delivery mirror via ISalesService)
-Finance       → ERP.Core, ERP.Contracts, Sales
-Analytics     → ERP.Core, ERP.Contracts, Inventory, Sales
+Purchasing    → ERP.Core, ERP.Contracts            (no Inventory reference since Stage 31 Крок 4; stock reads via IInventoryReader)
+CRM           → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 4; reconcile replays the journal)
+Delivery      → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 4; reads via IOrderReader, writes via facts)
+Finance       → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 2)
+Analytics     → ERP.Core, ERP.Contracts            (no Inventory/Sales references since Stage 31 Крок 3)
 Inventory     → ERP.Core, ERP.Contracts
 Sales         → ERP.Core, ERP.Contracts
 ERP.Messaging → ERP.Core, ERP.Contracts
 ERP.Contracts → (none — zero project/package references)
 ```
 
-Every module references `ERP.Contracts` for event types only; `ERP.Messaging`
-is referenced solely by `ERP.API`, which also hosts the bus composition
+Every module references `ERP.Contracts` — for event types and the three in-process
+read contracts (`ICatalogReader`, `IOrderReader`, `IInventoryReader`; Stage 31 Крок 4 —
+ACL-like, swapped to HTTP clients at Stage 32/34 without touching consumer code).
+`ERP.Messaging` is referenced solely by `ERP.API`, which also hosts the bus composition
 (`MessagingExtension`: per-context EF outbox scaffolding + module consumer
 assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`).
 
-`CRM`, `Finance`, `Delivery`, and `Analytics` are the intentional exceptions to event-only
-coupling: `CustomerReconciliationService` pages `sales."Orders"` read-only, `InvoiceService`
-reads Sales to sync invoices and calls `ISalesService` to update `Order.PaymentStatus`,
-`DeliveryService` reads an order once (recipient snapshot) and mirrors the tracking fields
-back through the narrow `ISalesService.UpdateOrderDeliveryAsync` (Sales owns its schema —
-no `SalesDbContext` injection in Delivery), and Analytics' rebuild/reconcile/status services
-read Core/Inventory/Sales only to backfill or verify its own read models. Normal request-path
-reads never touch source schemas.
-`Purchasing` reads Core/Inventory to validate items, warehouses and stock for reorder
-suggestions. All are deliberately narrow cross-context integrations, not a license for
-arbitrary joins.
+No module references another module: the `CRM`/`Delivery` → Sales and
+`Purchasing` → Inventory references were dropped in Stage 31 Крок 4 —
+enforced by `ERP.ArchitectureTests` (Stage 31 Крок 5): a new cross-module
+call goes only through `ERP.Contracts` + the bus or an HTTP client, never
+through a `ProjectReference` to a sibling module. CRM reconcile no
+longer pages `sales."Orders"` — it replays the Stage 23 journal through
+`IIntegrationEventJournal` (CRM-owned `CustomerOrderStatus` enum; a status guard keeps
+a committed-only fold from rolling back live-applied statuses); Delivery reads an order
+recipient via `IOrderReader` (missing → 404) and mirrors tracking back through
+post-commit `ShipmentSynced`/`ShipmentDelivered` facts applied by Sales' consumers and
+bridge handlers. `Finance` is decoupled as of Stage 31 Крок 2 (ADR 0003): invoice payment
+facts travel as `InvoicePaid`/`InvoiceVoided` integration events applied by Sales
+consumers, and `/sync` plus the fiscal receipt data read Finance's own
+`CommittedOrders` projection instead of `sales."Orders"`/`ISalesService`. `Analytics` is
+decoupled as of Stage 31 Крок 3: its rebuild/reconcile/status services no longer read
+Core/Inventory/Sales — they replay the Stage 23 journal through the
+`IIntegrationEventJournal` read contract, and the projections consume integration-event
+payloads only. `Purchasing` validates items via `ICatalogReader` and warehouses/stock via
+`IInventoryReader`. All are deliberately narrow cross-context integrations, not a
+license for arbitrary joins.
 
 ## Data ownership
 
@@ -119,8 +131,10 @@ arbitrary joins.
   (`Subtotal`, `DiscountPercent`, `DiscountAmount`, `PointsRedeemed`,
   `PointsDiscountAmount`, `TotalAmount`). Stage 28 added the delivery mirror:
   `TrackingNumber?`, `ShippingProviderId?` (plain cross-schema int, no FK), `ShippedAt?`,
-  `DeliveryCost`, `DeliveryStatus` (string enum) — written only by the Delivery module
-  through `ISalesService.UpdateOrderDeliveryAsync`.
+  `DeliveryCost`, `DeliveryStatus` (string enum) — written only by Sales' shipment
+  consumers/bridge handlers (`UpdateOrderDeliveryAsync`) reacting to Delivery's
+  post-commit facts (Stage 31 Крок 4); `ShippedAt` is stamped on the Sales transition
+  path (`UpdateOrderStatusAsync`).
 - `delivery."Shipments"."OrderId"` is unique (one ТТН per order; a repeat is a 409) and
   `ShipmentTracking` is append-only carrier data — local status advances (the `Shipped`
   order event listener) never write tracking rows.
@@ -149,9 +163,10 @@ does not follow.
 1. `OrdersController.CreateOrder` validates `CreateOrderDto`
    (`warehouseId`, `customerId`, `redeemPoints`, `items`) and reads the user id from the
    JWT.
-2. `SalesService.CreateOrderAsync` opens a Sales transaction, loads prices from
-   `core.Items`, computes the subtotal, and snapshots each price into
-   `OrderItem.PriceAtSale`.
+2. `SalesService.CreateOrderAsync` opens a Sales transaction, loads prices through the
+   `ICatalogReader` read contract (Stage 31 Крок 4 — no `CoreDbContext` in Sales; price
+   is a historical fact, ADR 0004 §5), computes the subtotal, and snapshots each price
+   into `OrderItem.PriceAtSale`.
 3. It calls `ICustomerDirectory.GetForOrderAsync(customerId, subtotal, redeemPoints)`:
    unknown customers → 404, blocked/inactive → 400, and the quote supplies the tier/rule
    discount, the clamped points, the `CustomerName`/`CustomerPhone` snapshot and the
@@ -185,20 +200,34 @@ does not follow.
 4. The resulting `StockDto` is returned. Stock transfer moves both stock legs in one
    transaction and appends a single `Transfer` journal row.
 
-### 3. Mark an invoice paid/void
+### 3. Mark an invoice paid/void (Stage 31 Крок 2 event flow)
 
-**Graph trace (6 steps):** `UpdateInvoiceStatus` (`InvoicesController`) →
+**Graph trace (pre-decoupling):** `UpdateInvoiceStatus` (`InvoicesController`) →
 `UpdateInvoiceStatusAsync` (`InvoiceService`) → `UpdateOrderPaymentStatusAsync`
 (`SalesService`) → `GetOrderAsync` → `ToDetailsAsync` → `OrderDetailsDto`.
+The synchronous tail no longer exists — since Stage 31 Крок 2 (ADR 0003) the
+payment fact travels as an integration event.
 
-1. Finance validates the transition (`Issued → Paid | Void`).
+1. Finance validates the transition (`Issued → Paid | Void`; repeating the
+   same status is a no-op without the sync flag).
 2. It updates `Invoice.Status` (and `PaidAt` when paid).
-3. It propagates the result into Sales: paid → `Order.PaymentStatus = Paid`; void →
-   `Unpaid`.
-4. Marking an invoice paid also writes an `Income`/`Sales` `FinancialTransaction` with a
+3. Marking an invoice paid also writes an `Income`/`Sales` `FinancialTransaction` with a
    deterministic `SourceKey` (`invoice:{id}:income`), preventing duplicate accrual.
-5. The refreshed `InvoiceDto` is returned. This is the clearest Finance → Sales write
-   path in the system.
+4. Post-commit, `InvoiceService` journals `InvoicePaidIntegrationEvent` /
+   `InvoiceVoidedIntegrationEvent` through `IEventPublisher` (Stage 23 journal,
+   decision D1 — not inside the invoice transaction: its `CoreDbContext` journal
+   is not shareable with the invoice transaction, and MT 8.5.13 collapses
+   bus-outbox interception to one bus context). The refreshed `InvoiceDto` is
+   returned with `paymentSyncPending = true` — the response never guarantees
+   the synchronous order update.
+5. In `Dual`/`Broker` modes the Sales consumers (`SalesInvoicePaidConsumer` /
+   `SalesInvoiceVoidedConsumer`) apply `Order.PaymentStatus` through
+   `SalesService.UpdateOrderPaymentStatusAsync` (state-based idempotency; a
+   missing order is logged and acked, a terminal-state mismatch propagates to
+   retry → DLQ) and republish `PaymentStatusChangedIntegrationEvent` for
+   Analytics/CRM (no consumer yet — published fact). Under the default
+   `InProcess` the fact is journaled but not delivered: the sync needs the bus
+   modes (the containerized stack runs `Dual`).
 
 ### 4. Record a finance transaction
 
@@ -259,8 +288,9 @@ does not follow.
 4. A filtered unique index on `(Reference, ItemId)` makes the handler idempotent;
    `POST /api/purchasing/orders/{id}/repost` (Admin) re-publishes the event for repair.
    Like the other post-commit events, `PurchaseOrderReceivedEvent` is contract-shaped
-   and journaled for the bus in every mode (`Dual` also delivers it to the
-   Inventory/Analytics consumers).
+   and journaled for the bus in every mode (`Dual` also delivers it to the Inventory
+   consumer; Analytics no longer consumes it — the receipt effect is covered by the
+   `StockLevelChanged`/`StockMovementRecorded` facts, Stage 31 Крок 3).
 
 ### 8. Serve a read from the Analytics read models
 
@@ -270,21 +300,25 @@ does not follow.
 1. Dashboard, low-stock, warehouse-stock and stock-movement GETs are MediatR queries
    handled by `ERP.Modules.Analytics`; controllers no longer inject a read service over
    source contexts.
-2. Writes stay on their module service and transaction. After commit, domain events
-   (`OrderCommittedEvent`, stock and catalog changes, purchase receipts) are projected by
-   event handlers, or appended to the stock-movement journal and drained by the
-   projector.
+2. Writes stay on their module service and transaction. After commit, the source module
+   journals integration-event facts (Stage 31 Крок 3: Inventory publishes absolute
+   `StockLevelChanged` + `StockMovementRecorded` facts and the order-deduction/return
+   cascade — `ORDER-{orderId}` / `ORD-{orderId}` movements); Analytics projects
+   payload-only through handlers/queue jobs — it never reads a source schema.
 3. Reads are eventually consistent: a GET immediately after a write may briefly return
    the previous projection. Stock adjust/transfer responses carry the committed
    `StockDto`, so `StockManagement` updates the affected row from the POST response
    instead of reloading and racing the projection.
 4. Integration tests configure `Analytics:ProjectionMode=Inline`, which projects inside
-   the write path so POST→GET assertions are deterministic. Production uses the queue
-   plus a safety-net sweep of the movement journal.
+   the write path so POST→GET assertions are deterministic. Production uses the bounded
+   queue plus a safety-net sweep that replays `StockMovementRecorded` journal rows after
+   the movements checkpoint watermark.
 5. `POST /api/analytics/read-models/rebuild` (Admin) rebuilds all or selected projections
-   from source in dependency order; `POST /reconcile` repairs drift, and `GET /status`
-   reports counts, movement lag and the last error. A singleton gate returns 409
-   (`OperationInProgressException`) while a rebuild is already running.
+   by replaying the Stage 23 journal in dependency order (orders: two disjoint passes —
+   commits first, then transitions); `POST /reconcile` compares the latest journal fact
+   per key against the read models and repairs drift; `GET /status` reports counts,
+   checkpoints and the journal backlog. A shared gate returns 409
+   (`OperationInProgressException`) while a rebuild or reconcile is already running.
 
 ### 9. Administer users (Stage 25)
 
@@ -310,12 +344,14 @@ does not follow.
    already-issued token stays valid until it expires; the 60-minute lifetime bounds that
    window.
 
-### 10. Deliver a paid order and fiscalize the payment (Stage 28)
+### 10. Deliver a paid order and fiscalize the payment (Stage 28; mirror via post-commit facts since Stage 31 Крок 4)
 
 **Graph trace:** `CreateShipment` (`DeliveryController`) → `DeliveryService.CreateShipment`
-→ carrier API + `ISalesService.UpdateOrderDeliveryAsync`; `SyncTrackingStatus` → carrier +
-mirror + `UpdateOrderStatusAsync(Shipped)`. Fiscal side: the outbox delivers the committed
-`OrderStatusChangedCommittedEvent` (`NewStatus == Paid`) → Finance `FiscalService`.
+→ carrier API + post-commit `ShipmentSyncedIntegrationEvent` (journalled → bridge
+handlers / bus consumers in Sales); `SyncTrackingStatus` → carrier + `ShipmentSynced`
+fact + `ShipmentDelivered` fact on Delivered. Fiscal side: the outbox delivers the
+committed `OrderStatusChangedCommittedEvent` (`NewStatus == Paid`) → Finance
+`FiscalService`.
 
 1. A `Pending → Paid` transition commits in Sales; the post-commit
    `OrderStatusChangedCommittedEvent` goes through the Stage 23 outbox. Finance's
@@ -326,19 +362,25 @@ mirror + `UpdateOrderStatusAsync(Shipped)`. Fiscal side: the outbox delivers the
    through its own provider; a repeated provider refusal answers 200 with the refreshed
    `Failed` row.
 2. A manager creates the ТТН for the Paid order (`POST /api/delivery/shipments`,
-   Admin/Manager): `DeliveryService` pre-checks the unique `OrderId` (repeat → 409),
-   calls the carrier (failure → `DeliveryApiException` → 502, nothing stored), then in
-   one explicit transaction saves the `Shipment` + first tracking row and mirrors
-   `TrackingNumber`/`ShippingProviderId`/`DeliveryCost`/`DeliveryStatus = Created` onto
-   the order via `ISalesService.UpdateOrderDeliveryAsync`.
+   Admin/Manager): `DeliveryService` resolves the order recipient through the
+   `IOrderReader` contract (missing order → 404), pre-checks the unique `OrderId`
+   (repeat → 409), calls the carrier (failure → `DeliveryApiException` → 502, nothing
+   stored), then saves the `Shipment` + first tracking row and, **after commit**,
+   publishes `ShipmentSyncedIntegrationEvent` (`TrackingNumber`/`ProviderId`/
+   `DeliveryCost`/`DeliveryStatus`). Sales' bridge handlers / bus consumers apply the
+   mirror onto the order (`UpdateOrderDeliveryAsync`); a failed publish is logged as a
+   warning, never a 500. The mirror therefore lags slightly (eventual consistency),
+   while an orphan ТТН stays impossible — the shipment commits first; the `/sync`
+   sweep republishes non-terminal shipments (self-heal).
 3. `POST /api/delivery/shipments/{id}/sync` (or `sync-all`) polls the carrier, appends an
-   append-only `ShipmentTracking` row and refreshes the order mirror. Terminal statuses
-   never regress on a stale poll.
-4. When the carrier reports `Delivered`, the sync calls
-   `ISalesService.UpdateOrderStatusAsync(orderId, Shipped)` best-effort (try/catch + log):
-   a non-Paid order is left alone and the sync still answers 200; the same-status no-op
-   makes repeated Delivered polls harmless. `ShippedAt` is stamped by the Sales
-   transition.
+   append-only `ShipmentTracking` row and publishes the mirror fact. Terminal statuses
+   never regress on a stale poll; the delivery-status string is compared, never enum-
+   parsed (Крок 2 precedent).
+4. When the carrier reports `Delivered`, the sync publishes
+   `ShipmentDeliveredIntegrationEvent` (best-effort, same warn-not-500 rule): Sales'
+   handler transitions the order to `Shipped` — a non-Shippable order is logged and
+   skipped, the sync still answers 200; the same-status no-op makes repeated Delivered
+   polls harmless. `ShippedAt` is stamped by the Sales transition.
 5. The committed `Shipped` transition is delivered back to Delivery by the outbox: its
    listener advances the order's shipment `Created → InTransit` locally — no carrier call,
    no tracking rows (the tracking table stays pure carrier data), so the automatic path
@@ -375,8 +417,10 @@ flowchart TB
 
   subgraph Core["ERP.Core — shared kernel"]
     CORE_DB[("CoreDbContext<br/>core schema<br/>Users · Items · OutboxMessages")]
+    CORE_CAT["CoreCatalogReader<br/>in-process ICatalogReader<br/>(HTTP swap — Stage 32/34)"]
     UA["UserAdminService<br/>activate · block · role"]
     JWT["JWT token service"]
+    CORE_CAT --> CORE_DB
   end
 
   subgraph Inventory["ERP.Modules.Inventory"]
@@ -389,8 +433,10 @@ flowchart TB
 
   subgraph Sales["ERP.Modules.Sales"]
     SALES_SVC["SalesService<br/>orders · status transitions · cancellation<br/>customer quote + snapshot"]
+    SALES_CONS["SalesInvoicePaidConsumer · SalesInvoiceVoidedConsumer<br/>apply Order.PaymentStatus (ADR 0003)<br/>SalesShipmentSyncedConsumer · SalesShipmentDeliveredConsumer<br/>delivery mirror + Shipped transition (Stage 31 Крок 4)"]
     SALES_DB[("SalesDbContext<br/>sales schema<br/>Orders · OrderItems<br/>customer snapshot + totals")]
     SALES_SVC --> SALES_DB
+    SALES_CONS --> SALES_SVC
   end
 
   subgraph CRM["ERP.Modules.CRM"]
@@ -420,11 +466,11 @@ flowchart TB
   end
 
   subgraph Finance["ERP.Modules.Finance"]
-    FIN_SVC["InvoiceService · FiscalService<br/>invoices · transactions · summaries · ПРРО receipts"]
-    FIN_H["Order committed / status handlers<br/>create invoice · observe cancellation<br/>issue fiscal receipt on Paid"]
+    FIN_SVC["InvoiceService · FiscalService<br/>invoices · transactions · summaries · ПРРО receipts<br/>no Sales dependency (Stage 31 Крок 2)"]
+    FIN_H["Order committed / status handlers<br/>create invoice + projection · observe cancellation<br/>issue fiscal receipt on Paid"]
     FIN_PRR["CheckboxFiscalService · VchasnoCasaFiscalService<br/>typed HttpClients (ПРРО APIs)"]
     RATE["CurrencyRateService<br/>+ NbuRateService"]
-    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates · FiscalReceipts")]
+    FIN_DB[("FinanceDbContext<br/>finance schema<br/>Invoices · InvoiceItems<br/>FinancialTransactions · CurrencyRates<br/>FiscalReceipts · CommittedOrders projection")]
     FIN_SVC --> FIN_DB
     FIN_SVC --> FIN_PRR
     FIN_H --> FIN_SVC
@@ -434,9 +480,9 @@ flowchart TB
 
   subgraph Analytics["ERP.Modules.Analytics"]
     AN_Q["Queries<br/>summary · low stock · stocks · movements"]
-    AN_H["Projection handlers<br/>items · warehouses · stock levels<br/>movements · orders"]
-    AN_OP["Rebuild / reconcile / status<br/>Admin operations"]
-    AN_W["ReadModelQueue + workers<br/>projector · safety-net sweep"]
+    AN_H["Payload-only handlers/consumers<br/>items · warehouses · stock levels<br/>movements · orders"]
+    AN_OP["Rebuild / reconcile / status<br/>Admin operations · journal replay"]
+    AN_W["ReadModelQueue + workers<br/>payload projector · watermark sweep"]
     AN_DB[("AnalyticsDbContext<br/>analytics schema<br/>Item · Warehouse · StockLevel<br/>StockMovement · Order read models<br/>ProjectionCheckpoints")]
     AN_Q --> AN_DB
     AN_H --> AN_DB
@@ -466,7 +512,7 @@ flowchart TB
   UA --> CORE_DB
   CTRL -.->|"users, catalog"| CORE_DB
 
-  SALES_SVC -.->|"read catalog prices"| CORE_DB
+  SALES_SVC -.->|"read catalog prices via<br/>ICatalogReader"| CORE_CAT
   SALES_SVC -.->|"ICustomerDirectory<br/>authoritative quote"| CRM_SVC
   SALES_SVC -->|"OrderCreatedEvent / OrderCancelledEvent<br/>inside transaction"| MED
   SALES_SVC -->|"OrderCommittedEvent / OrderCancelledCommittedEvent<br/>OrderStatusChangedCommittedEvent · after commit"| MED
@@ -477,20 +523,19 @@ flowchart TB
   MED --> AN_H
   MED --> DEL_H
 
-  CRM_SVC -.->|"read-only reconcile"| SALES_DB
-  PUR_SVC -.->|"catalog checks"| CORE_DB
-  PUR_SVC -.->|"stock checks"| INV_DB
+  CRM_MET -.->|"reconcile: replay Stage 23 journal<br/>(IIntegrationEventJournal, Крок 4)"| CORE_DB
+  PUR_SVC -.->|"catalog checks via<br/>ICatalogReader"| CORE_CAT
+  PUR_SVC -.->|"stock checks via<br/>IInventoryReader (in-process)"| INV_SVC
 
-  DEL_SVC -->|"ISalesService<br/>order read + delivery mirror"| SALES_SVC
+  DEL_SVC -.->|"order lookup via<br/>IOrderReader"| SALES_SVC
+  DEL_SVC -.->|"ShipmentSynced / ShipmentDelivered<br/>post-commit journal → bridge / consumers (Крок 4)"| SALES_CONS
   DEL_CAR -->|"HTTP"| CARRIERS
   FIN_PRR -->|"HTTP"| PRR
 
-  INV_SVC -.->|"catalog joins<br/>logical ItemId"| CORE_DB
-  FIN_SVC -->|"ISalesService<br/>payment status"| SALES_SVC
-  FIN_SVC -.->|"invoice sync read"| SALES_DB
-  AN_OP -.->|"rebuild / reconcile reads"| CORE_DB
-  AN_OP -.->|"rebuild / reconcile reads"| INV_DB
-  AN_OP -.->|"rebuild / reconcile reads"| SALES_DB
+  INV_SVC -.->|"catalog via<br/>ICatalogReader"| CORE_CAT
+  FIN_SVC -.->|"InvoicePaid / InvoiceVoided<br/>post-commit journal → bus<br/>(Stage 31 Крок 2, ADR 0003)"| SALES_CONS
+  AN_OP -.->|"rebuild / reconcile / status<br/>journal replay (IIntegrationEventJournal)"| CORE_DB
+  AN_W -.->|"sweep: StockMovementRecorded<br/>journal watermark"| CORE_DB
   RATE -->|"HTTP"| NBU
 
   CORE_DB --> PG
@@ -542,6 +587,29 @@ flowchart TB
 - New exception types need a switch arm in that middleware; otherwise they degrade to
   the generic 500 response.
 
+### API versioning and correlation (Stage 31 Крок 6)
+
+- Routes are versioned: controllers declare the canonical `/api/v1/...` and
+  `ApiVersioningMiddleware` rewrites the compatibility alias `/api/...` onto it
+  **before** endpoint routing (an explicit `UseRouting()` in `Program.cs` pins
+  the match-point). The rewrite is segment-boundary safe (`/apiary` is
+  untouched), preserves the query string, leaves non-`/api` paths
+  (`/health`, `/metrics`, `/swagger`) alone, and passes any existing version
+  segment (`^v\d+$`) through — a future `/api/v2` must never be folded into
+  v1. The Angular app, the nginx proxy, `ERP.API.http` and the existing tests
+  stay on the alias during the transition; the Stage 32+ gateway routes by the
+  `/api/v1` prefix, and retiring the alias is deleting the rewrite layer. The
+  «route → future service» map and the fixed error-code contract live in
+  `Docs/Architecture/Api-Route-Ownership.md`.
+- `CorrelationIdMiddleware` accepts a client/gateway-supplied
+  `X-Correlation-Id` (allowlist `^[A-Za-z0-9._-]{1,128}$`; anything else — or
+  absence — gets a fresh GUID), echoes it on the response, pushes it into the
+  logging scope, and parks it in `CorrelationContext` (AsyncLocal, `ERP.Core`);
+  `EventPublisher` stamps it onto `IntegrationEvent.CorrelationId` at the
+  publish boundary (an explicit call-site value always wins; background
+  publishes carry `null`). The dev CORS policy exposes the header for browser
+  JS on `:4200`.
+
 ### Events and transaction boundaries
 
 - `OrderCreatedEvent` and `OrderCancelledEvent` are published **inside** the Sales
@@ -550,22 +618,62 @@ flowchart TB
 - `OrderCommittedEvent`, `OrderCancelledCommittedEvent` and
   `OrderStatusChangedCommittedEvent` are published **after** commit. Finance creates
   invoices from the first two; CRM projects orders, reserves/earns/restores points and
-  recomputes LTV/RFM/tier from the first and third. A handler failure is logged and does
-  not fail the order; invoice generation can be retried with the sync endpoint and CRM
-  can repair its projection with `reconcile`.
+  recomputes LTV/RFM/tier from the first and third. Since Stage 31 Крок 3 Inventory also
+  listens to the first two (fact cascade below); `OrderCancelledCommittedEvent` carries
+  `WarehouseId`/`Items` for the stock return (additive — Finance ignores the new fields).
+  A handler failure is logged and does not fail the order; invoice generation can be
+  retried with the sync endpoint and CRM can repair its projection with `reconcile`.
 - Stage 28 reuses the same post-commit events: Finance's fiscal handler filters
   `OrderStatusChangedCommittedEvent` to `NewStatus == Paid` and issues the ПРРО receipt
   (a provider failure stores a `Failed` row — the order is never blocked, and Admin
   reissue is the repair path), while Delivery's handler advances the order's shipment
   `Created → InTransit` on `Shipped`. Both rethrow unexpected failures so the outbox
   retries; the Admin outbox endpoints are the manual repair path for either.
+- Stage 31 Крок 2 (ADR 0003) adds Finance's first publishes: marking an invoice
+  `Paid`/`Void` journals `InvoicePaidIntegrationEvent`/`InvoiceVoidedIntegrationEvent`
+  **after** the invoice commit (decision D1 — the Stage 23 journal is a separate
+  `CoreDbContext`, not shareable with the invoice transaction), and the Sales
+  consumers apply `Order.PaymentStatus` and republish
+  `PaymentStatusChangedIntegrationEvent`. A journal failure is logged, never a 500 —
+  the invoice state stays the source of truth. The order sync runs only in
+  `Dual`/`Broker` modes (InProcess: journaled, not delivered).
 - `PurchaseOrderReceivedEvent` is published **after** a receipt commits; Inventory posts
   the stock and journal idempotently on `Reference = "PO-{id}"`, and Admin `repost` is
   the repair path.
-- Analytics projection handlers and the stock-movement journal drain run after commit. A
-  projection failure is logged and recorded on the checkpoint's `LastError`; the
-  `read-models` status endpoint exposes it and `reconcile`/`rebuild` are the repair paths.
-  Rebuild never writes a source schema.
+- Stage 31 Крок 3 (decision D3): Inventory journals stock facts **after** the change
+  commits — `StockFactPublisher` (absolute `StockLevelChanged` quantity +
+  `StockMovementRecorded` per movements row, from `InventoryService` adjust/transfer and
+  `StockReceiptService` receipts) and `OrderStockFactsPublisher` (order deduction/return:
+  looks up the `ORDER-{orderId}` / `ORD-{orderId}` movements rows and republishes them as
+  facts, triggered post-commit by the `OrderCommitted`/`OrderCancelledCommitted` handlers
+  and bus consumers; idempotent via the unique `(Reference, ItemId)` index). In `Dual`
+  both halves publish — the facts are idempotent, the journal rows duplicate (documented).
+  The `StockMovementRecorded` contract is activated by Крок 3 and gains a legacy
+  counterpart (`StockMovementRecordedEvent`) through the bridge, so the InProcess/Dual
+  MediatR halves feed the movements projection without a bus.
+- Analytics projections are payload-only since Stage 31 Крок 3: handlers/consumers and
+  the bounded queue project integration-event payloads, and the safety-net sweep replays
+  `StockMovementRecorded` journal rows after the checkpoint watermark. A projection
+  failure is logged and recorded on the checkpoint's `LastError`; the `read-models`
+  status endpoint exposes it (plus the journal backlog) and `reconcile`/`rebuild` —
+  which replay the Stage 23 journal through `IIntegrationEventJournal` — are the repair
+  paths. No Analytics service reads a source schema.
+- Stage 31 Крок 4: Delivery no longer writes to Sales directly — it journals
+  `ShipmentSyncedIntegrationEvent`/`ShipmentDeliveredIntegrationEvent` **after** the
+  shipment commit (publish failure → warning log, never a 500). Sales applies the order
+  delivery mirror in **every** mode through bus consumers plus bridge counterparts
+  (`ShipmentSyncedEvent`/`ShipmentDeliveredEvent` → MediatR handlers, precedent: Крок 3's
+  `StockMovementRecorded`): InProcess/Dual run the bridge half, Dual additionally runs
+  the bus consumers idempotently (absolute field write + same-status no-op), Broker runs
+  consumers. The mirror lags the shipment commit by design; the `/sync` sweep republishes
+  non-terminal shipments (self-heal), and `ShippedAt` stays stamped on Sales'
+  `UpdateOrderStatusAsync` transition path. Error policy: unknown `DeliveryStatus`
+  string → warn+skip (ADR 0004 §4); `KeyNotFoundException` → warn+skip;
+  `InvalidOrderStatusTransition` → info+skip (expected for Pending orders); anything
+  else propagates (retry → DLQ / journal retry). CRM `reconcile` replays the Stage 23
+  journal via `IIntegrationEventJournal` instead of reading `sales."Orders"` — two
+  disjoint passes (committed facts, then status transitions) with a status guard so a
+  committed-only fold never rolls a live-applied `Paid`/`Shipped` back.
 - MediatR notification handlers are discovered only from assemblies registered in
   `ERP.API/Extensions/MediatRExtension.cs`. A new module needs an `AssemblyMarker` and
   registration there.
@@ -576,13 +684,17 @@ flowchart TB
 
 Cross-context side effects are moving from direct MediatR handlers to a
 RabbitMQ/MassTransit bus (`Docs/ADR/0001-rabbitmq-masstransit.md`). The
-migration is deliberately transitional: **all 16 cross-context MediatR
-handlers still run** and the default `Messaging:Mode=InProcess`
+migration is deliberately transitional: **all 20 cross-context MediatR
+handlers still run** (Stage 31 Крок 4 added the two Sales shipment-mirror
+handlers with bridge counterparts) and the default `Messaging:Mode=InProcess`
 (`ERP.API/appsettings.json`) keeps the legacy flow untouched.
 
-- **Projects.** `ERP.Contracts` holds 16 integration-event contracts + a base
-  envelope — immutable records of primitives and own DTOs only, zero
-  project/package references. `ERP.Messaging` is the bus composition root:
+- **Projects.** `ERP.Contracts` holds 18 integration-event contracts (Stage 31
+  Крок 4: +`ShipmentSynced`/`ShipmentDelivered`) plus a base envelope and the
+  three in-process read contracts (`ICatalogReader`/`IOrderReader`/
+  `IInventoryReader`; HTTP swap Stage 32/34) — immutable records of primitives
+  and own DTOs only, zero project/package references. `ERP.Messaging` is the
+  bus composition root:
   `AddErpMessaging` registers MassTransit only when `Messaging:Mode !=
   InProcess` **and** `RabbitMq:Enabled`; the host's `MessagingExtension`
   feeds it the per-context EF outbox scaffolding and the module consumer
@@ -595,12 +707,19 @@ handlers still run** and the default `Messaging:Mode=InProcess`
   `RabbitMq:Enabled` kill switch), `Dual` (MediatR bridge + bus), `Bus` (bus
   only). Bus-level `UseBusOutbox` interception is deferred: MassTransit
   8.5.13 collapses it to one bus context.
-- **Consume side.** 14 MassTransit consumers (`ERP.Modules.*/Consumers/`, one
+- **Consume side.** 19 MassTransit consumers (`ERP.Modules.*/Consumers/`, one
   queue each: `erp-api-<module>-<event>`) mirror the legacy handlers' side
-  effects through shared services. Delivery is at-least-once; idempotency is
-  business-level by natural keys (`Invoices.OrderId` check-first;
-  `StockMovements.Reference = ORD-{orderId}`). MessageId-level inbox dedup is
-  deferred to Stage 33+.
+  effects through shared services (Stage 31 Крок 3: Analytics swapped its
+  `PurchaseOrderReceived` consumer for `StockMovementRecorded` — 1:1 — and
+  Inventory gained `InventoryOrderCommittedConsumer`; Крок 4: Sales gained
+  `SalesShipmentSyncedConsumer`/`SalesShipmentDeliveredConsumer` — the bus
+  half of the delivery mirror) — the two Sales invoice
+  consumers (`SalesInvoicePaidConsumer`/`SalesInvoiceVoidedConsumer`, Stage 31 Крок 2)
+  are the exception: they consume the bus-only `InvoicePaid`/`InvoiceVoided`
+  facts with state-based idempotency (ADR 0003). Delivery is at-least-once;
+  idempotency is business-level by natural keys (`Invoices.OrderId`
+  check-first; `StockMovements.Reference = ORD-{orderId}`). MessageId-level
+  inbox dedup is deferred to Stage 33+.
 - **Retry and DLQ (Крок 7).** Unified schedule `RetryIntervalsMs =
   [100…16000]`, circuit breaker (tracking 10 s / active 10 / trip 50 / reset
   30 s), `ConsumerTimeoutSeconds=30`. Exhausted messages dead-letter to
@@ -609,13 +728,27 @@ handlers still run** and the default `Messaging:Mode=InProcess`
 - **Health.** `/health/ready` includes a RabbitMQ check (broker stop → 503
   Unhealthy; live-verified: messages journaled during the outage were
   delivered exactly once after recovery).
-- **Tests.** The shared integration suite (385 tests) is pinned to
-  `InProcess` (`TestFixture`); 10 broker tests run against a Testcontainers
-  RabbitMQ with per-class `ServiceName` queue isolation.
+- **Tests.** The shared integration suite (444 tests since Stage 31 Крок 6) is
+  pinned to `InProcess` (`TestFixture`, bus disabled — facts flow through the
+  journal → `IntegrationEventBridge` → MediatR handlers); bus-half consumer
+  logic is pinned by in-memory MassTransit harness tests
+  (`ConsumerHarnessSupport` pattern, no broker). 10 broker tests run against a
+  Testcontainers RabbitMQ with per-class `ServiceName` queue isolation.
+- **Architecture rules (Stage 31 Крок 5).** `ERP.ArchitectureTests` pins the
+  boundaries with 96 metadata-only xUnit/NetArchTest tests over the 7 modules +
+  kernel (no host, no Testcontainers, no database; ~1 s — CI runs them as a
+  fail-fast step before the container-backed suite): no module↔module
+  references at assembly or namespace level, module Services never touch a
+  foreign DbContext, `ERP.Contracts` keeps zero project/package references
+  (csproj parsing included), every `*IntegrationEvent` inherits the
+  `IntegrationEvent` envelope, and controllers stay out of the module data
+  layer (scoped — the host exceptions are documented in the test).
 
 The full switchover to `Mode=Broker` — and the removal of the 15
 cross-context handlers (keeping `OrderCreatedEventHandler`) — is deferred to
 **Stage 33** (decision D5, `Docs/plans/2026-12-22-d5-broker-switchover.md`).
+Note: that plan's removal list predates Крок 4 — recount at switchover time,
+since the two new Sales shipment handlers join the cross-context set.
 The in-transaction `OrderCreatedEvent` stock decrement stays on MediatR until
 the Stage 33 reservation saga (see the D1 note above). Dev stabilization runs
 in `Dual` via user-secrets; `InProcess` remains the emergency switch.
@@ -678,8 +811,9 @@ in `Dual` via user-secrets; `InProcess` remains the emergency switch.
   to LF in `.gitattributes` — a Windows checkout would otherwise embed CRLF
   into the build context and break the container entrypoint.
 - CI (`.github/workflows/ci.yml`, push + pull_request → `master`): `build`
-  (dotnet + ng), `test` (dotnet test on a Testcontainers PostgreSQL + ng
-  test), `docker-build` (both images, no registry push). No GitHub secrets —
+  (dotnet + ng), `test` (fast metadata-only `ERP.ArchitectureTests` rules
+  first — Stage 31 Крок 5 — then dotnet test on a Testcontainers PostgreSQL +
+  ng test), `docker-build` (both images, no registry push). No GitHub secrets —
   the tests are self-contained. First real run green: PR #19, run
   #50802541332 (2026-12-21, ~4 min).
 

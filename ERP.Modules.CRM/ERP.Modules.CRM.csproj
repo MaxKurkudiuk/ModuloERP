@@ -22,9 +22,9 @@
     <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
     <!-- Stage 30 (Крок 5): integration event contracts consumed by the module. -->
     <ProjectReference Include="..\ERP.Contracts\ERP.Contracts.csproj" />
-    <!-- Read-only: CRM reconciles metrics against sales.Orders and reuses its
-         OrderStatus enum, but never writes to the sales schema. -->
-    <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
+    <!-- Stage 31 Крок 4: the Sales reference is gone — reconcile replays the
+         Stage 23 journal through IIntegrationEventJournal and the status enum
+         is CRM-owned (CustomerOrderStatus). -->
   </ItemGroup>
 
 </Project>

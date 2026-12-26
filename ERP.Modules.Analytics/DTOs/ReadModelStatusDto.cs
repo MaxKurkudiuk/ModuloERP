@@ -48,11 +48,4 @@ public class ProjectionStatusDto
 
     public DateTime? LastSuccessAt { get; set; }
     public string? LastError { get; set; }
-
-    /// <summary>
-    /// Unprojected source movements for the <c>StockMovements</c> projection
-    /// (max source id minus the checkpoint); <c>null</c> for the others, which
-    /// are keyed by full-row upserts rather than a journal.
-    /// </summary>
-    public int? Lag { get; set; }
 }

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ERP.API.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 [Authorize]
 public class ProfileController(
     CoreDbContext db,

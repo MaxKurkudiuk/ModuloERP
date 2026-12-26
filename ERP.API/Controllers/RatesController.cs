@@ -1,26 +1,19 @@
-using ERP.Modules.Finance.Data;
 using ERP.Modules.Finance.DTOs;
-using ERP.Modules.Finance.Entities;
 using ERP.Modules.Finance.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace ERP.API.Controllers;
 
 [ApiController]
-[Route("api/finance/rates")]
+[Route("api/v1/finance/rates")]
 [Authorize(Roles = "Admin,Manager")]
 public class RatesController(
-    FinanceDbContext financeDbContext,
     ICurrencyRateService currencyRateService,
-    INbuRateService nbuRateService,
     IValidator<RefreshRatesDto> refreshValidator) : ControllerBase
 {
-    private readonly FinanceDbContext _financeDbContext = financeDbContext;
     private readonly ICurrencyRateService _currencyRateService = currencyRateService;
-    private readonly INbuRateService _nbuRateService = nbuRateService;
     private readonly IValidator<RefreshRatesDto> _refreshValidator = refreshValidator;
 
     [HttpGet]
@@ -48,45 +41,12 @@ public class RatesController(
             return ValidationProblem(ModelState);
         }
 
-        var refreshed = 0;
-        var currencies = new[] { "USD", "EUR", "PLN" };
-        var targetDate = request.Date ?? DateTime.UtcNow;
-
-        foreach (var code in currencies)
-        {
-            if (!string.IsNullOrWhiteSpace(request.CurrencyCode) &&
-                request.CurrencyCode.Trim().ToUpperInvariant() != code)
-                continue;
-
-            var rate = await _nbuRateService.GetRateAsync(code, targetDate);
-            if (rate is null)
-                continue;
-
-            // Upsert: update existing or insert.
-            var existing = await _financeDbContext.CurrencyRates
-                .FirstOrDefaultAsync(r => r.CurrencyCode == code && r.EffectiveDate == targetDate);
-
-            if (existing is not null)
-            {
-                existing.Rate = rate.Value;
-                existing.FetchedAt = DateTime.UtcNow;
-            }
-            else
-            {
-                _financeDbContext.CurrencyRates.Add(new CurrencyRate
-                {
-                    CurrencyCode = code,
-                    Rate = rate.Value,
-                    EffectiveDate = targetDate,
-                    Source = "NBU",
-                    FetchedAt = DateTime.UtcNow,
-                });
-            }
-
-            refreshed++;
-        }
-
-        await _financeDbContext.SaveChangesAsync();
+        // Stage 31 Крок 5: the NBU fetch + upsert loop lives in
+        // ICurrencyRateService.RefreshRatesAsync — the controller validates
+        // and delegates; it never touches FinanceDbContext (architecture
+        // rule 5: controllers contain no data-layer logic).
+        var refreshed = await _currencyRateService.RefreshRatesAsync(
+            request.CurrencyCode, request.Date, HttpContext.RequestAborted);
         return Ok(refreshed);
     }
 }

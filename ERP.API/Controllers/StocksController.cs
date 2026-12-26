@@ -5,6 +5,13 @@ using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+// Stage 31 Крок 3: the GET endpoints bind/return the Analytics-owned mirrors
+// (identical JSON/query-string shapes); the write and export endpoints keep
+// the Inventory types. Aliases keep the two namespaces unambiguous (the Core
+// PagedResult<T> is generic, so it is referenced by its full name inline).
+using AnalyticsStockLevelDto = ERP.Modules.Analytics.DTOs.StockLevelDto;
+using AnalyticsStockMovementQuery = ERP.Modules.Analytics.DTOs.StockMovementQuery;
+using AnalyticsStockMovementDto = ERP.Modules.Analytics.DTOs.StockMovementDto;
 
 namespace ERP.API.Controllers;
 
@@ -15,7 +22,7 @@ namespace ERP.API.Controllers;
 /// journal directly so the file always mirrors the stored rows.
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v1/[controller]")]
 [Authorize(Roles = "Admin,Manager,WarehouseWorker")]
 public class StocksController(
     IInventoryService inventory,
@@ -29,18 +36,18 @@ public class StocksController(
     private readonly IValidator<TransferStockDto> _transferValidator = transferValidator;
 
     [HttpGet("{warehouseId:int}")]
-    public async Task<ActionResult<IReadOnlyList<StockDto>>> GetStocks(
+    public async Task<ActionResult<IReadOnlyList<AnalyticsStockLevelDto>>> GetStocks(
         int warehouseId, CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new GetStockLevelsQuery(warehouseId), cancellationToken));
 
     [HttpGet("movements")]
-    public async Task<ActionResult<PagedResult<StockMovementDto>>> GetMovements(
-        [FromQuery] StockMovementQuery query, CancellationToken cancellationToken)
+    public async Task<ActionResult<ERP.Core.DTOs.PagedResult<AnalyticsStockMovementDto>>> GetMovements(
+        [FromQuery] AnalyticsStockMovementQuery query, CancellationToken cancellationToken)
         => Ok(await _mediator.Send(new GetStockMovementsQuery(query), cancellationToken));
 
     /// <summary>
     /// Exports the stock-movement journal as .xlsx or .csv (Stage 27). The
-    /// filters and ordering match GET /api/stocks/movements; paging is ignored
+    /// filters and ordering match GET /api/v1/stocks/movements; paging is ignored
     /// because an export always contains every matching row. Returns 400 when
     /// the format is neither "xlsx" nor "csv".
     /// </summary>

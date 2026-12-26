@@ -1,5 +1,3 @@
-using ERP.Modules.Sales.Entities;
-
 namespace ERP.Modules.CRM.Entities;
 
 /// <summary>
@@ -7,8 +5,10 @@ namespace ERP.Modules.CRM.Entities;
 /// dates needed for LTV/RFM metrics, so CRM never duplicates order lines.
 /// <see cref="OrderId"/> is unique, which makes event handling idempotent.
 /// <para>
-/// Reuses <see cref="ERP.Modules.Sales.Entities.OrderStatus"/> so the status
-/// values can never drift from Sales; the column is stored as a string.
+/// Mirrors the Sales contract status strings through
+/// <see cref="CustomerOrderStatus"/> (Stage 31 Крок 4): the member names are
+/// kept identical, so the stored values can never drift from Sales; the
+/// column is stored as a string.
 /// </para>
 /// </summary>
 public class CustomerOrder
@@ -21,7 +21,7 @@ public class CustomerOrder
 
     public decimal TotalAmount { get; set; } // numeric(14,2)
 
-    public OrderStatus Status { get; set; } = OrderStatus.Pending;
+    public CustomerOrderStatus Status { get; set; } = CustomerOrderStatus.Pending;
 
     public DateTime OrderedAt { get; set; } = DateTime.UtcNow;
 

@@ -1,3 +1,4 @@
+using ERP.Modules.Analytics.Entities;
 using ERP.Modules.Analytics.Options;
 using ERP.Modules.Analytics.Projections;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +9,9 @@ namespace ERP.IntegrationTests;
 
 // Stage 22, Step 4: the projection queue is in-process and has no database
 // dependency, so it is exercised directly instead of through the HTTP host
-// (and without the shared container).
+// (and without the shared container). Since Stage 31 Крок 3 the jobs carry
+// the normalized projection payload (ProjectionData) instead of a source
+// key - the worker projects without touching any source schema.
 public class ReadModelQueueTests
 {
     [Fact]
@@ -16,20 +19,20 @@ public class ReadModelQueueTests
     {
         var queue = CreateQueue(capacity: 2);
 
-        Assert.True(queue.TryEnqueue(new ProjectItemJob(1)));
-        Assert.True(queue.TryEnqueue(new ProjectItemJob(2)));
+        Assert.True(queue.TryEnqueue(ItemJob(1)));
+        Assert.True(queue.TryEnqueue(ItemJob(2)));
         Assert.Equal(2, queue.PendingCount);
 
         // Full: the job is refused (never blocks) instead of being silently
         // dropped by BoundedChannelFullMode.DropWrite, which still returns true.
-        Assert.False(queue.TryEnqueue(new ProjectItemJob(3)));
+        Assert.False(queue.TryEnqueue(ItemJob(3)));
         Assert.Equal(2, queue.PendingCount);
 
         var first = await queue.ReadAsync(CancellationToken.None);
-        Assert.Equal(new ProjectItemJob(1), first);
+        Assert.Equal(ItemJob(1), first);
 
         // Draining one job makes room for the next one.
-        Assert.True(queue.TryEnqueue(new ProjectItemJob(3)));
+        Assert.True(queue.TryEnqueue(ItemJob(3)));
         Assert.Equal(2, queue.PendingCount);
     }
 
@@ -38,13 +41,13 @@ public class ReadModelQueueTests
     {
         var queue = CreateQueue(capacity: 4);
 
-        queue.TryEnqueue(new ProjectItemJob(1));
-        queue.TryEnqueue(new ProjectWarehouseJob(2));
-        queue.TryEnqueue(new ProjectMovementsJob());
+        queue.TryEnqueue(ItemJob(1));
+        queue.TryEnqueue(new ProjectWarehouseJob(Warehouse(2)));
+        queue.TryEnqueue(MovementJob(3));
 
-        Assert.Equal(new ProjectItemJob(1), await queue.ReadAsync(CancellationToken.None));
-        Assert.Equal(new ProjectWarehouseJob(2), await queue.ReadAsync(CancellationToken.None));
-        Assert.Equal(new ProjectMovementsJob(), await queue.ReadAsync(CancellationToken.None));
+        Assert.Equal(ItemJob(1), await queue.ReadAsync(CancellationToken.None));
+        Assert.Equal(new ProjectWarehouseJob(Warehouse(2)), await queue.ReadAsync(CancellationToken.None));
+        Assert.Equal(MovementJob(3), await queue.ReadAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -59,6 +62,26 @@ public class ReadModelQueueTests
             Options.Create(new AnalyticsOptions { QueueCapacity = capacity }),
             new ThrowingScopeFactory(),
             NullLogger<ReadModelQueue>.Instance);
+
+    // Record equality: identically built payload records compare equal, so
+    // the dequeue assertions pin both the order and the carried payload.
+    private static ProjectItemJob ItemJob(int id) =>
+        new(new ItemProjectionData(id, $"SKU-Q-{id}", $"Товар {id}", id * 10m));
+
+    private static WarehouseProjectionData Warehouse(int id) =>
+        new(id, $"WH-Q-{id}", "Тест", Deleted: false);
+
+    private static ProjectMovementJob MovementJob(int id) =>
+        new(new MovementProjectionData(
+            id,
+            StockMovementType.Inbound,
+            id,
+            "Тест",
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            id,
+            id,
+            null,
+            null));
 
     /// <summary>
     /// The degraded mark runs in a fresh scope and swallows its own failures,

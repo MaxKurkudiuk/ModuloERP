@@ -43,6 +43,10 @@ export interface InvoiceDto {
   dueAt: string;
   paidAt?: string;
   createdAt: string;
+  // Stage 31 Крок 2 (ADR 0003): true on the PATCH /status response when the
+  // invoice moved to Paid/Void — the order sync is asynchronous (integration
+  // events), so the UI can show «Синхронізація…». Always false on reads.
+  paymentSyncPending?: boolean;
   items?: InvoiceItemDto[];
 }
 
