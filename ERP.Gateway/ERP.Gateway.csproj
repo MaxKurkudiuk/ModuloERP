@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Stage 32 step 1: the gateway shares the ERP.API user-secrets store
+         (same JwtSettings:Secret/Issuer/Audience) so the existing
+         dotnet user-secrets command for the ERP.API project supplies both
+         processes with no extra setup. -->
+    <UserSecretsId>c6007da1-a134-43b0-afaf-80b4f7ade1c3</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Stage 32 step 1: YARP reverse proxy, JWT bearer validation
+         (defense in depth: downstream services validate again), the built-in
+         ASP.NET Core rate limiter (Microsoft.AspNetCore.RateLimiting ships in
+         the shared framework) and Prometheus /metrics. -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
+    <!-- Transitive via JwtBearer resolves 10.0.2 (NU1903 advisory); ERP.API
+         resolves 10.0.16 through its health-check packages - pin the same
+         fixed line here. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="prometheus-net.AspNetCore" Version="8.2.1" />
+    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
+  </ItemGroup>
+
+</Project>
