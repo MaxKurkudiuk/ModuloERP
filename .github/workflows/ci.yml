@@ -111,5 +111,8 @@ jobs:
       - name: Build gateway image
         run: docker build -f ERP.Gateway/Dockerfile -t moduloerp-gateway:ci .
 
+      - name: Build inventory service image
+        run: docker build -f ERP.Services.Inventory/Dockerfile -t moduloerp-inventory:ci .
+
       - name: Build frontend image
         run: docker build -t moduloerp-frontend:ci erp-frontend

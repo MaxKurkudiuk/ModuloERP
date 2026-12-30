@@ -87,9 +87,9 @@ services:
   # UI at http://localhost:4300 (host `npm start` keeps 4200).
   # Stage 32 (step 1): YARP gateway. Minimal compose wiring only - the full
   # cutover (erp_gateway published on 5010, erp_api internal, nginx -> gateway)
-  # lands in Stage 32 step 5 / Stage 35. Until ERP.Services.Inventory exists
-  # (step 2) both clusters point at the monolith, which still hosts the
-  # Inventory controllers. Scraped by Prometheus (job erp_gateway).
+  # lands in Stage 32 step 5 / Stage 35. The inventory cluster points at the
+  # extracted erp_inventory service (step 2); the monolith cluster keeps the
+  # rest of the API. Scraped by Prometheus (job erp_gateway).
   erp_gateway:
     build:
       context: .
@@ -97,7 +97,7 @@ services:
     container_name: erp_gateway
     environment:
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
-      ReverseProxy__Clusters__inventory__Destinations__d1__Address: "http://erp_api:8080/"
+      ReverseProxy__Clusters__inventory__Destinations__d1__Address: "http://erp_inventory:8080/"
       ReverseProxy__Clusters__monolith__Destinations__d1__Address: "http://erp_api:8080/"
       # Rollback switch (Stage 32 step 1). Env vars are not reloadable: after
       # changing GATEWAY_INVENTORY_ENABLED recreate the container; in host dev
@@ -105,6 +105,31 @@ services:
       Gateway__Routes__inventory__Enabled: ${GATEWAY_INVENTORY_ENABLED:-true}
     depends_on:
       - erp_api
+      - erp_inventory
+
+  # Stage 32 (step 2): extracted Inventory service. Internal-only for now; the
+  # host-run instance listens on 5101 (launchSettings). Transitional database:
+  # erp_inventory is created in step 3, so until then the container reuses the
+  # existing modulo_erp_db inventory schema (override ConnectionStrings__Inventory
+  # after the step-3 migration).
+  erp_inventory:
+    build:
+      context: .
+      dockerfile: ERP.Services.Inventory/Dockerfile
+    container_name: erp_inventory
+    environment:
+      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
+      DatabaseSettings__Password: "erp_secure_password123"
+      JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+      Catalog__BaseUrl: "http://erp_api:8080"
+      RabbitMq__Host: "erp_rabbitmq"
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-erp_dev_password}
+      Messaging__Mode: "Broker"
+    depends_on:
+      erp_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   erp_frontend:
     build:

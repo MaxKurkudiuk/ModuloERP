@@ -11,6 +11,7 @@ COPY ERP.Contracts/ERP.Contracts.csproj ERP.Contracts/
 COPY ERP.Messaging/ERP.Messaging.csproj ERP.Messaging/
 COPY ERP.API/ERP.API.csproj ERP.API/
 COPY ERP.Gateway/ERP.Gateway.csproj ERP.Gateway/
+COPY ERP.Services.Inventory/ERP.Services.Inventory.csproj ERP.Services.Inventory/
 COPY ERP.Modules.Inventory/ERP.Modules.Inventory.csproj ERP.Modules.Inventory/
 COPY ERP.Modules.Sales/ERP.Modules.Sales.csproj ERP.Modules.Sales/
 COPY ERP.Modules.CRM/ERP.Modules.CRM.csproj ERP.Modules.CRM/
