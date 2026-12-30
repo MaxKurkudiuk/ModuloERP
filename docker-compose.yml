@@ -20,6 +20,10 @@ services:
       retries: 10
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Stage 32 Крок 3: idempotent CREATE DATABASE for erp_inventory. Note:
+      # postgres runs init scripts only on an EMPTY pgdata — for an existing
+      # dev volume create the database manually (README / scripts docs).
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
 
   # Stage 30 (Крок 1): RabbitMQ — the external event bus for the Stage
   # 30–38 migration. The bus wiring landed in Крок 3+, but the default
@@ -65,6 +69,9 @@ services:
       # injected separately (DatabaseSettings__Password) — keep in sync with
       # erp_db.POSTGRES_PASSWORD above (dev-only, deliberate non-secret).
       ConnectionStrings__DefaultConnection: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
+      # Stage 32 Крок 3: the monolith's InventoryDbContext reads the dedicated
+      # erp_inventory database (shared with the erp_inventory service below).
+      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
       DatabaseSettings__Password: "erp_secure_password123"
       # Dev fallback — override via JWT_SECRET (or .env) for anything else.
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
@@ -108,17 +115,17 @@ services:
       - erp_inventory
 
   # Stage 32 (step 2): extracted Inventory service. Internal-only for now; the
-  # host-run instance listens on 5101 (launchSettings). Transitional database:
-  # erp_inventory is created in step 3, so until then the container reuses the
-  # existing modulo_erp_db inventory schema (override ConnectionStrings__Inventory
-  # after the step-3 migration).
+  # host-run instance listens on 5101 (launchSettings). Stage 32 (step 3): the
+  # service owns the dedicated erp_inventory database (created by the postgres
+  # init script on fresh volumes; on an existing dev volume create it manually
+  # — see the README "erp_inventory" section).
   erp_inventory:
     build:
       context: .
       dockerfile: ERP.Services.Inventory/Dockerfile
     container_name: erp_inventory
     environment:
-      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
+      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
       DatabaseSettings__Password: "erp_secure_password123"
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
       Catalog__BaseUrl: "http://erp_api:8080"
