@@ -31,6 +31,9 @@
     <ProjectReference Include="..\ERP.API\ERP.API.csproj" />
     <!-- Stage 32 Крок 1: rule that ERP.Gateway has no DbContext/business refs. -->
     <ProjectReference Include="..\ERP.Gateway\ERP.Gateway.csproj" />
+    <!-- Stage 32 Крок 2: rule that the extracted Inventory service references
+         no sibling modules / the API host. -->
+    <ProjectReference Include="..\ERP.Services.Inventory\ERP.Services.Inventory.csproj" />
   </ItemGroup>
 
 </Project>
