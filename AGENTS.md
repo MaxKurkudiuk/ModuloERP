@@ -98,6 +98,14 @@ dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.De
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
+Since Stage 32 Крок 3 the `InventoryDbContext` commands target the dedicated
+`erp_inventory` database (`ConnectionStrings:Inventory`), not `modulo_erp_db`.
+On a fresh compose volume `docker/postgres/init/01-databases.sql` creates the
+database automatically (init scripts run only on an empty `pgdata`); on an
+existing dev volume create it manually first:
+`docker exec erp_postgres_db psql -U erp_admin -d postgres -c "CREATE DATABASE erp_inventory;"`.
+Without the database, `erp_api`/`erp_inventory` crash-loop on startup.
+
 Add migrations with the same project mapping:
 `dotnet ef migrations add <Name> --context <Context> --project <module> --startup-project ERP.API --output-dir Data/Migrations`.
 

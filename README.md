@@ -60,7 +60,8 @@ ModuloERP/
 ├── .github/workflows/ci.yml # CI: build / test / docker-build on push + PR to master (Stage 29)
 ├── prometheus/prometheus.yml # Prometheus scrape config: erp_api / erp_gateway / erp_inventory /metrics + postgres_exporter (Stage 29 + 32)
 ├── grafana/provisioning/    # Auto-provisioned Grafana datasource + «ERP Monitoring» dashboard (Stage 29)
-├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
+├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql, scripts/verify-inventory-migration.sql (Stage 32 Крок 3)
+├── docker/postgres/init/    # 01-databases.sql — idempotent erp_inventory creation (Stage 32 Крок 3)
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
 ```
 
@@ -353,6 +354,17 @@ Since Stage 29 Крок 4 the same command brings up the full dev stack (API on
 `5010`, frontend on `4300`, monitoring — see §7); for the database alone use
 `docker compose up -d erp_db`.
 
+Since Stage 32 Крок 3 the stack also uses a dedicated `erp_inventory` database
+(the extracted Inventory service and, transitively, the monolith's
+`InventoryDbContext`). A fresh volume gets it automatically from
+`docker/postgres/init/01-databases.sql` (mounted read-only; postgres runs init
+scripts only on an **empty** `pgdata`). For an existing dev volume, create it
+manually:
+
+```bash
+docker exec erp_postgres_db psql -U erp_admin -d postgres -c "CREATE DATABASE erp_inventory;"
+```
+
 ### 2. Configure secrets (required)
 
 `appsettings.json` ships a `ConnectionStrings:DefaultConnection` template with an **empty** password and an empty `JwtSettings:Secret`. Do not commit real values — use User Secrets (secret id is already in `ERP.API.csproj`). The host requires `DatabaseSettings:Password` and throws at startup without it; it overwrites the template's password.
@@ -418,13 +430,39 @@ dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.De
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema. The `AddDeliveryIntegrationFields` migration seeds the Nova Poshta / Ukrposhta provider rows (ids 1 and 2).
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` — in the dedicated `erp_inventory` database (`"Warehouses"`, `"Stocks"`, `"StockMovements"`; see below), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema. The `AddDeliveryIntegrationFields` migration seeds the Nova Poshta / Ukrposhta provider rows (ids 1 and 2).
 
 After the first `AnalyticsDbContext` migration on an existing database, populate the read
 side once: `POST /api/analytics/read-models/rebuild` with an Admin token, or set
 `Analytics:AutoBackfill=true` before starting the API (large databases should use the
 manual rebuild). Without it the read endpoints serve empty/incomplete projections even
 though the source schemas are intact.
+
+**Inventory database `erp_inventory` (Stage 32 Крок 3).** The `InventoryDbContext`
+command above now targets the dedicated `erp_inventory` database (the
+`ConnectionStrings:Inventory` template in `ERP.API/appsettings.json`;
+`ERP.Services.Inventory` shares it). The dev-database split was executed and
+verified as follows:
+
+1. Apply the four Inventory migrations to the new database:
+   `dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.Services.Inventory`
+2. Move the data: `pg_dump --data-only` per table in FK order
+   (`Warehouses` → `Stocks` → `StockMovements`) from `modulo_erp_db.inventory`
+   into `erp_inventory`; the MassTransit outbox/inbox rows were left behind (empty).
+3. Advance the identity sequences beyond the copied `max(Id)` (pg_dump `setval`;
+   next value = max + 1 — no manual `RESTART` needed).
+4. Verify with `scripts/verify-inventory-migration.sql` — run the same script
+   against both databases and compare the outputs (counts, max Id, Quantity sums,
+   movement aggregates, sequences):
+   `Get-Content scripts/verify-inventory-migration.sql -Raw | docker exec -i erp_postgres_db psql -U erp_admin -d <db> -tA`
+   for `modulo_erp_db` and `erp_inventory`.
+
+Both processes (monolith + `ERP.Services.Inventory`) share this one database;
+the old `modulo_erp_db.inventory` schema stays in place until Stage 33/38
+(rollback safety) and must stop receiving writes. Day-to-day rollback is the
+gateway flag (`Gateway:Routes:inventory:Enabled=false`); a code-level revert of
+the monolith to `modulo_erp_db.inventory` would require reversing the data copy
+(`erp_inventory` → `modulo_erp_db.inventory`).
 
 ### 4. Run the backend
 
@@ -436,7 +474,7 @@ dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:70
 dotnet run --project ERP.Services.Inventory               # http://localhost:5101 — extracted Inventory service (Stage 32 Крок 2; needs RabbitMQ + bus)
 ```
 
-Since Stage 32 Крок 2 the gateway's `appsettings.Development.json` points the `inventory` cluster at `http://localhost:5101/`. The service requires the integration bus (`Messaging:Mode` ≠ `InProcess` and RabbitMQ running — it fails fast otherwise) and, as a transitional measure until Крок 3, reads the `inventory` schema from `modulo_erp_db` (the dedicated `erp_inventory` database lands in Крок 3). During the transition the monolith and the service both consume the inventory integration events — different queues via `RabbitMq:ServiceName` (`erp-api` vs `erp-inventory`), idempotency via `Reference` natural keys.
+Since Stage 32 Крок 2 the gateway's `appsettings.Development.json` points the `inventory` cluster at `http://localhost:5101/`. The service requires the integration bus (`Messaging:Mode` ≠ `InProcess` and RabbitMQ running — it fails fast otherwise). Since Stage 32 Крок 3 the monolith and the service share the dedicated `erp_inventory` database (steps 1/3 above); both processes still consume the inventory integration events — different queues via `RabbitMq:ServiceName` (`erp-api` vs `erp-inventory`), idempotency via `Reference` natural keys.
 
 - Gateway (http profile): `http://localhost:5001` (health: `/health/live`, `/health/ready`; metrics: `/metrics`)
 - Monolith API: `http://localhost:5100`
@@ -470,9 +508,9 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_gateway + erp_inventory + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
-- **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with host-run services (gateway 5001/7001, monolith 5100/7100). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
+- **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with host-run services (gateway 5001/7001, monolith 5100/7100). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates. Since Stage 32 Крок 3 the monolith's `InventoryDbContext` also reads the dedicated `erp_inventory` database (`ConnectionStrings__Inventory` env).
 - **erp_gateway** (Stage 32 Крок 1) — internal only for now (no host port); the `inventory` cluster points at `erp_inventory:8080` (Stage 32 Крок 2), the `monolith` cluster at `erp_api:8080`. Prometheus scrapes its `/metrics` as job `erp_gateway`; the published-port/nginx cutover is Крок 5 / Stage 35.
-- **erp_inventory** (Stage 32 Крок 2) — the extracted Inventory service, internal only (no host port; host dev runs it directly on `5101`). Runs with `Messaging__Mode=Broker` and `Catalog__BaseUrl=http://erp_api:8080`; transitional: it reuses the `modulo_erp_db` `inventory` schema until Крок 3 creates the dedicated `erp_inventory` database. Prometheus scrapes its `/metrics` as job `erp_inventory`.
+- **erp_inventory** (Stage 32 Крок 2) — the extracted Inventory service, internal only (no host port; host dev runs it directly on `5101`). Runs with `Messaging__Mode=Broker` and `Catalog__BaseUrl=http://erp_api:8080`; since Stage 32 Крок 3 it owns the dedicated `erp_inventory` database (step 1's init script / manual creation for existing volumes). Prometheus scrapes its `/metrics` as job `erp_inventory`.
 - **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_api:8080`, so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
 - **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics`, `erp_gateway:8080/metrics` and `erp_inventory:8080/metrics` (anonymous endpoints) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
 - **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
@@ -603,7 +641,7 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 ## Configuration Notes
 
 - Backend ports: gateway (`ERP.Gateway/Properties/launchSettings.json`) http `5001`, https `7001`; monolith (`ERP.API/Properties/launchSettings.json`) http `5100` (https profile also `https://localhost:7100`); extracted Inventory service (`ERP.Services.Inventory/Properties/launchSettings.json`) `5101` (Stage 32 Крок 2). Frontend `ApiService` targets the gateway (`https://localhost:7001/api`).
-- Extracted Inventory service (Stage 32 Крок 2): shares the `ERP.API` user-secrets store (`JwtSettings:Secret` ≥ 32 bytes, `DatabaseSettings:Password` — fail-fast at startup), needs `ConnectionStrings:Inventory`, `Catalog:BaseUrl` (the monolith, for item names/codes) and the integration bus — `Messaging:Mode` ≠ `InProcess` + `RabbitMq:Enabled` (startup throw otherwise; `RabbitMq:ServiceName=erp-inventory` keeps its queues distinct from the monolith's `erp-api`). Host Development reads the `inventory` schema from `modulo_erp_db` until Крок 3 creates `erp_inventory`.
+- Extracted Inventory service (Stage 32 Крок 2): shares the `ERP.API` user-secrets store (`JwtSettings:Secret` ≥ 32 bytes, `DatabaseSettings:Password` — fail-fast at startup), needs `ConnectionStrings:Inventory`, `Catalog:BaseUrl` (the monolith, for item names/codes) and the integration bus — `Messaging:Mode` ≠ `InProcess` + `RabbitMq:Enabled` (startup throw otherwise; `RabbitMq:ServiceName=erp-inventory` keeps its queues distinct from the monolith's `erp-api`). Since Stage 32 Крок 3 the monolith and the service share the dedicated `erp_inventory` database (`ConnectionStrings:Inventory`, fail-fast in `DbContextExtension`); the old `modulo_erp_db.inventory` schema stays until Stage 33/38 (rollback safety) and must stop receiving writes.
 - DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.
