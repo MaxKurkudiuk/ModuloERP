@@ -16,9 +16,17 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   `ERP.ArchitectureTests/GatewayBoundaryTests.cs`). Routing/auth/correlation/CORS/rate
   limits live in `Program.cs` + `appsettings.json`; rollback switch
   `Gateway:Routes:inventory:Enabled` is applied by `InventoryRouteRollbackFilter`.
-  `appsettings.Development.json` temporarily points the inventory cluster at the
-  monolith (`http://localhost:5100/`) until `ERP.Services.Inventory` lands in Крок 2.
   Tests are `ERP.Gateway.Tests` (in-process, no Docker).
+- `ERP.Services.Inventory` — the extracted Inventory web service (Stage 32 Крок 2),
+  host dev on `5101` (compose-internal `8080`). References only
+  `ERP.Modules.Inventory`/`ERP.Contracts`/`ERP.Messaging` (no `CoreDbContext`, no
+  sibling modules — enforced by `ERP.ArchitectureTests/InventoryServiceBoundaryTests.cs`).
+  Shares the module DI composition point `AddInventoryModule()` with the monolith,
+  owns its stock reads (`StockReadService`) and publishes integration facts through
+  the MassTransit bus outbox on `InventoryDbContext` (`BusEventPublisher` flushes
+  `SaveChangesAsync` after publish). The bus is mandatory (`Messaging:Mode !=
+  InProcess` + `RabbitMq:Enabled`); until Крок 3 it reuses the `modulo_erp_db`
+  inventory schema.
 - `ERP.Core` — shared kernel: `CoreDbContext` (`core` schema: users + catalog
   `Items`), JWT, shared MediatR events/behaviors, DTOs, exceptions.
 - `ERP.Contracts` — integration-event contracts (Stage 30): immutable records of
@@ -96,14 +104,16 @@ Add migrations with the same project mapping:
 ```bash
 dotnet run --project ERP.API --launch-profile https       # host dev monolith: http://localhost:5100 (https profile also https://localhost:7100)
 dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001 (frontend target)
+dotnet run --project ERP.Services.Inventory               # extracted Inventory service: http://localhost:5101 (Stage 32 Крок 2; needs RabbitMQ + bus)
 cd erp-frontend && npm ci && npm start                    # http://localhost:4200
 ```
 
 `ApiService` reads the runtime API base from `window.__ERP_API_URL__` (`public/config.js`,
 rewritten at container start from `ERP_API_URL` — Stage 29 Крок 4) and falls back to the
 hard-coded `https://localhost:7001/api`; API CORS only allows `http://localhost:4200` —
-for the host dev workflow run gateway's `https` profile (and the monolith on `http://localhost:5100` for
-the gateway cluster) or the UI requests fail. The
+for the host dev workflow run gateway's `https` profile (the monolith on `http://localhost:5100`
+for the gateway monolith cluster and `ERP.Services.Inventory` on `http://localhost:5101` for
+the inventory cluster) or the UI requests fail. The
 containerized UI (`:4300`) talks same-origin `/api` through its nginx proxy, so CORS never
 applies there.
 
