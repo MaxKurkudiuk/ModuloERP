@@ -36,8 +36,16 @@ if (string.IsNullOrEmpty(dbPassword))
 
 // The extracted service owns the Inventory connection only (erp_inventory);
 // CoreDbContext and the other module contexts are deliberately not registered.
-var connectionString = new NpgsqlConnectionStringBuilder(
-    builder.Configuration.GetConnectionString("Inventory"))
+// NpgsqlConnectionStringBuilder(null) does NOT throw — it yields silent
+// defaults — so the key is fail-fast checked like the secrets above.
+var inventoryTemplate = builder.Configuration.GetConnectionString("Inventory");
+if (string.IsNullOrWhiteSpace(inventoryTemplate))
+{
+    throw new InvalidOperationException(
+        "'ConnectionStrings:Inventory' is not configured.");
+}
+
+var connectionString = new NpgsqlConnectionStringBuilder(inventoryTemplate)
 {
     Password = dbPassword,
 }.ConnectionString;

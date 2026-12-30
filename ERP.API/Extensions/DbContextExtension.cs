@@ -30,8 +30,27 @@ public static class DbContextExtension
             Password = dbPassword
         }.ConnectionString;
 
+        // Stage 32 Крок 3: the monolith's InventoryDbContext points at the
+        // dedicated erp_inventory database (the same one ERP.Services.Inventory
+        // owns) — both processes share one DB/schema; no two databases. The
+        // registration itself is removed after Stage 33/38, when the monolith
+        // stops serving Inventory. IsNullOrWhiteSpace (not ?? throw): a
+        // present-but-empty value would otherwise reach NpgsqlConnectionStringBuilder,
+        // which silently yields defaults instead of failing.
+        var inventoryTemplate = builder.Configuration.GetConnectionString("Inventory");
+        if (string.IsNullOrWhiteSpace(inventoryTemplate))
+        {
+            throw new InvalidOperationException(
+                "'ConnectionStrings:Inventory' is not configured.");
+        }
+
+        var inventoryConnectionString = new NpgsqlConnectionStringBuilder(inventoryTemplate)
+        {
+            Password = dbPassword
+        }.ConnectionString;
+
         builder.Services.AddDbContext<CoreDbContext>(options => options.UseNpgsql(connectionString));
-        builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connectionString));
+        builder.Services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(inventoryConnectionString));
         builder.Services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddDbContext<CrmDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddDbContext<FinanceDbContext>(options => options.UseNpgsql(connectionString));
