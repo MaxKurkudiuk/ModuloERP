@@ -16,6 +16,13 @@ scrape_configs:
         labels:
           app: erp_api
 
+  - job_name: erp_gateway
+    static_configs:
+      - targets:
+          - erp_gateway:8080
+        labels:
+          app: erp_gateway
+
   - job_name: postgres
     static_configs:
       - targets:

@@ -85,6 +85,27 @@ services:
   # Stage 29 (Крок 4): containerized frontend — nginx serves the built SPA
   # and reverse-proxies /api to erp_api (same-origin: no CORS involved).
   # UI at http://localhost:4300 (host `npm start` keeps 4200).
+  # Stage 32 (step 1): YARP gateway. Minimal compose wiring only - the full
+  # cutover (erp_gateway published on 5010, erp_api internal, nginx -> gateway)
+  # lands in Stage 32 step 5 / Stage 35. Until ERP.Services.Inventory exists
+  # (step 2) both clusters point at the monolith, which still hosts the
+  # Inventory controllers. Scraped by Prometheus (job erp_gateway).
+  erp_gateway:
+    build:
+      context: .
+      dockerfile: ERP.Gateway/Dockerfile
+    container_name: erp_gateway
+    environment:
+      JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+      ReverseProxy__Clusters__inventory__Destinations__d1__Address: "http://erp_api:8080/"
+      ReverseProxy__Clusters__monolith__Destinations__d1__Address: "http://erp_api:8080/"
+      # Rollback switch (Stage 32 step 1). Env vars are not reloadable: after
+      # changing GATEWAY_INVENTORY_ENABLED recreate the container; in host dev
+      # the appsettings.json file reloads live.
+      Gateway__Routes__inventory__Enabled: ${GATEWAY_INVENTORY_ENABLED:-true}
+    depends_on:
+      - erp_api
+
   erp_frontend:
     build:
       context: erp-frontend

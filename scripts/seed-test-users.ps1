@@ -15,8 +15,10 @@
         0 = Admin, 1 = Manager, 2 = WarehouseWorker.
 
 .NOTES
-    Prerequisites: API running (dotnet run --project ERP.API) and the Core
-    migration applied (dotnet ef database update --context CoreDbContext ...).
+    Prerequisites: gateway running (dotnet run --project ERP.Gateway, default
+    BaseUrl http://localhost:5001) or pass -BaseUrl http://localhost:5100 for
+    the monolith directly, plus the API running (dotnet run --project ERP.API)
+    and the Core migration applied (dotnet ef database update --context CoreDbContext ...).
 
     Run from repo root:
         powershell -ExecutionPolicy Bypass -File scripts/seed-test-users.ps1
