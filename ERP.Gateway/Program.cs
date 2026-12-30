@@ -71,12 +71,12 @@ builder.Services.AddReverseProxy()
     });
 
 // JWT: the gateway is the first validation hop; downstream services validate
-// the same token again (defense in depth). The token keeps its short claim
-// names (MapInboundClaims=false), so role checks look at "role".
+// the same token again (defense in depth). ERP.API issues standard claim
+// types (ClaimTypes.Role / ClaimTypes.Name), so the gateway keeps the default
+// inbound claim mapping — [Authorize(Roles = ...)] then matches those tokens.
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -86,8 +86,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidIssuer = builder.Configuration["JwtSettings:Issuer"],
             ValidAudience = builder.Configuration["JwtSettings:Audience"],
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
-            RoleClaimType = "role",
-            NameClaimType = "unique_name",
         };
         options.Events = new JwtBearerEvents
         {
@@ -267,7 +265,9 @@ static string ResolveClientPartitionKey(HttpContext context)
 {
     if (context.User.Identity?.IsAuthenticated == true)
     {
-        var subject = context.User.FindFirst("sub")?.Value
+        // Default inbound claim mapping turns "sub" into ClaimTypes.NameIdentifier.
+        var subject = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? context.User.FindFirst("sub")?.Value
             ?? context.User.Identity.Name
             ?? "unknown";
         return "user:" + subject;

@@ -23,8 +23,10 @@ internal static class TestTokens
         {
             new Claim(JwtRegisteredClaimNames.Sub, subject),
             new Claim(JwtRegisteredClaimNames.Email, "gateway-test@example.com"),
-            new Claim("unique_name", "Gateway Test User"),
-            new Claim("role", role),
+            // ERP.API issues standard claim types; the gateway keeps the
+            // default inbound claim mapping, so role checks must use them too.
+            new Claim(System.Security.Claims.ClaimTypes.Name, "Gateway Test User"),
+            new Claim(System.Security.Claims.ClaimTypes.Role, role),
         };
 
         var credentials = new SigningCredentials(
@@ -53,7 +55,7 @@ internal static class TestTokens
         var header = Base64Url("{\"alg\":\"none\",\"typ\":\"JWT\"}");
         var expires = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
         var payload = Base64Url(
-            $"{{\"sub\":\"42\",\"role\":\"{role}\",\"iss\":\"{Issuer}\",\"aud\":\"{Audience}\",\"exp\":{expires}}}");
+            $"{{\"sub\":\"42\",\"{System.Security.Claims.ClaimTypes.Role}\":\"{role}\",\"iss\":\"{Issuer}\",\"aud\":\"{Audience}\",\"exp\":{expires}}}");
         return $"{header}.{payload}.";
     }
 }
