@@ -426,12 +426,18 @@ though the source schemas are intact.
 
 ### 4. Run the backend
 
+Run the monolith and the YARP gateway (Stage 32 Крок 1). The gateway is the frontend entry point on `7001/5001` and proxies to the monolith on `http://localhost:5100`.
+
 ```bash
-dotnet run --project ERP.API --launch-profile https
+dotnet run --project ERP.API --launch-profile https       # http://localhost:5100 (+ https://localhost:7100)
+dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001
 ```
 
-- API (http profile): `http://localhost:5001`
-- Swagger: `http://localhost:5001/swagger` (paste JWT via the Authorize button; `Bearer ` prefix is added automatically)
+Until the Inventory service is extracted (Stage 32 Крок 2), the gateway's `appsettings.Development.json` also points its `inventory` cluster at the monolith (`http://localhost:5100/`), so every existing API works through the gateway; the extracted service will listen on `5101`.
+
+- Gateway (http profile): `http://localhost:5001` (health: `/health/live`, `/health/ready`; metrics: `/metrics`)
+- Monolith API: `http://localhost:5100`
+- Swagger: `http://localhost:5100/swagger` (paste JWT via the Authorize button; `Bearer ` prefix is added automatically)
 
 ### 5. Run the frontend
 
@@ -448,6 +454,7 @@ Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`
 ```bash
 # Backend (stop a running ERP.API first — it locks DLLs and breaks the build)
 dotnet test ERP.ArchitectureTests   # fast metadata-only architecture rules — no Docker needed (Stage 31 Крок 5)
+dotnet test ERP.Gateway.Tests       # gateway routing/auth/health — in-process, no Docker (Stage 32 Крок 1)
 dotnet test ERP.IntegrationTests
 # Frontend
 cd erp-frontend && npx ng test --watch=false && npx ng build
@@ -456,10 +463,11 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 ### 7. Containerized stack & monitoring (Stage 29 + 30)
 
 ```bash
-docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_gateway + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
-- **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with a host-run API (5001/7001). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
+- **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with host-run services (gateway 5001/7001, monolith 5100/7100). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
+- **erp_gateway** (Stage 32 Крок 1) — internal only for now (no host port); both YARP clusters point at `erp_api:8080` until the Inventory service is extracted (Крок 2). Prometheus scrapes its `/metrics` as job `erp_gateway`; the published-port/nginx cutover is Крок 5 / Stage 35.
 - **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_api:8080`, so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
 - **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics` (anonymous endpoint) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
 - **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
@@ -468,7 +476,7 @@ docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_pr
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
 
-`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (the fast metadata-only `ERP.ArchitectureTests` rules run first — Stage 31 Крок 5 — then `dotnet test`, where the integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (both images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
+`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (the fast metadata-only `ERP.ArchitectureTests` rules run first — Stage 31 Крок 5 — then `dotnet test`, where the integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (API, gateway, and frontend images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
 
 ## API Reference
 
@@ -589,7 +597,7 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 
 ## Configuration Notes
 
-- Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
+- Backend ports: gateway (`ERP.Gateway/Properties/launchSettings.json`) http `5001`, https `7001`; monolith (`ERP.API/Properties/launchSettings.json`) http `5100` (https profile also `https://localhost:7100`). Frontend `ApiService` targets the gateway (`https://localhost:7001/api`). The extracted Inventory service (Stage 32 Крок 2) will listen on `5101`.
 - DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.

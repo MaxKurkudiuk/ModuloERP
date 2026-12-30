@@ -426,12 +426,18 @@ dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.An
 
 ### 4. Запуск бекенду
 
+Запустіть моноліт і YARP-шлюз (Stage 32 Крок 1). Шлюз є точкою входу для фронтенду на `7001/5001` і проксує запити до моноліту на `http://localhost:5100`.
+
 ```bash
-dotnet run --project ERP.API --launch-profile https
+dotnet run --project ERP.API --launch-profile https       # http://localhost:5100 (+ https://localhost:7100)
+dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001
 ```
 
-- API (http-профіль): `http://localhost:5001`
-- Swagger: `http://localhost:5001/swagger` (вставте JWT через кнопку Authorize; префікс `Bearer ` додається автоматично)
+Доки Inventory-сервіс не винесено (Stage 32 Крок 2), `appsettings.Development.json` шлюза також напряє кластер `inventory` на моноліт (`http://localhost:5100/`), тож усі наявні API працюють через шлюз; винесений сервіс слухатиме `5101`.
+
+- Шлюз (http-профіль): `http://localhost:5001` (health: `/health/live`, `/health/ready`; metrics: `/metrics`)
+- API моноліту: `http://localhost:5100`
+- Swagger: `http://localhost:5100/swagger` (вставте JWT через кнопку Authorize; префікс `Bearer ` додається автоматично)
 
 ### 5. Запуск фронтенду
 
@@ -448,6 +454,7 @@ npm start   # ng serve → http://localhost:4200
 ```bash
 # Бекенд (спершу зупиніть запущений ERP.API — він блокує DLL і ламає збірку)
 dotnet test ERP.ArchitectureTests   # швидкі metadata-only архітектурні правила — без Docker (Stage 31 Крок 5)
+dotnet test ERP.Gateway.Tests       # routing/auth/health шлюзу — in-process, без Docker (Stage 32 Крок 1)
 dotnet test ERP.IntegrationTests
 # Фронтенд
 cd erp-frontend && npx ng test --watch=false && npx ng build
@@ -456,10 +463,11 @@ cd erp-frontend && npx ng test --watch=false && npx ng build
 ### 7. Контейнеризований стек і моніторинг (Stage 29 + 30)
 
 ```bash
-docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_gateway + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
-- **erp_api** — `http://localhost:5010`: контейнер API (кореневий `Dockerfile`, multi-stage SDK → `aspnet:10.0`). Виділений хост-порт `5010` не конфліктує з host-запуском API (5001/7001). Секрети надходять із змінних середовища compose: `DatabaseSettings__Password` (literal, синхронізований з `erp_db`) і `JwtSettings__Secret` через `JWT_SECRET` (з dev-фолбеком). База має вже бути мігрована (крок 3) — контейнер очікує існуючу схему і ніколи не мігрує автоматично.
+- **erp_api** — `http://localhost:5010`: контейнер API (кореневий `Dockerfile`, multi-stage SDK → `aspnet:10.0`). Виділений хост-порт `5010` не конфліктує з host-запусками (шлюз 5001/7001, моноліт 5100/7100). Секрети надходять із змінних середовища compose: `DatabaseSettings__Password` (literal, синхронізований з `erp_db`) і `JwtSettings__Secret` через `JWT_SECRET` (з dev-фолбеком). База має вже бути мігрована (крок 3) — контейнер очікує існуючу схему і ніколи не мігрує автоматично.
+- **erp_gateway** (Stage 32 Крок 1) — поки лише internal (без host-порту); обидва YARP-кластери вказують на `erp_api:8080`, доки не винесено Inventory-сервіс (Крок 2). Prometheus скрапить його `/metrics` як job `erp_gateway`; публікація порту й перемикання nginx — Крок 5 / Stage 35.
 - **erp_frontend** — `http://localhost:4300`: nginx, що віддає зібраний SPA (history-fallback Angular) із same-origin reverse-proxy `/api` → `erp_api:8080`, тож CORS ніколи не задіяний. Runtime-базу API ін'єктується у `config.js` із `ERP_API_URL=/api` на старті контейнера; host-запуск `npm start` лишає `4200`.
 - **Prometheus** — `http://localhost:9090`: скрапить `erp_api:8080/metrics` (анонімний ендпоінт) мережею compose та PostgreSQL через `postgres_exporter` (внутрішній порт `9187`, без публікації на хост). Конфігурація збору: `prometheus/prometheus.yml`, інтервал 15 с.
 - **Grafana** — `http://localhost:3000`: вхід `admin` / `erp_grafana_dev` (dev-фолбек — перевизначте змінною середовища `GRAFANA_ADMIN_PASSWORD` або файлом `.env`; реєстрація вимкнена). Джерело даних Prometheus і дашборд «ERP Monitoring» (HTTP-трафік, runtime .NET, PostgreSQL) provisioning-яться автоматично з `grafana/provisioning/`.
@@ -468,7 +476,7 @@ docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_pr
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
 
-`.github/workflows/ci.yml` виконується на push і pull_request до `master` (дефолтна гілка репозиторію): `build` (`dotnet build` + `ng build`), `test` (швидкі metadata-only правила `ERP.ArchitectureTests` йдуть першими — Stage 31 Крок 5 — потім `dotnet test`, де інтеграційні тести піднімають власний PostgreSQL через Testcontainers — і `ng test`), та `docker-build` (обидва образи, лише збірка — без пушу в registry). Секрети GitHub не потрібні: тести автономні, а dev-фолбеки compose (пароль БД, `JWT_SECRET`, адмін Grafana) — свідомі не-секрети.
+`.github/workflows/ci.yml` виконується на push і pull_request до `master` (дефолтна гілка репозиторію): `build` (`dotnet build` + `ng build`), `test` (швидкі metadata-only правила `ERP.ArchitectureTests` йдуть першими — Stage 31 Крок 5 — потім `dotnet test`, де інтеграційні тести піднімають власний PostgreSQL через Testcontainers — і `ng test`), та `docker-build` (образи API, gateway і frontend, лише збірка — без пушу в registry). Секрети GitHub не потрібні: тести автономні, а dev-фолбеки compose (пароль БД, `JWT_SECRET`, адмін Grafana) — свідомі не-секрети.
 
 ## Довідник API
 
@@ -585,7 +593,7 @@ docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_pr
 
 ## Примітки щодо конфігурації
 
-- Порти бекенду (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Фронтенд `ApiService` використовує https-профіль (`https://localhost:7001/api`).
+- Порти бекенду: шлюз (`ERP.Gateway/Properties/launchSettings.json`) http `5001`, https `7001`; моноліт (`ERP.API/Properties/launchSettings.json`) http `5100` (https-профіль також `https://localhost:7100`). Фронтенд `ApiService` звертається до шлюзу (`https://localhost:7001/api`). Винесений Inventory-сервіс (Stage 32 Крок 2) слухатиме `5101`.
 - DI організовано через методи-розширення (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + глобальний `ExceptionHandlingMiddleware` (мапить `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Сторона читання Analytics (Етап 22): `Analytics:ProjectionMode` — це `Background` (обмежена черга + `ReadModelProjectionWorker` + сканування журналу `MovementPollSeconds`) або `Inline` (проєкція на шляху запиту; використовується в тестах). `Analytics:AutoBackfill` перебудовує неініціалізовані проєкції під час старту і типово `false`. `Analytics:RebuildBatchSize` (500) задає розмір сторінки перебудови. Rebuild утримує singleton-шлюз і повертає 409, поки виконується інший.
 - Потік подій Purchasing: `PurchaseOrderReceivedEvent` публікується **після** фіксації надходження, тож збій Inventory логується, а не повертається — `POST /api/purchasing/orders/{id}/repost` (Admin) є шляхом відновлення, а `StockMovement.Reference = "PO-{id}"` разом із фільтрованим унікальним індексом `(Reference, ItemId)` роблять повторні проведення ідемпотентними. Фоновий воркер автопоповнення зареєстрований, але нічого не робить, якщо `Purchasing:AutoReorderEnabled` не `true`.

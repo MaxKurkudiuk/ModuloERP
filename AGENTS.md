@@ -11,6 +11,14 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   assemblies there. Domain exceptions are mapped to HTTP in
   `ERP.API/Middleware/ExceptionHandlingMiddleware.cs` (add a switch arm for a new
   exception type).
+- `ERP.Gateway` — YARP reverse proxy (Stage 32 Крок 1), the host-dev entry point on
+  `7001/5001`; no `ProjectReference`/DbContext/business logic (enforced by
+  `ERP.ArchitectureTests/GatewayBoundaryTests.cs`). Routing/auth/correlation/CORS/rate
+  limits live in `Program.cs` + `appsettings.json`; rollback switch
+  `Gateway:Routes:inventory:Enabled` is applied by `InventoryRouteRollbackFilter`.
+  `appsettings.Development.json` temporarily points the inventory cluster at the
+  monolith (`http://localhost:5100/`) until `ERP.Services.Inventory` lands in Крок 2.
+  Tests are `ERP.Gateway.Tests` (in-process, no Docker).
 - `ERP.Core` — shared kernel: `CoreDbContext` (`core` schema: users + catalog
   `Items`), JWT, shared MediatR events/behaviors, DTOs, exceptions.
 - `ERP.Contracts` — integration-event contracts (Stage 30): immutable records of
@@ -86,14 +94,16 @@ Add migrations with the same project mapping:
 `dotnet ef migrations add <Name> --context <Context> --project <module> --startup-project ERP.API --output-dir Data/Migrations`.
 
 ```bash
-dotnet run --project ERP.API --launch-profile https   # https://localhost:7001, http://localhost:5001
-cd erp-frontend && npm ci && npm start                # http://localhost:4200
+dotnet run --project ERP.API --launch-profile https       # host dev monolith: http://localhost:5100 (https profile also https://localhost:7100)
+dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001 (frontend target)
+cd erp-frontend && npm ci && npm start                    # http://localhost:4200
 ```
 
 `ApiService` reads the runtime API base from `window.__ERP_API_URL__` (`public/config.js`,
 rewritten at container start from `ERP_API_URL` — Stage 29 Крок 4) and falls back to the
 hard-coded `https://localhost:7001/api`; API CORS only allows `http://localhost:4200` —
-for the host dev workflow run the backend's `https` profile or the UI requests fail. The
+for the host dev workflow run gateway's `https` profile (and the monolith on `http://localhost:5100` for
+the gateway cluster) or the UI requests fail. The
 containerized UI (`:4300`) talks same-origin `/api` through its nginx proxy, so CORS never
 applies there.
 

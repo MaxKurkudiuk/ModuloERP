@@ -1,4 +1,10 @@
+# Stage 32 Крок 1: the gateway (http://localhost:5001) proxies /api/... to the
+# monolith, so the /api/... examples below go through the gateway
+# (@ERP.API_HostAddress). The monolith itself listens on
+# http://localhost:5100 (Swagger: http://localhost:5100/swagger); endpoints the
+# gateway does NOT proxy (its own /health*, /metrics) use @MonolithHostAddress.
 @ERP.API_HostAddress = http://localhost:5001
+@MonolithHostAddress = http://localhost:5100
 # Stage 31 Крок 6: canonical routes are /api/v1/... — the examples below use
 # the compatibility alias /api/..., which ApiVersioningMiddleware rewrites to
 # /api/v1/... before routing, so they keep working unchanged during the
@@ -584,6 +590,9 @@ Authorization: Bearer {{token}}
 }
 
 ### --- Health checks (Stage 29, Крок 1) ---
+# Monolith-only endpoints: the gateway does NOT proxy /health* (its own
+# anonymous /health/live, /health/ready and /metrics are separate), so these
+# requests hit the monolith directly (@MonolithHostAddress).
 # Admin/Manager only: anonymous -> 401, WarehouseWorker -> 403. Use the Admin
 # token from "Login Admin" above. /health runs every check (api + db),
 # /health/ready only the database check, /health/live checks nothing (process
@@ -591,20 +600,21 @@ Authorization: Bearer {{token}}
 # PostgreSQL are up.
 
 ### Overall status (api + database)
-GET {{ERP.API_HostAddress}}/health
+GET {{MonolithHostAddress}}/health
 Authorization: Bearer {{token}}
 
 ### Readiness (database reachable)
-GET {{ERP.API_HostAddress}}/health/ready
+GET {{MonolithHostAddress}}/health/ready
 Authorization: Bearer {{token}}
 
 ### Liveness (process answers)
-GET {{ERP.API_HostAddress}}/health/live
+GET {{MonolithHostAddress}}/health/live
 Authorization: Bearer {{token}}
 
 ### --- Metrics (Stage 29, Крок 2) ---
-# Prometheus scraping endpoint — ANONYMOUS by decision: the scraper cannot
+# Monolith Prometheus scraping endpoint — ANONYMOUS by decision: the scraper cannot
 # authenticate (the JWT is short-lived) and the metrics carry no secrets.
+# Not proxied by the gateway (the gateway exposes its own /metrics separately).
 # Answers text/plain in the Prometheus exposition format: HTTP request
 # families (http_requests_received_total, http_requests_in_progress,
 # http_request_duration_seconds), .NET runtime families
@@ -612,4 +622,4 @@ Authorization: Bearer {{token}}
 # pool), plus EF Core and Npgsql meters. No Authorization header needed.
 
 ### Scrape metrics
-GET {{ERP.API_HostAddress}}/metrics
+GET {{MonolithHostAddress}}/metrics
