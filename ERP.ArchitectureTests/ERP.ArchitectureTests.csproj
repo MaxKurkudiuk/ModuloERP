@@ -29,6 +29,8 @@
          assemblies it analyses. Production code never references this
          project, and the container image does not include it. -->
     <ProjectReference Include="..\ERP.API\ERP.API.csproj" />
+    <!-- Stage 32 Крок 1: rule that ERP.Gateway has no DbContext/business refs. -->
+    <ProjectReference Include="..\ERP.Gateway\ERP.Gateway.csproj" />
   </ItemGroup>
 
 </Project>
