@@ -1,9 +1,11 @@
 # Context Map — ModuloERP
 
-**Status:** Stage 32 Крок 4 (2026-12-31). Living document — update after each
-decoupling step (Крок 2–5) and as the Stage 32 service split progresses.
+**Status:** Stage 32 Крок 5 + final docs block (2026-12-31). Living document —
+update after each decoupling step (Крок 2–5) and as the Stage 32 service split
+progresses.
 **Related:** `Docs/ADR/0001-rabbitmq-masstransit.md`, `0002-database-per-service.md`,
 `0003-eventual-consistency-payment-status.md`, `0004-contracts-versioning.md`,
+`0005-yarp-gateway.md`, `0006-inventory-extraction.md`,
 `Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md`,
 `Docs/Stages/Stage 32_Api-Gateway-Inventory-Extraction-Plan.md`, `ARCHITECTURE.md`.
 
@@ -19,7 +21,7 @@ the guard the Крок 5 architecture tests enforce.
 | Context | Schema | Responsibility | Owned tables | Published events | Consumed events |
 |---|---|---|---|---|---|
 | **Core / Identity** | `core` | Users, JWT auth/roles, product catalog (exposed via the `ICatalogReader` read contract — in-process `CoreCatalogReader` since Stage 31 Крок 4), shared kernel (outbox journal, `IEventPublisher`, legacy MediatR events) | `Users`, `Items`, `OutboxMessages` | `ItemChanged` | — |
-| **Inventory** | `inventory` | Warehouses, stock levels, stock movements (receipt, write-off, return); post-commit stock-fact cascade (Stage 31 Крок 3) | `Warehouses`, `Stocks`, `StockMovements` | `WarehouseChanged`, `StockLevelChanged`, `StockMovementRecorded` | `OrderCommitted`, `OrderCancelled`, `PurchaseOrderReceived` (+ legacy in-tx `OrderCreatedEvent` via MediatR until Stage 33) |
+| **Inventory** | `inventory` | Warehouses, stock levels, stock movements (receipt, write-off, return); post-commit stock-fact cascade (Stage 31 Крок 3); since Stage 32 the context also owns the inventory HTTP surface and its read queries (`ERP.Services.Inventory`, ADR 0006) | `Warehouses`, `Stocks`, `StockMovements` | `WarehouseChanged`, `StockLevelChanged`, `StockMovementRecorded` | `OrderCommitted`, `OrderCancelled`, `PurchaseOrderReceived` (+ legacy in-tx `OrderCreatedEvent` via MediatR until Stage 33) |
 | **Sales** | `sales` | Customer orders, order lines, order lifecycle, payment status | `Orders`, `OrderItems` | `OrderCommitted`, `OrderSubmitted`, `OrderCancelled`, `OrderStatusChanged`, `PaymentStatusChanged` (published since Крок 2 — no consumer yet) | `InvoicePaid`, `InvoiceVoided` (apply `Order.PaymentStatus` via `UpdateOrderPaymentStatusAsync`; Крок 2, ADR 0003); `ShipmentSynced`, `ShipmentDelivered` (order delivery mirror + `Shipped` transition; Крок 4 — bus consumers + bridge handlers) |
 | **Finance** | `finance` | Invoices, financial transactions, currency rates, fiscal receipts (ПРРО), committed-order projection | `Invoices`, `InvoiceItems`, `FinancialTransactions`, `CurrencyRates`, `FiscalReceipts`, `CommittedOrders`, `CommittedOrderLines` (projection, Finance-owned) | `InvoicePaid`, `InvoiceVoided` (Крок 2) | `OrderCommitted` (invoice creation + committed-order projection, idempotent per order), `OrderStatusChanged` (fiscal receipt on `Paid`) |
 | **Analytics** | `analytics` | Read-only KPI projections — payload-only, journal-driven (Stage 31 Крок 3: no foreign DbContexts; references ERP.Core + ERP.Contracts only) | `ItemReadModels`, `WarehouseReadModels`, `StockLevelReadModels`, `StockMovementReadModels`, `OrderReadModels`, `ProjectionCheckpoints` | — | `ItemChanged`, `WarehouseChanged`, `StockLevelChanged`, `StockMovementRecorded`, `OrderCommitted`, `OrderCancelled`, `OrderStatusChanged` |
@@ -73,6 +75,15 @@ Notes:
   `OrderCreatedEventHandler` until Stage 33).
 - MessageId-level inbox dedup is NOT wired in either host (deferred to
   Stage 33+ per Stage 30 decision); idempotency is business-level by design.
+- Since Stage 32 Крок 5 `ERP.Gateway` (YARP, ADR 0005) is the single entry
+  point: `/api[/v1]/warehouses|stocks` routes to `ERP.Services.Inventory`
+  (the v1 aliases are rewritten to the bare paths the service exposes),
+  everything else to the monolith. The rollback flag
+  `Gateway:Routes:inventory:Enabled=false` re-points the Inventory routes at
+  the monolith — both hosts read the same `erp_inventory`, so no data move is
+  needed. The cutover gate was `InventoryServiceParityTests` (11 facts, both
+  hosts end-to-end); the temporary control is
+  `scripts/reconcile-inventory-cutover.ps1` (ADR 0006).
 
 ### Contract status (18 events — 12 active / 2 published-no-consumer / 4 dormant)
 

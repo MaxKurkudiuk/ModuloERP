@@ -66,6 +66,30 @@ ModuloERP/
 └── Docs/                    # ERP_Development_Plan.md + Stages/ покрокові плани
 ```
 
+### Потік запиту (Stage 32 — gateway + винесений Inventory-сервіс)
+
+```text
+Браузер — Angular SPA (host dev :4200 / compose nginx :4300, same-origin проксі /api)
+    │  HTTPS/JSON + Bearer JWT
+    ▼
+ERP.Gateway (YARP) — host dev https://localhost:7001 / http://localhost:5001 · compose публічний вхід 127.0.0.1:5010
+    │  JWT · CORS · rate limit · X-Correlation-Id · прапорець відкату Gateway:Routes:inventory:Enabled
+    │
+    ├── /api/warehouses|stocks (+ /api/v1/... перезаписується на bare-шляхи)
+    │       ▼
+    │   ERP.Services.Inventory — host dev http://localhost:5101 · compose erp_inventory:8080 (зондування 127.0.0.1:5101)
+    │       └── БД erp_inventory (схема inventory — спільна з монолітом до Stage 33/38)
+    │
+    └── все інше (/api/orders, /api/auth, catch-all /api/{**})
+            ▼
+    ERP.API (моноліт) — host dev http://localhost:5100 · compose erp_api:8080 (internal-only)
+            └── БД modulo_erp_db (core, sales, …; InventoryDbContext → erp_inventory під час переходу)
+
+RabbitMQ — інтеграційна шина: черги erp-api-* / erp-inventory-* + DLQ <queue>_error (Messaging:Mode)
+```
+
+Шлюз — єдина точка входу із Stage 32 Крок 5; фронтенд не змінювався (той самий базовий URL `ApiService`, та сама механіка nginx). Деталі: `ARCHITECTURE.md` («API gateway and the extracted Inventory service»), ADR 0005/0006.
+
 ### Схеми бази даних (PostgreSQL, БД `modulo_erp_db`)
 
 Ідентифікатори — **PascalCase і в лапках** (`core."Users"`), так задумано: Npgsql зводить імена без лапок до нижнього регістру, тому кожен запит бере їх у лапки. Не «виправляйте» регістр.

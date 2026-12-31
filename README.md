@@ -66,6 +66,30 @@ ModuloERP/
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
 ```
 
+### Request flow (Stage 32 — gateway + extracted Inventory service)
+
+```text
+Browser — Angular SPA (host dev :4200 / compose nginx :4300, same-origin /api proxy)
+    │  HTTPS/JSON + Bearer JWT
+    ▼
+ERP.Gateway (YARP) — host dev https://localhost:7001 / http://localhost:5001 · compose public entry 127.0.0.1:5010
+    │  JWT · CORS · rate limit · X-Correlation-Id · rollback flag Gateway:Routes:inventory:Enabled
+    │
+    ├── /api/warehouses|stocks (+ /api/v1/... rewritten to the bare paths)
+    │       ▼
+    │   ERP.Services.Inventory — host dev http://localhost:5101 · compose erp_inventory:8080 (probing 127.0.0.1:5101)
+    │       └── DB erp_inventory (schema inventory — shared with the monolith until Stage 33/38)
+    │
+    └── everything else (/api/orders, /api/auth, catch-all /api/{**})
+            ▼
+    ERP.API (monolith) — host dev http://localhost:5100 · compose erp_api:8080 (internal-only)
+            └── DB modulo_erp_db (core, sales, …; InventoryDbContext → erp_inventory during the transition)
+
+RabbitMQ — integration bus: erp-api-* / erp-inventory-* queues + <queue>_error DLQs (Messaging:Mode)
+```
+
+The gateway is the single entry point since Stage 32 Крок 5; the frontend is untouched (same `ApiService` base URL, same nginx mechanics). Details: `ARCHITECTURE.md` («API gateway and the extracted Inventory service»), ADRs 0005/0006.
+
 ### Database schemas (PostgreSQL, db `modulo_erp_db`)
 
 Identifiers are **PascalCase and quoted** (`core."Users"`), by design — Npgsql folds unquoted names to lowercase, so every query quotes them. Do not "fix" the casing.
