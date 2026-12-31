@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
 using ERP.Gateway.Configuration;
@@ -6,6 +7,7 @@ using ERP.Gateway.Middleware;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Prometheus;
@@ -184,6 +186,49 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
+// Stage 32 Крок 5: behind nginx (compose) the real client IP arrives in
+// X-Forwarded-For. Trust is explicit — KnownProxies/KnownNetworks come from
+// configuration (compose sets the Docker network range) — and the middleware
+// is only wired when ForwardedHeaders:Enabled=true, so host dev (gateway hit
+// directly) never processes client-supplied headers at all. ForwardLimit=1:
+// nginx appends the actual peer, so only the entry nginx added is consumed —
+// a spoofed client header cannot shift the anonymous rate-limit partition
+// key. The YARP transform below then re-stamps X-Forwarded-* from the
+// corrected connection for downstream services.
+var forwardedHeadersSection = builder.Configuration.GetSection("ForwardedHeaders");
+var forwardedHeadersEnabled = forwardedHeadersSection.GetValue("Enabled", false);
+var knownProxies = forwardedHeadersSection.GetSection("KnownProxies").Get<string[]>() ?? [];
+var knownNetworks = forwardedHeadersSection.GetSection("KnownNetworks").Get<string[]>() ?? [];
+
+// Fail fast AT STARTUP (not on the first request) when trust is enabled
+// without an explicit proxy allowlist.
+if (forwardedHeadersEnabled && knownProxies.Length == 0 && knownNetworks.Length == 0)
+{
+    throw new InvalidOperationException(
+        "ForwardedHeaders:Enabled is true but KnownProxies/KnownNetworks are empty — " +
+        "refusing to trust forwarded headers without an explicit proxy allowlist.");
+}
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardLimit = forwardedHeadersSection.GetValue("ForwardLimit", 1);
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+    if (forwardedHeadersEnabled)
+    {
+        foreach (var proxy in knownProxies)
+        {
+            options.KnownProxies.Add(IPAddress.Parse(proxy));
+        }
+
+        foreach (var network in knownNetworks)
+        {
+            // KnownNetworks is obsolete in .NET 10 (ASPDEPR005) — KnownIPNetworks.
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+        }
+    }
+});
+
 // Same CORS policy as ERP.API: the Angular dev server origin plus the echoed
 // correlation header.
 builder.Services.AddCors(options =>
@@ -207,6 +252,16 @@ builder.Services.AddHealthChecks()
     .AddCheck<ClusterDestinationsHealthCheck>("destinations");
 
 var app = builder.Build();
+
+// Forwarded headers first (only when explicitly enabled — compose behind
+// nginx): everything below (metrics labels, correlation logging, the
+// anonymous rate-limit partition, the YARP X-Forwarded-* transform) must see
+// the corrected RemoteIpAddress. When disabled the middleware is never wired,
+// so client-supplied forwarding headers are ignored end-to-end.
+if (forwardedHeadersEnabled)
+{
+    app.UseForwardedHeaders();
+}
 
 // Metrics wrap everything so prometheus-net observes the final status codes
 // (401/403/429/502 included); correlation is outermost so error paths log it.

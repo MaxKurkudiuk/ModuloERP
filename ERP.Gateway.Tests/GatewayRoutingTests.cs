@@ -244,6 +244,46 @@ public class GatewayRoutingTests
     }
 
     [Fact]
+    public async Task ForwardedHeaders_EnabledWithAllowlist_HostStartsAndSpoofIsStillSanitized()
+    {
+        // Stage 32 Крок 5: the compose wiring (Enabled=true + KnownNetworks)
+        // must start cleanly with the middleware wired. The TestServer peer
+        // (127.0.0.1) is in the allowlist, so it acts as the trusted nginx:
+        // ForwardLimit=1 consumes only the RIGHTMOST XFF entry — the one the
+        // trusted proxy appended — so a client-spoofed leftmost entry must
+        // never reach downstream, while the appended real client does.
+        await using var env = await GatewayTestEnvironment.CreateAsync(new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:Enabled"] = "true",
+            ["ForwardedHeaders:KnownProxies:0"] = "127.0.0.1",
+        });
+
+        var request = Request(HttpMethod.Get, "/api/orders", TestTokens.Create("Admin"));
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.7, 198.51.100.9");
+
+        var response = await env.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var forwarded = Assert.Single(env.Monolith.Requests);
+        Assert.DoesNotContain("203.0.113.7", forwarded.ForwardedFor);
+        Assert.Contains("198.51.100.9", forwarded.ForwardedFor);
+    }
+
+    [Fact]
+    public async Task ForwardedHeaders_EnabledWithoutAllowlist_FailsFastAtStartup()
+    {
+        // Stage 32 Крок 5 (security review): trust without an explicit proxy
+        // allowlist must throw while the host builds — not on the first request.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await GatewayTestEnvironment.CreateAsync(new Dictionary<string, string?>
+            {
+                ["ForwardedHeaders:Enabled"] = "true",
+            }));
+
+        Assert.Contains("proxy allowlist", ex.Message);
+    }
+
+    [Fact]
     public async Task CorrelationId_IsGenerated_WhenAbsent()
     {
         await using var env = await GatewayTestEnvironment.CreateAsync();
