@@ -30,6 +30,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ERP.API\ERP.API.csproj" />
+    <!-- Stage 32 Крок 2: the extracted Inventory service under an assembly
+         alias — both hosts declare a global `Program`, so the alias keeps the
+         monolith's unqualified `Program` resolution intact while the new
+         service tests reference `inventorysvc::...` types explicitly. -->
+    <ProjectReference Include="..\ERP.Services.Inventory\ERP.Services.Inventory.csproj" Aliases="inventorysvc" />
   </ItemGroup>
 
 </Project>

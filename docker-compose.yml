@@ -20,6 +20,10 @@ services:
       retries: 10
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Stage 32 Крок 3: idempotent CREATE DATABASE for erp_inventory. Note:
+      # postgres runs init scripts only on an EMPTY pgdata — for an existing
+      # dev volume create the database manually (README / scripts docs).
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
 
   # Stage 30 (Крок 1): RabbitMQ — the external event bus for the Stage
   # 30–38 migration. The bus wiring landed in Крок 3+, but the default
@@ -28,7 +32,12 @@ services:
   # broker + volume stay for observability (Management UI) and dead-letter
   # recovery.
   rabbitmq:
-    image: rabbitmq:4-management-alpine
+    # Stage 32 Крок 5: wrapper image enables rabbitmq_prometheus at build time
+    # (queue-length/DLQ metrics on :15692, internal only; scraped by Prometheus
+    # job erp_rabbitmq) while keeping the official entrypoint hardening.
+    build:
+      context: .
+      dockerfile: docker/rabbitmq/Dockerfile
     container_name: erp_rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: erp
@@ -49,22 +58,27 @@ services:
       timeout: 5s
       retries: 10
 
-  # Stage 29 (Крок 4): containerized API. The dedicated host port keeps it
-  # clear of a host-run API (5001/7001). The DB must already be migrated —
-  # manual `dotnet ef database update` per repo convention; the container
-  # expects the same schema the host workflow creates.
+  # Stage 29 (Крок 4): containerized API. Stage 32 Крок 5: internal-only
+  # behind erp_gateway (the published 5010 moved to the gateway). The DB must
+  # already be migrated — manual `dotnet ef database update` per repo
+  # convention; the container expects the same schema the host workflow
+  # creates.
   erp_api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: erp_api
-    ports:
-      - "127.0.0.1:5010:8080"
+    # Stage 32 Крок 5 (cutover): internal-only — external traffic enters via
+    # erp_gateway (published on 5010), which routes /api/warehouses|stocks to
+    # erp_inventory and the rest to this container.
     environment:
       # Connection template aimed at the erp_db service; the password is
       # injected separately (DatabaseSettings__Password) — keep in sync with
       # erp_db.POSTGRES_PASSWORD above (dev-only, deliberate non-secret).
       ConnectionStrings__DefaultConnection: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
+      # Stage 32 Крок 3: the monolith's InventoryDbContext reads the dedicated
+      # erp_inventory database (shared with the erp_inventory service below).
+      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
       DatabaseSettings__Password: "erp_secure_password123"
       # Dev fallback — override via JWT_SECRET (or .env) for anything else.
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
@@ -83,8 +97,68 @@ services:
         condition: service_healthy
 
   # Stage 29 (Крок 4): containerized frontend — nginx serves the built SPA
-  # and reverse-proxies /api to erp_api (same-origin: no CORS involved).
-  # UI at http://localhost:4300 (host `npm start` keeps 4200).
+  # and reverse-proxies /api to the YARP gateway (Stage 32 Крок 5 cutover;
+  # same-origin: no CORS involved). UI at http://localhost:4300 (host
+  # `npm start` keeps 4200).
+  # Stage 32 (step 1): YARP gateway. Stage 32 (step 5): cutover entry point —
+  # published on 127.0.0.1:5010 (the port erp_api used before the cutover),
+  # erp_api/erp_inventory are internal, erp_frontend's nginx proxies /api/
+  # here. The inventory cluster points at the extracted erp_inventory service;
+  # the monolith cluster keeps the rest of the API. Scraped by Prometheus
+  # (job erp_gateway).
+  erp_gateway:
+    build:
+      context: .
+      dockerfile: ERP.Gateway/Dockerfile
+    container_name: erp_gateway
+    ports:
+      - "127.0.0.1:5010:8080"
+    environment:
+      JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+      ReverseProxy__Clusters__inventory__Destinations__d1__Address: "http://erp_inventory:8080/"
+      ReverseProxy__Clusters__monolith__Destinations__d1__Address: "http://erp_api:8080/"
+      # Stage 32 Крок 5: behind nginx the real client IP arrives via
+      # X-Forwarded-For. Trust the Docker private range (compose networks live
+      # in 172.16.0.0/12); ForwardLimit=1 consumes only the entry nginx
+      # appended, so spoofed client headers cannot shift the rate-limit
+      # partition. Host dev keeps ForwardedHeaders:Enabled=false (appsettings).
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: "172.16.0.0/12"
+      # Rollback switch (Stage 32 step 1). Env vars are not reloadable: after
+      # changing GATEWAY_INVENTORY_ENABLED recreate the container; in host dev
+      # the appsettings.json file reloads live.
+      Gateway__Routes__inventory__Enabled: ${GATEWAY_INVENTORY_ENABLED:-true}
+    depends_on:
+      - erp_api
+      - erp_inventory
+
+  # Stage 32 (step 2): extracted Inventory service. Host port for direct
+  # probing (the cutover traffic enters via erp_gateway); the host-run
+  # instance listens on 5101 (launchSettings). Stage 32 (step 3): the
+  # service owns the dedicated erp_inventory database (created by the postgres
+  # init script on fresh volumes; on an existing dev volume create it manually
+  # — see the README "erp_inventory" section).
+  erp_inventory:
+    build:
+      context: .
+      dockerfile: ERP.Services.Inventory/Dockerfile
+    container_name: erp_inventory
+    ports:
+      - "127.0.0.1:5101:8080"
+    environment:
+      ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
+      DatabaseSettings__Password: "erp_secure_password123"
+      JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
+      Catalog__BaseUrl: "http://erp_api:8080"
+      RabbitMq__Host: "erp_rabbitmq"
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-erp_dev_password}
+      Messaging__Mode: "Broker"
+    depends_on:
+      erp_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   erp_frontend:
     build:
       context: erp-frontend
@@ -95,7 +169,9 @@ services:
     environment:
       ERP_API_URL: "/api"
     depends_on:
-      - erp_api
+      # Stage 32 Крок 5: nginx proxies /api/ to the gateway (cutover entry),
+      # not directly to erp_api.
+      - erp_gateway
 
   # Stage 29 (Крок 3): monitoring stack. Prometheus scrapes the API /metrics
   # and PostgreSQL (via postgres_exporter); Grafana serves the provisioned

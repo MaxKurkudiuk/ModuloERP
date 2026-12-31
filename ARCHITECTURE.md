@@ -8,23 +8,37 @@ This document is generated from the GitNexus knowledge graph for **ModuloERP** (
 at HEAD on 2026-12-07): 779 files, 8,766 nodes, 19,073 edges, 508 clusters, and 395
 execution flows. Graph traces are supplemented with source inspection where static
 analysis stops at an interface or a MediatR publication boundary. The Stage 29
-sections (observability, deployment and CI) were added manually on 2026-12-21
-and the Stage 30 integration-bus sections on 2026-12-22 — the knowledge graph
-does not model Dockerfiles, compose services, workflows or the RabbitMQ bus
-(see `Docs/ADR/0001-rabbitmq-masstransit.md`).
+sections (observability, deployment and CI) were added manually on 2026-12-21,
+the Stage 30 integration-bus sections on 2026-12-22 and the Stage 32
+gateway/extraction sections on 2026-12-31 — the knowledge graph does not model
+Dockerfiles, compose services, workflows, the RabbitMQ bus or the gateway
+(see `Docs/ADR/0001-rabbitmq-masstransit.md` and `Docs/ADR/0005-yarp-gateway.md`).
 
 ## System at a glance
 
 ```text
 Angular SPA (erp-frontend)
-        │  HTTPS/JSON + Bearer JWT
+        │  HTTPS/JSON + Bearer JWT — host dev: gateway https://localhost:7001 / http://localhost:5001;
+        │  compose: nginx erp_frontend (:4300) same-origin /api → erp_gateway (published 127.0.0.1:5010)
         ▼
-ERP.API  ── controllers, validation, auth, error mapping, DI composition
+ERP.Gateway (YARP, Stage 32)  ── routing, JWT validation, CORS, rate limiting, X-Correlation-Id,
+        │                         health/metrics; no DbContext/business logic (GatewayBoundaryTests);
+        │                         rollback flag Gateway:Routes:inventory:Enabled (ADR 0005)
+        ├── /api/warehouses|stocks/*  (+ /api/v1/... rewritten to the bare paths)
+        │       ▼
+        │  ERP.Services.Inventory — first extracted service (Stage 32, ADR 0006):
+        │  host dev http://localhost:5101, compose-internal erp_inventory:8080 (published :5101 for probing);
+        │  own StockReadService reads, HttpCatalogReader, MassTransit bus outbox on InventoryDbContext
+        │       └── dedicated database erp_inventory (schema inventory) — shared with the monolith until Stage 33/38
+        │
+        └── everything else (/api/orders, /api/auth, catch-all /api/{**})
+                ▼
+ERP.API (monolith)  ── controllers, validation, auth, error mapping, DI composition
         │
         ├── ERP.Core           shared kernel: users, catalog, JWT, events, exceptions
         ├── ERP.Contracts      integration-event contracts (zero references)
         ├── ERP.Messaging      MassTransit/RabbitMQ bus: composition root, DLQ admin
-        ├── ERP.Modules.Inventory   warehouses, stock, stock-movement journal
+        ├── ERP.Modules.Inventory   warehouses, stock, stock-movement journal (module library — hosted by both hosts)
         ├── ERP.Modules.Sales       orders, prices, order lifecycle, CRM pricing hooks
         ├── ERP.Modules.CRM         customers, interactions, loyalty, discounts, RFM
         ├── ERP.Modules.Purchasing  suppliers, purchase orders, receipts, reorder
@@ -33,19 +47,24 @@ ERP.API  ── controllers, validation, auth, error mapping, DI composition
         └── ERP.Modules.Analytics   analytics schema: read models + projections
         │
         ▼
-PostgreSQL 17 — one database, seven source schemas + analytics
-RabbitMQ 4    — integration bus (Stage 30): 19 per-event queues
-                `erp-api-<module>-<event>` + `<queue>_error` DLQs, selected by
-                `Messaging:Mode` (InProcess default / Dual / Broker)
+PostgreSQL 17 — modulo_erp_db (core · sales · crm · purchasing · delivery · finance + analytics;
+                inventory schema frozen) + dedicated erp_inventory (Stage 32 Крок 3)
+RabbitMQ 4    — integration bus (Stage 30): 19 per-event queues `erp-api-<module>-<event>`
+                (+ `erp-inventory-<consumer>` for the extracted service's queue prefix) and `<queue>_error`
+                DLQs, selected by `Messaging:Mode` (InProcess default / Dual / Broker)
 ```
 
 In development the full stack runs containerized (`docker compose up -d`): the
 nginx-served SPA (`erp_frontend`, :4300) reverse-proxies `/api` same-origin to
-the API container (`erp_api:8080` in-network; host port :5010), the RabbitMQ
-broker (`erp_rabbitmq`, :5672/:15672 loopback, Stage 30 — inert under the
-default `Messaging:Mode=InProcess`) backs the integration bus, and
-Prometheus/Grafana/postgres_exporter observe the API and the database.
-See «Deployment and CI» below.
+the gateway (`erp_gateway`, published on `127.0.0.1:5010` — the public entry
+since the Stage 32 Крок 5 cutover; `erp_api` is internal-only behind it), the
+extracted Inventory service (`erp_inventory`, internal `:8080`, published on
+`127.0.0.1:5101` for direct probing) joins the `inventory` cluster, the
+RabbitMQ broker (`erp_rabbitmq`, :5672/:15672 loopback, Stage 30 — inert
+under the monolith's default `Messaging:Mode=InProcess`, while the container
+API runs `Dual` and the Inventory service requires the bus) backs the
+integration bus, and Prometheus/Grafana/postgres_exporter observe the API,
+the gateway, the service and the database. See «Deployment and CI» below.
 
 ## Functional areas
 
@@ -56,11 +75,13 @@ module/project boundaries below are the reliable architectural unit.
 
 | Area | Location | Owns / responsibility |
 |---|---|---|
-| API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers; canonical `/api/v1` routes + the `/api` alias rewrite — «route → future service» map: `Docs/Architecture/Api-Route-Ownership.md` (Stage 31 Крок 6) |
+| API gateway | `ERP.Gateway/` | YARP reverse proxy (Stage 32 Крок 1, ADR 0005): the single entry point — route table (orders-write, inventory both prefixes, auth anonymous, catch-all monolith), JWT validation (default claim mapping, same secret/issuer/audience), CORS `Frontend`, partitioned rate limiting (`api`/`orders-write`/`auth`), `X-Correlation-Id` generate/forward/echo, Ukrainian ProblemDetails (401/403/429/502), health/metrics, rollback flag `Gateway:Routes:inventory:Enabled`; no DbContext/business logic (`GatewayBoundaryTests`) |
+| API host | `ERP.API/` | HTTP endpoints (including the Admin `users` and `core/outbox` APIs), JWT authentication/authorization, FluentValidation dispatch, exception-to-HTTP mapping, DI composition, Swagger, background workers; canonical `/api/v1` routes + the `/api` alias rewrite — «route → future service» map: `Docs/Architecture/Api-Route-Ownership.md` (Stage 31 Крок 6). Since Stage 32 the Inventory controllers remain registered during the transition (rollback target; removal after stabilization — Stage 38) and its `InventoryDbContext` points at the dedicated `erp_inventory` database |
+| Inventory service | `ERP.Services.Inventory/` | The first extracted service (Stage 32 Крок 2, ADR 0006): bare `/api/warehouses` + `/api/stocks` controllers (roles mirrored from the monolith), own `StockReadService` reads, `HttpCatalogReader` for catalog names («—» degradation parity), MassTransit bus outbox on `InventoryDbContext` + flushing `BusEventPublisher`, module consumers (`erp-inventory` queue prefix), anonymous `/health*` + `/metrics`, `X-Service-Version`; references only the Inventory module/Contracts/Messaging (`InventoryServiceBoundaryTests`); dedicated database `erp_inventory` |
 | Shared kernel | `ERP.Core/` | `CoreDbContext` (`core` schema: `Users` with role/status, catalog `Items`), `UserAdminService`, JWT token service, shared MediatR events and behaviors, shared DTOs/exceptions, `IEventPublisher` (contract-event journaling), in-process `ICatalogReader` (`CoreCatalogReader`, Stage 31 Крок 4) |
 | Integration contracts | `ERP.Contracts/` | 18 integration-event contracts (Stage 31 Крок 4: +`ShipmentSynced`/`ShipmentDelivered`) + base envelope + three in-process read contracts (`ICatalogReader`/`IOrderReader`/`IInventoryReader` — HTTP swap Stage 32/34); immutable records of primitives and own DTOs only, **zero project/package references** (Stage 30 — future services consume the same contracts) |
 | Integration bus | `ERP.Messaging/` | MassTransit composition root: `AddErpMessaging` (bus only when `Messaging:Mode != InProcess` **and** `RabbitMq:Enabled`), mode-aware outbox contract dispatchers (Bridge/Dual/Bus), Admin queue/DLQ service, RabbitMQ health check |
-| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events; serves warehouse/stock reads via the `IInventoryReader` contract (Stage 31 Крок 4) |
+| Inventory | `ERP.Modules.Inventory/` | `inventory` schema: `Warehouses`, `Stocks`, append-only `StockMovements`; stock adjustment/transfer; reacts to sales and purchase-receipt events; serves warehouse/stock reads via the `IInventoryReader` contract (Stage 31 Крок 4). Since Stage 32 a **shared module library**: its DI composition point `AddInventoryModule()` is used by both the monolith and `ERP.Services.Inventory`, and the HTTP warehouse/stock surface is served by the extracted service after the Крок 5 cutover |
 | Sales | `ERP.Modules.Sales/` | `sales` schema: `Orders`, `OrderItems`; order creation (priced by CRM, optional delivery prefill), status/payment transitions, cancellation compensation, `ShippedAt` stamp; delivery tracking mirror (`TrackingNumber`, `ShippingProviderId`, `ShippedAt`, `DeliveryCost`, `DeliveryStatus` — applied by Sales' shipment consumers/bridge handlers from Delivery's post-commit facts, Stage 31 Крок 4); publishes order events; consumes `ShipmentSynced`/`ShipmentDelivered` (Крок 4) |
 | CRM | `ERP.Modules.CRM/` | `crm` schema: `Customers`, `CustomerInteractions`, `CustomerOrders`, `LoyaltyAccounts`, `LoyaltyTransactions`, `DiscountRules`; customer directory/quote, loyalty ledger, discount resolution, LTV/RFM metrics, journal-driven reconcile (replays the Stage 23 journal; no Sales reference since Stage 31 Крок 4); post-commit order handlers |
 | Purchasing | `ERP.Modules.Purchasing/` | `purchasing` schema: `Suppliers`, `SupplierItems`, `PurchaseOrders`, `PurchaseOrderItems`, `ReorderRules`; price lists, order lifecycle, receipt event publisher, reorder suggestions/drafts; item/warehouse/stock reads via `ICatalogReader`/`IInventoryReader` (no Inventory reference since Stage 31 Крок 4) |
@@ -76,6 +97,9 @@ module/project boundaries below are the reliable architectural unit.
 
 ```text
 ERP.API       → ERP.Core, ERP.Messaging, Inventory, Sales, CRM, Purchasing, Delivery, Finance, Analytics
+ERP.Gateway   → (none — no ProjectReferences; YARP/JwtBearer/rate-limit packages only, ADR 0005)
+ERP.Services.Inventory → ERP.Modules.Inventory, ERP.Contracts, ERP.Messaging
+                         (no CoreDbContext, no sibling modules — InventoryServiceBoundaryTests, ADR 0006)
 Purchasing    → ERP.Core, ERP.Contracts            (no Inventory reference since Stage 31 Крок 4; stock reads via IInventoryReader)
 CRM           → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 4; reconcile replays the journal)
 Delivery      → ERP.Core, ERP.Contracts            (no Sales reference since Stage 31 Крок 4; reads via IOrderReader, writes via facts)
@@ -90,9 +114,13 @@ ERP.Contracts → (none — zero project/package references)
 Every module references `ERP.Contracts` — for event types and the three in-process
 read contracts (`ICatalogReader`, `IOrderReader`, `IInventoryReader`; Stage 31 Крок 4 —
 ACL-like, swapped to HTTP clients at Stage 32/34 without touching consumer code).
-`ERP.Messaging` is referenced solely by `ERP.API`, which also hosts the bus composition
-(`MessagingExtension`: per-context EF outbox scaffolding + module consumer
-assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`).
+`ERP.Messaging` is referenced by `ERP.API` (the monolith's bus composition —
+`MessagingExtension`: per-context EF outbox scaffolding + module consumer
+assemblies via `AddConsumers`, dispatcher selection per `Messaging:Mode`) and,
+since Stage 32, by `ERP.Services.Inventory` (its own composition —
+`ConfigureInventoryMessaging`: bus outbox on `InventoryDbContext` + the
+module's consumer assembly). `ERP.Gateway` references neither — it is a pure
+proxy (ADR 0005).
 
 No module references another module: the `CRM`/`Delivery` → Sales and
 `Purchasing` → Inventory references were dropped in Stage 31 Крок 4 —
@@ -117,8 +145,18 @@ license for arbitrary joins.
 
 ## Data ownership
 
-- One PostgreSQL database, eight schemas: `core`, `inventory`, `sales`, `crm`,
-  `purchasing`, `delivery`, `finance`, and `analytics`.
+- One PostgreSQL instance, eight schemas: `core`, `inventory`, `sales`, `crm`,
+  `purchasing`, `delivery`, `finance`, and `analytics` — but since Stage 32
+  Крок 3 the `inventory` schema lives in a **dedicated database
+  `erp_inventory`** (ADR 0006): both `ERP.Services.Inventory` and, for the
+  transition period, the monolith's `InventoryDbContext` point at it through
+  `ConnectionStrings:Inventory` (fail-fast in both hosts) — one database, one
+  schema, no dual-write. The old `modulo_erp_db.inventory` schema stays
+  frozen until Stage 33/38 (rollback safety; stale `__EFMigrationsHistory`
+  rows are cleaned at Stage 38). Data moved per-table via
+  `pg_dump --data-only --column-inserts` in FK order (`Warehouses` →
+  `Stocks` → `StockMovements`); pg_dump `setval` calls advanced the identity
+  sequences; parity verified with `scripts/verify-inventory-migration.sql`.
 - Core, Inventory, Sales, CRM, Purchasing, Delivery, Finance, and Analytics each own a
   `DbContext`, entity configurations, and migrations. `analytics` holds only derived read
   models and projection checkpoints; no other module writes to it.
@@ -199,6 +237,12 @@ does not follow.
    quantity and journal cannot diverge.
 4. The resulting `StockDto` is returned. Stock transfer moves both stock legs in one
    transaction and appends a single `Transfer` journal row.
+
+   Stage 32 note: since the Крок 5 cutover the warehouses/stocks HTTP surface is served by
+   `ERP.Services.Inventory` behind the gateway (own `StockReadService` reads; parity with the
+   monolith pinned by `InventoryServiceParityTests`, ADR 0006). The monolith controllers stay
+   registered as the rollback target (`Gateway:Routes:inventory:Enabled=false`), and both hosts
+   write the same `erp_inventory` database.
 
 ### 3. Mark an invoice paid/void (Stage 31 Крок 2 event flow)
 
@@ -299,7 +343,10 @@ payment fact travels as an integration event.
 
 1. Dashboard, low-stock, warehouse-stock and stock-movement GETs are MediatR queries
    handled by `ERP.Modules.Analytics`; controllers no longer inject a read service over
-   source contexts.
+   source contexts. Stage 32: through the gateway, `GET /api/stocks/{warehouseId}` and
+   `GET /api/stocks/movements` are served by `ERP.Services.Inventory`'s own
+   `StockReadService` (parity with these queries, ADR 0006); the dashboard/low-stock
+   queries stay Analytics reads in the monolith.
 2. Writes stay on their module service and transaction. After commit, the source module
    journals integration-event facts (Stage 31 Крок 3: Inventory publishes absolute
    `StockLevelChanged` + `StockMovementRecorded` facts and the order-deduction/return
@@ -407,6 +454,10 @@ flowchart TB
     UI --> API_SVC
   end
 
+  subgraph Gateway["ERP.Gateway — YARP (Stage 32, ADR 0005)"]
+    GW["Routing · JWT · CORS · rate limit<br/>X-Correlation-Id · health/metrics<br/>rollback: Gateway:Routes:inventory:Enabled<br/>host dev 7001/5001 · compose :5010 public entry"]
+  end
+
   subgraph Host["ERP.API — .NET 10 host"]
     MW["ExceptionHandlingMiddleware<br/>domain exception to HTTP status"]
     CTRL["Controllers<br/>Auth · Warehouses · Stocks · Orders · Items · Analytics · ReadModels · Users · Outboxes · Finance · Fiscal · Delivery · CRM · Purchasing · Profile"]
@@ -423,12 +474,17 @@ flowchart TB
     CORE_CAT --> CORE_DB
   end
 
-  subgraph Inventory["ERP.Modules.Inventory"]
+  subgraph Inventory["ERP.Modules.Inventory — shared module library (both hosts)"]
     INV_SVC["InventoryService<br/>warehouses · stocks · transfers · journal"]
     INV_H["Order event handlers<br/>decrement / restore stock"]
-    INV_DB[("InventoryDbContext<br/>inventory schema<br/>Warehouses · Stocks · StockMovements")]
+    INV_DB[("InventoryDbContext<br/>inventory schema<br/>Warehouses · Stocks · StockMovements<br/>Stage 32: erp_inventory database — both hosts")]
     INV_SVC --> INV_DB
     INV_H --> INV_DB
+  end
+
+  subgraph InvSvc["ERP.Services.Inventory — first extracted service (Stage 32, ADR 0006)"]
+    SVC_CTRL["WarehousesController · StocksController<br/>StockReadService (own reads) · HttpCatalogReader<br/>BusEventPublisher (bus outbox + flush)<br/>host dev :5101 · compose erp_inventory:8080"]
+    SVC_CTRL -->|"AddInventoryModule()"| INV_SVC
   end
 
   subgraph Sales["ERP.Modules.Sales"]
@@ -491,14 +547,17 @@ flowchart TB
   end
 
   subgraph Data["PostgreSQL 17"]
-    PG[("modulo_erp_db<br/>one database · seven source schemas + analytics")]
+    PG[("modulo_erp_db<br/>core · sales · crm · purchasing · delivery · finance + analytics<br/>(inventory schema frozen until Stage 33/38)")]
+    PG2[("erp_inventory<br/>dedicated database (Stage 32 Крок 3)<br/>inventory schema + MassTransit bus outbox")]
   end
 
   NBU["NBU public API<br/>currency rates"]
   CARRIERS["Nova Poshta / Ukrposhta APIs<br/>ТТН + tracking"]
   PRR["Checkbox / Вчасно.Каса APIs<br/>fiscal receipts"]
 
-  API_SVC -->|"HTTPS JSON"| MW
+  API_SVC -->|"HTTPS JSON"| GW
+  GW -->|"everything else (orders · auth · catch-all)"| MW
+  GW -->|"/api/warehouses · /api/stocks (+ /api/v1 rewrite)"| SVC_CTRL
   CTRL -->|"DI interfaces"| INV_SVC
   CTRL --> SALES_SVC
   CTRL --> CRM_SVC
@@ -533,13 +592,14 @@ flowchart TB
   FIN_PRR -->|"HTTP"| PRR
 
   INV_SVC -.->|"catalog via<br/>ICatalogReader"| CORE_CAT
+  SVC_CTRL -.->|"item names/codes via HTTP<br/>(HttpCatalogReader → monolith catalog;<br/>degrades to «—» on failure)"| CTRL
   FIN_SVC -.->|"InvoicePaid / InvoiceVoided<br/>post-commit journal → bus<br/>(Stage 31 Крок 2, ADR 0003)"| SALES_CONS
   AN_OP -.->|"rebuild / reconcile / status<br/>journal replay (IIntegrationEventJournal)"| CORE_DB
   AN_W -.->|"sweep: StockMovementRecorded<br/>journal watermark"| CORE_DB
   RATE -->|"HTTP"| NBU
 
   CORE_DB --> PG
-  INV_DB --> PG
+  INV_DB --> PG2
   SALES_DB --> PG
   CRM_DB --> PG
   PUR_DB --> PG
@@ -753,6 +813,69 @@ The in-transaction `OrderCreatedEvent` stock decrement stays on MediatR until
 the Stage 33 reservation saga (see the D1 note above). Dev stabilization runs
 in `Dual` via user-secrets; `InProcess` remains the emergency switch.
 
+### API gateway and the extracted Inventory service (Stage 32)
+
+- **Entry point.** `ERP.Gateway` (YARP, ADR 0005) is the single entry point —
+  host dev `https://localhost:7001` / `http://localhost:5001`; compose public
+  entry `127.0.0.1:5010` (`erp_api` internal-only behind it; nginx `:4300`
+  proxies `/api/` to the gateway). The frontend is untouched (same `ApiService`
+  base URL, same nginx mechanics). The gateway holds **no DbContext and no
+  business logic** (`GatewayBoundaryTests`).
+- **Route table** (explicit `Order`, specific routes before catch-alls):
+  `orders-write` (`POST /api[/v1]/orders`, 10 req/10 s) → monolith;
+  inventory `/api[/v1]/warehouses|stocks` → the Inventory service (the v1
+  routes rewrite to the bare paths the service exposes) with role gates
+  mirrored from the controllers (`Admin,Manager` warehouses;
+  `Admin,Manager,WarehouseWorker` stocks); auth `/api[/v1]/auth` anonymous
+  (20 req/60 s); catch-all `/api[/v1]/{**}` → monolith (`api` 50 req/1 s).
+  All routes carry the `Frontend` CORS policy (`http://localhost:4200`).
+- **Edge concerns.** JWT validation with the same secret/issuer/audience as
+  `ERP.API` (default inbound claim mapping — `ERP.API` issues
+  `ClaimTypes.Role`/`ClaimTypes.Name`; downstream re-validation is defense in
+  depth); partitioned rate limiting (authenticated `ClaimTypes.NameIdentifier`,
+  anonymous remote IP); `X-Correlation-Id` generate/forward/echo; Ukrainian
+  `ProblemDetails` for 401/403/429/502 (dead downstream); anonymous
+  `/health/live`, `/health/ready` (TCP cluster probe, 5 s cache) and
+  `/metrics` (job `erp_gateway`). Forwarded-header trust is explicit
+  (`ForwardedHeaders:Enabled` + `KnownProxies`/`KnownNetworks` allowlist,
+  compose: `172.16.0.0/12`, `ForwardLimit=1`, fail-fast without an allowlist);
+  known limitation: the direct published `:5010` path SNATs into the trusted
+  range, so the anonymous rate-limit partition there is best-effort (the
+  nginx `:4300` path is the protected one). TLS/HSTS deferred to Stage 35.
+- **Rollback.** `Gateway:Routes:inventory:Enabled=false`
+  (`InventoryRouteRollbackFilter`) re-points the inventory routes at the
+  monolith — which reads the same `erp_inventory` database, so no rebuild and
+  no data move. Host dev live-reloads `appsettings.json`; the compose env
+  `GATEWAY_INVENTORY_ENABLED` applies on container recreate.
+- **The first extracted service.** `ERP.Services.Inventory` (ADR 0006) owns
+  the `inventory` HTTP surface and its reads (`StockReadService`, «—» catalog
+  degradation parity), publishes integration facts through its **own MassTransit
+  bus outbox on `InventoryDbContext`** (local `BusEventPublisher` flushes
+  `SaveChangesAsync` after each publish — MT only tracks the rows), consumes
+  `OrderCancelled`/`PurchaseOrderReceived` with `erp-inventory` queue prefixes
+  (business-level idempotency via `ORD-`/`PO-` natural keys; no stock effect on
+  `OrderCommitted` — the decrement stays in the monolith's in-transaction
+  handler until Stage 33). The bus is mandatory (`Messaging:Mode != InProcess`
+  + `RabbitMq:Enabled`, startup throw otherwise). References only
+  `ERP.Modules.Inventory`/`ERP.Contracts`/`ERP.Messaging`
+  (`InventoryServiceBoundaryTests`).
+- **Dedicated database.** `erp_inventory` (Крок 3) is shared by the service and
+  the monolith's `InventoryDbContext` during the transition (one database, one
+  schema, no dual-write); the old `modulo_erp_db.inventory` schema stays frozen
+  until Stage 33/38. Data moved per-table via `pg_dump --data-only` in FK
+  order; parity verified with `scripts/verify-inventory-migration.sql`.
+- **Cutover gate.** `InventoryServiceParityTests` (11 facts) +
+  `CatalogApiStubServer` compare both hosts end-to-end (warehouses CRUD,
+  stocks, movements, export, adjust, transfer, Ukrainian error texts).
+  Accepted artifacts: the `Location` header prefix (`/api/v1/...` vs
+  `/api/...`); insufficient stock on adjust/transfer = 400
+  `InvalidOperationException` on both hosts (409 `InsufficientStockException`
+  is the Sales order path); volatile `traceId`/`instance` in
+  `ValidationProblemDetails`. Temporary cutover control:
+  `scripts/reconcile-inventory-cutover.ps1` (stock parity vs the Analytics
+  projection with a lag window, legacy-schema freeze check, outbox lag,
+  queue depth/DLQ; exit 0/1 for alerting).
+
 ### Frontend composition
 
 - Standalone Angular components, `OnPush`, signals, `inject()`, Ukrainian UI text.
@@ -773,17 +896,33 @@ in `Dual` via user-secrets; `InProcess` remains the emergency switch.
 - `/health`, `/health/ready`, `/health/live` require Admin/Manager (endpoint
   policy) and answer JSON (`status` + per-check `entries`) through a custom
   response writer — the .NET 10 framework default is plain text. The EF check
-  covers `CoreDbContext` only: all eight contexts share one connection string,
-  so one check proves database reachability.
+  covers `CoreDbContext` only; since Stage 32 Крок 3 the `InventoryDbContext`
+  uses its own connection string (`erp_inventory`), so the extracted service's
+  anonymous `/health/ready` (db + RabbitMQ) and the gateway's `/health/ready`
+  (TCP cluster probe, 5 s cache) cover the rest — the gateway does not proxy
+  `/health*`.
 - `/metrics` is anonymous by design — Prometheus does not authenticate. It is
   served by `prometheus-net.AspNetCore` 8.2.1; `app.UseHttpMetrics()` runs
   before `ExceptionHandlingMiddleware` so recorded statuses match what clients
   receive. (The plan's OpenTelemetry Prometheus exporter was rejected as
-  beta-only.)
-- The compose monitoring stack: Prometheus (:9090) scrapes `erp_api:8080` and
-  PostgreSQL via `postgres_exporter` (:9187, internal); Grafana (:3000,
-  sign-up disabled) auto-provisions the datasource and the «ERP Monitoring»
-  dashboard (HTTP traffic, .NET runtime, PostgreSQL).
+  beta-only.) The gateway and the Inventory service expose the same anonymous
+  `/metrics` (Prometheus jobs `erp_gateway` / `erp_inventory`).
+- The compose monitoring stack: Prometheus (:9090) scrapes `erp_api:8080`,
+  `erp_gateway:8080` and `erp_inventory:8080` (Stage 32 Крок 5 added the
+  latter two), RabbitMQ queue/DLQ metrics via `erp_rabbitmq:15692`
+  (`rabbitmq_prometheus` plugin, wrapper image `docker/rabbitmq/Dockerfile`)
+  and PostgreSQL via `postgres_exporter` (:9187, internal; still scrapes only
+  `modulo_erp_db` — carry-over); Grafana (:3000, sign-up disabled)
+  auto-provisions the datasource and the «ERP Monitoring» dashboard (HTTP
+  traffic, .NET runtime, PostgreSQL).
+- Temporary cutover control (Stage 32 Крок 5):
+  `scripts/reconcile-inventory-cutover.ps1` compares the live stock in
+  `erp_inventory` against the Analytics `StockLevelReadModels` projection (a
+  mismatch inside the `-LagSeconds` grace window counts as expected projection
+  lag), checks that the legacy `modulo_erp_db.inventory` schema receives no
+  rows after `-CutoverAt`, and reports the service outbox lag and RabbitMQ
+  queue depth/DLQ via the Management API; exit `0`/`1` for alerting. Removed
+  with the stabilization period (Stage 38 scope).
 
 ## Deployment and CI (Stage 29)
 
@@ -826,7 +965,13 @@ in `Dual` via user-secrets; `InProcess` remains the emergency switch.
   migration, run `POST /api/analytics/read-models/rebuild` (Admin) or set
   `Analytics:AutoBackfill=true`; otherwise the read endpoints serve empty projections.
   The integration-test container migrates itself, so a missing dev migration is not
-  caught by tests (symptom: HTTP 500 `42703: column ... does not exist`).
+  caught by tests (symptom: HTTP 500 `42703: column ... does not exist`). Since
+  Stage 32 Крок 3 the `InventoryDbContext` commands target the dedicated
+  `erp_inventory` database (`--startup-project ERP.Services.Inventory`).
+- The extracted Inventory service binds `5101` in host dev
+  (`dotnet run --project ERP.Services.Inventory`), and the compose container
+  `erp_inventory` publishes the same host port for direct probing — the two
+  cannot run at the same time.
 - The SPA reads its API base from the runtime `config.js` global
   (`window.__ERP_API_URL__`) with the `https://localhost:7001/api` fallback;
   for the host dev workflow CORS allows only `http://localhost:4200` — run the

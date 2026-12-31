@@ -4,7 +4,7 @@
 
 Modular monolith ERP system built with **.NET + PostgreSQL** (backend) and **Angular + Tailwind CSS** (frontend).
 
-> **Status:** Stages 1-31 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes), outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup) and RabbitMQ queue/DLQ monitoring (`/admin/messaging`: queue depths via the Management API, DLQ peek/replay/discard), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons, Nova Poshta / Ukrposhta carrier integration (ТТН creation, tracking sync/sweep, order delivery mirror) and ПРРО fiscalization (Checkbox / Вчасно.Каса receipts issued on the committed `Paid` transition) with `/delivery` and `/fiscal` frontend pages; Stage 29 adds `/health*` endpoints (Admin/Manager), an anonymous `/metrics` (prometheus-net), containerized `erp_api` + `erp_frontend` (nginx same-origin proxy, runtime `config.js` injection), the Prometheus + Grafana + postgres_exporter monitoring stack with a provisioned «ERP Monitoring» dashboard, and the GitHub Actions CI workflow — backend defaults to the in-process mode (`Messaging:Mode=InProcess`); the Stage 30 RabbitMQ broker is already part of the dev stack and the Admin queue/DLQ endpoints talk to it, while the full event-flow switchover is planned across Stages 30–38; Stage 31 decoupled the module boundaries — no cross-module references (enforced by `ERP.ArchitectureTests`), cross-module reads through in-process read contracts and cross-module facts through integration events (ADRs 0003/0004), API versioned under `/api/v1/...` with `X-Correlation-Id` echoed on every response (Крок 6)).
+> **Status:** Stages 1-31 from `Docs/Stages` are implemented (backend foundation, Core DB, JWT auth, Angular shell + shared UI layer, Inventory backend + frontend, Auth UI, Sales backend + frontend, MediatR events, testing/audit, inventory refactor, product catalog, stock movements journal, dashboard analytics, user profile + theme settings, profile editing + approval-based registration, Finance module with automatic invoicing, income/expense accounting, net profit, and multi-currency NBU rates, Purchasing module with suppliers, price lists, purchase orders, stock receipts and auto-reorder rules, CRM module with customers, interactions, loyalty tiers/points, discount rules, RFM metrics and Sales checkout integration, CQRS read models in an `analytics` schema with event-driven projections, rebuild/reconcile/status operations and documented eventual consistency, a transactional outbox in `core` with atomically committed messages, a polling MediatR publisher, idempotent consumers and Admin queue endpoints, theme-aware interactive charts (Chart.js + ng2-charts) on the dashboard, an Admin-only UI area for user management (`/admin/users`: activation, blocking, role changes), outbox monitoring (`/admin/outbox`: counters, payload viewer, retry/process-now/cleanup) and RabbitMQ queue/DLQ monitoring (`/admin/messaging`: queue depths via the Management API, DLQ peek/replay/discard), Sales order-create UX with product autocomplete and Local Storage drafts, PDF invoice generation (QuestPDF) and .xlsx/.csv stock-movement export (EPPlus) with frontend download buttons, Nova Poshta / Ukrposhta carrier integration (ТТН creation, tracking sync/sweep, order delivery mirror) and ПРРО fiscalization (Checkbox / Вчасно.Каса receipts issued on the committed `Paid` transition) with `/delivery` and `/fiscal` frontend pages; Stage 29 adds `/health*` endpoints (Admin/Manager), an anonymous `/metrics` (prometheus-net), containerized `erp_api` + `erp_frontend` (nginx same-origin proxy, runtime `config.js` injection), the Prometheus + Grafana + postgres_exporter monitoring stack with a provisioned «ERP Monitoring» dashboard, and the GitHub Actions CI workflow — backend defaults to the in-process mode (`Messaging:Mode=InProcess`); the Stage 30 RabbitMQ broker is already part of the dev stack and the Admin queue/DLQ endpoints talk to it, while the full event-flow switchover is planned across Stages 30–38; Stage 31 decoupled the module boundaries — no cross-module references (enforced by `ERP.ArchitectureTests`), cross-module reads through in-process read contracts and cross-module facts through integration events (ADRs 0003/0004), API versioned under `/api/v1/...` with `X-Correlation-Id` echoed on every response (Крок 6); Stage 32 (YARP gateway + extracted Inventory service on the dedicated `erp_inventory` database) is implemented up to Крок 5 (traffic cutover) on its stage branch — stage closure awaits the final docs block and the manual E2E checklist).
 
 ## Tech Stack
 
@@ -34,6 +34,8 @@ ModuloERP/
 │   ├── Controllers/         # Auth, Warehouses, Stocks (adjust/transfer/movements + export, Stage 27), Orders (+ PATCH status), Items, Analytics, ReadModels (analytics rebuild/reconcile/status), Outboxes (Admin outbox list/status/retry/process-now/cleanup), Users (Admin list/activate/block/unblock/role, Stage 25), Profile, Finance (invoices/transactions/rates + invoice PDF), Fiscal (Admin receipts list/details/reissue, Stage 28), Delivery (shipments/sync/providers, Stage 28), Purchasing (suppliers/orders/reorder), CRM (customers/interactions/loyalty/discount-rules)
 │   ├── Extensions/          # DbContextExtension, IdentityExtension, CoreExtension (outbox options/processor/admin), InventoryExtension, SalesExtension, CatalogExtension, AnalyticsExtension, FinanceExtension, DeliveryExtension (typed carrier clients + options, Stage 28), PurchasingExtension, CrmExtension, MediatR extension
 │   └── Middleware/          # ExceptionHandlingMiddleware (InsufficientStockException → 409, InvalidOrderStatusTransitionException → 409, DuplicateResourceException → 409, OperationInProgressException → 409, DeliveryApiException → 502, KeyNotFoundException → 404, InvalidOperationException → 400), ApiVersioningMiddleware (/api/* → /api/v1/* rewrite before routing, Stage 31 Крок 6), CorrelationIdMiddleware (X-Correlation-Id accept/generate/echo, Stage 31 Крок 6)
+├── ERP.Gateway/             # YARP reverse proxy (Stage 32 Крок 1): the frontend entry point — host dev 7001/5001, compose cutover entry 127.0.0.1:5010 (Крок 5) — routing/JWT/CORS/rate-limit/correlation/health/metrics; no DbContext/business logic (GatewayBoundaryTests)
+├── ERP.Services.Inventory/  # Extracted Inventory service (Stage 32 Крок 2): bare /api/warehouses + /api/stocks, own StockReadService reads, HttpCatalogReader, MassTransit bus outbox on InventoryDbContext; host dev 5101, compose-internal 8080 + published 127.0.0.1:5101 for direct probing (Крок 5)
 ├── ERP.Core/                # CoreDbContext (schema: core), User (+ FirstName/LastName, Status), CoreItem, OutboxMessage + IOutbox/Outbox/OutboxProcessor, JWT service, Auth + Profile + admin user DTOs (PagedResult, UserAdminDtos), UserAdminService, CatalogService, CoreCatalogReader (in-process ICatalogReader, Stage 31 Крок 4), events (OrderCreated, OrderCommitted, OrderCancelled, OrderCancelledCommitted, OrderStatusChangedCommitted, PurchaseOrderReceived, ItemChanged, WarehouseChanged, StockLevelChanged, StockMovementRecorded, ShipmentSynced, ShipmentDelivered), domain exceptions
 │   └── Data/Migrations/     # InitialCore + ItemName255 + AddUserNames + AddUserStatus + RemoveUserName + AddOutboxMessages migrations
 ├── ERP.Modules.Inventory/   # InventoryDbContext (schema: inventory), Warehouse, Stock, StockMovement (+ Reference), validators, service, InventoryReader (IInventoryReader impl — in-process read contract, Stage 31 Крок 4), stock-movement export (EPPlus, Stage 27), order + receipt event handlers
@@ -54,13 +56,39 @@ ModuloERP/
 ├── ERP.ArchitectureTests/   # Metadata-only architecture rules: module boundaries, contracts, thin controllers (fast, no Docker — Stage 31 Крок 5)
 ├── erp-frontend/            # Angular app (src/app: core/ [ApiService, auth/theme services, guards, interceptor, error handler], shared/ [ui-*, sort, format, password validators, download], features/auth + dashboard + inventory + sales + crm + catalog + movements + profile + finance + purchasing + delivery + fiscal + admin, layout/)
 ├── Dockerfile               # ERP.API container image: multi-stage SDK → aspnet:10.0 (Stage 29)
-├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + RabbitMQ broker erp_rabbitmq (Stage 30)
+├── docker-compose.yml       # Containers: PostgreSQL (erp_postgres_db) + erp_api + erp_gateway (Stage 32 Крок 1) + erp_inventory (Stage 32 Крок 2) + erp_frontend + monitoring: erp_prometheus, erp_grafana, erp_postgres_exporter (Stage 29) + RabbitMQ broker erp_rabbitmq (Stage 30)
 ├── .github/workflows/ci.yml # CI: build / test / docker-build on push + PR to master (Stage 29)
-├── prometheus/prometheus.yml # Prometheus scrape config: erp_api /metrics + postgres_exporter (Stage 29)
+├── prometheus/prometheus.yml # Prometheus scrape config: erp_api / erp_gateway / erp_inventory /metrics + erp_rabbitmq (rabbitmq_prometheus, internal 15692) + postgres_exporter (Stage 29 + 32)
 ├── grafana/provisioning/    # Auto-provisioned Grafana datasource + «ERP Monitoring» dashboard (Stage 29)
-├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql
+├── scripts/seed-test-users.ps1, scripts/seed-test-items.sql, scripts/verify-inventory-migration.sql (Stage 32 Крок 3), scripts/reconcile-inventory-cutover.ps1 (Stage 32 Крок 5)
+├── docker/postgres/init/    # 01-databases.sql — idempotent erp_inventory creation (Stage 32 Крок 3)
+├── docker/rabbitmq/         # Dockerfile — RabbitMQ wrapper image enabling rabbitmq_prometheus (Stage 32 Крок 5)
 └── Docs/                    # ERP_Development_Plan.md + Stages/ step-by-step plans
 ```
+
+### Request flow (Stage 32 — gateway + extracted Inventory service)
+
+```text
+Browser — Angular SPA (host dev :4200 / compose nginx :4300, same-origin /api proxy)
+    │  HTTPS/JSON + Bearer JWT
+    ▼
+ERP.Gateway (YARP) — host dev https://localhost:7001 / http://localhost:5001 · compose public entry 127.0.0.1:5010
+    │  JWT · CORS · rate limit · X-Correlation-Id · rollback flag Gateway:Routes:inventory:Enabled
+    │
+    ├── /api/warehouses|stocks (+ /api/v1/... rewritten to the bare paths)
+    │       ▼
+    │   ERP.Services.Inventory — host dev http://localhost:5101 · compose erp_inventory:8080 (probing 127.0.0.1:5101)
+    │       └── DB erp_inventory (schema inventory — shared with the monolith until Stage 33/38)
+    │
+    └── everything else (/api/orders, /api/auth, catch-all /api/{**})
+            ▼
+    ERP.API (monolith) — host dev http://localhost:5100 · compose erp_api:8080 (internal-only)
+            └── DB modulo_erp_db (core, sales, …; InventoryDbContext → erp_inventory during the transition)
+
+RabbitMQ — integration bus: erp-api-* / erp-inventory-* queues + <queue>_error DLQs (Messaging:Mode)
+```
+
+The gateway is the single entry point since Stage 32 Крок 5; the frontend is untouched (same `ApiService` base URL, same nginx mechanics). Details: `ARCHITECTURE.md` («API gateway and the extracted Inventory service»), ADRs 0005/0006.
 
 ### Database schemas (PostgreSQL, db `modulo_erp_db`)
 
@@ -347,9 +375,20 @@ docker compose up -d
 ```
 
 Container `erp_postgres_db`, db `modulo_erp_db`, user `erp_admin`, host port `5432`.
-Since Stage 29 Крок 4 the same command brings up the full dev stack (API on
-`5010`, frontend on `4300`, monitoring — see §7); for the database alone use
-`docker compose up -d erp_db`.
+Since Stage 29 Крок 4 the same command brings up the full dev stack (since Stage 32
+Крок 5 the public entry is the gateway on `5010`, frontend on `4300`, monitoring —
+see §7); for the database alone use `docker compose up -d erp_db`.
+
+Since Stage 32 Крок 3 the stack also uses a dedicated `erp_inventory` database
+(the extracted Inventory service and, transitively, the monolith's
+`InventoryDbContext`). A fresh volume gets it automatically from
+`docker/postgres/init/01-databases.sql` (mounted read-only; postgres runs init
+scripts only on an **empty** `pgdata`). For an existing dev volume, create it
+manually:
+
+```bash
+docker exec erp_postgres_db psql -U erp_admin -d postgres -c "CREATE DATABASE erp_inventory;"
+```
 
 ### 2. Configure secrets (required)
 
@@ -416,7 +455,7 @@ dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.De
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
-Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` (`"Warehouses"`, `"Stocks"`, `"StockMovements"`), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema. The `AddDeliveryIntegrationFields` migration seeds the Nova Poshta / Ukrposhta provider rows (ids 1 and 2).
+Verify in pgAdmin/DBeaver: schemas `core` (`"Users"`, `"Items"`), `inventory` — in the dedicated `erp_inventory` database (`"Warehouses"`, `"Stocks"`, `"StockMovements"`; see below), `sales` (`"Orders"`, `"OrderItems"`), `finance` (`"Invoices"`, `"InvoiceItems"`, `"FinancialTransactions"`, `"CurrencyRates"`, `"FiscalReceipts"`), `purchasing` (`"Suppliers"`, `"SupplierItems"`, `"PurchaseOrders"`, `"PurchaseOrderItems"`, `"ReorderRules"`), `crm` (`"Customers"`, `"CustomerInteractions"`, `"CustomerOrders"`, `"LoyaltyAccounts"`, `"LoyaltyTransactions"`, `"DiscountRules"`), `delivery` (`"DeliveryProviders"`, `"Shipments"`, `"ShipmentTracking"`), and `analytics` (`"ItemReadModels"`, `"WarehouseReadModels"`, `"StockLevelReadModels"`, `"StockMovementReadModels"`, `"OrderReadModels"`, `"ProjectionCheckpoints"`) plus `__EFMigrationsHistory`. `AnalyticsDbContext` is migrated last, after every source schema. The `AddDeliveryIntegrationFields` migration seeds the Nova Poshta / Ukrposhta provider rows (ids 1 and 2).
 
 After the first `AnalyticsDbContext` migration on an existing database, populate the read
 side once: `POST /api/analytics/read-models/rebuild` with an Admin token, or set
@@ -424,14 +463,50 @@ side once: `POST /api/analytics/read-models/rebuild` with an Admin token, or set
 manual rebuild). Without it the read endpoints serve empty/incomplete projections even
 though the source schemas are intact.
 
+**Inventory database `erp_inventory` (Stage 32 Крок 3).** The `InventoryDbContext`
+command above now targets the dedicated `erp_inventory` database (the
+`ConnectionStrings:Inventory` template in `ERP.API/appsettings.json`;
+`ERP.Services.Inventory` shares it). The dev-database split was executed and
+verified as follows:
+
+1. Apply the four Inventory migrations to the new database:
+   `dotnet ef database update --context InventoryDbContext --project ERP.Modules.Inventory --startup-project ERP.Services.Inventory`
+2. Move the data: `pg_dump --data-only` per table in FK order
+   (`Warehouses` → `Stocks` → `StockMovements`) from `modulo_erp_db.inventory`
+   into `erp_inventory`; the MassTransit outbox/inbox rows were left behind (empty).
+3. Advance the identity sequences beyond the copied `max(Id)` (pg_dump `setval`;
+   next value = max + 1 — no manual `RESTART` needed).
+4. Verify with `scripts/verify-inventory-migration.sql` — run the same script
+   against both databases and compare the outputs (counts, max Id, Quantity sums,
+   movement aggregates, sequences):
+   `Get-Content scripts/verify-inventory-migration.sql -Raw | docker exec -i erp_postgres_db psql -U erp_admin -d <db> -tA`
+   for `modulo_erp_db` and `erp_inventory`.
+
+Both processes (monolith + `ERP.Services.Inventory`) share this one database;
+the old `modulo_erp_db.inventory` schema stays in place until Stage 33/38
+(rollback safety) and must stop receiving writes. Day-to-day rollback is the
+gateway flag (`Gateway:Routes:inventory:Enabled=false`; compose env
+`GATEWAY_INVENTORY_ENABLED`, applied on container recreate — host dev
+live-reloads `appsettings.json`); a code-level revert of
+the monolith to `modulo_erp_db.inventory` would require reversing the data copy
+(`erp_inventory` → `modulo_erp_db.inventory`).
+
 ### 4. Run the backend
 
+Run the monolith, the extracted Inventory service, and the YARP gateway (Stage 32 Крок 1–2). The gateway is the frontend entry point on `7001/5001`; it proxies most APIs to the monolith on `http://localhost:5100` and, since Stage 32 Крок 2, the Inventory routes (`/api/warehouses`, `/api/stocks`) to `ERP.Services.Inventory` on `http://localhost:5101`.
+
 ```bash
-dotnet run --project ERP.API --launch-profile https
+dotnet run --project ERP.API --launch-profile https       # http://localhost:5100 (+ https://localhost:7100)
+dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001
+dotnet run --project ERP.Services.Inventory               # http://localhost:5101 — extracted Inventory service (Stage 32 Крок 2; needs RabbitMQ + bus)
 ```
 
-- API (http profile): `http://localhost:5001`
-- Swagger: `http://localhost:5001/swagger` (paste JWT via the Authorize button; `Bearer ` prefix is added automatically)
+Since Stage 32 Крок 2 the gateway's `appsettings.Development.json` points the `inventory` cluster at `http://localhost:5101/`. The service requires the integration bus (`Messaging:Mode` ≠ `InProcess` and RabbitMQ running — it fails fast otherwise). Since Stage 32 Крок 3 the monolith and the service share the dedicated `erp_inventory` database (steps 1/3 above); both processes still consume the inventory integration events — different queues via `RabbitMq:ServiceName` (`erp-api` vs `erp-inventory`), idempotency via `Reference` natural keys.
+
+- Gateway (http profile): `http://localhost:5001` (health: `/health/live`, `/health/ready`; metrics: `/metrics`)
+- Monolith API: `http://localhost:5100`
+- Inventory service: `http://localhost:5101` (health: `/health/live`, `/health/ready`, `/health`; metrics: `/metrics`; Swagger: `http://localhost:5101/swagger`)
+- Swagger: `http://localhost:5100/swagger` (paste JWT via the Authorize button; `Bearer ` prefix is added automatically)
 
 ### 5. Run the frontend
 
@@ -447,28 +522,32 @@ Login/register pages (behind `guestGuard`) + inventory pages (behind `authGuard`
 
 ```bash
 # Backend (stop a running ERP.API first — it locks DLLs and breaks the build)
-dotnet test ERP.ArchitectureTests   # fast metadata-only architecture rules — no Docker needed (Stage 31 Крок 5)
+dotnet test ERP.ArchitectureTests   # fast metadata-only architecture rules — no Docker needed (Stage 31 Крок 5; since Stage 32 Крок 2 also the Inventory-service boundary rules)
+dotnet test ERP.Gateway.Tests       # gateway routing/auth/health — in-process, no Docker (Stage 32 Крок 1)
 dotnet test ERP.IntegrationTests
 # Frontend
 cd erp-frontend && npx ng test --watch=false && npx ng build
 ```
 
-### 7. Containerized stack & monitoring (Stage 29 + 30)
+### 7. Containerized stack & monitoring (Stage 29 + 30 + 32)
 
 ```bash
-docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
+docker compose up -d   # erp_db + erp_rabbitmq + erp_api + erp_gateway + erp_inventory + erp_frontend + erp_prometheus + erp_grafana + erp_postgres_exporter
 ```
 
-- **erp_api** — `http://localhost:5010`: the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). The dedicated host port `5010` avoids clashing with a host-run API (5001/7001). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates.
-- **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_api:8080`, so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
-- **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics` (anonymous endpoint) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
+- **erp_api** — the API container (root `Dockerfile`, multi-stage SDK → `aspnet:10.0`). **Internal-only since Stage 32 Крок 5 (cutover):** the published `5010` moved to `erp_gateway`; external traffic enters via the gateway (or the nginx proxy on `:4300`). Secrets come from compose env: `DatabaseSettings__Password` (a literal kept in sync with `erp_db`) and `JwtSettings__Secret` via `JWT_SECRET` (dev fallback included). The database must already be migrated (step 3) — the container expects an existing schema and never auto-migrates. Since Stage 32 Крок 3 the monolith's `InventoryDbContext` also reads the dedicated `erp_inventory` database (`ConnectionStrings__Inventory` env).
+- **erp_gateway** (Stage 32 Крок 1; cutover Крок 5) — `http://localhost:5010` (published on `127.0.0.1:5010` — the port `erp_api` used before the cutover): the public entry point of the containerized stack. The `inventory` cluster points at `erp_inventory:8080` (Stage 32 Крок 2), the `monolith` cluster at `erp_api:8080`; `erp_frontend`'s nginx proxies `/api/` here. It trusts `X-Forwarded-For/Proto` only from the Docker network (`ForwardedHeaders__Enabled=true`, `KnownNetworks 172.16.0.0/12`, `ForwardLimit=1` — host dev keeps forwarding disabled); note that the direct published path `:5010` bypasses nginx, so the anonymous rate-limit partition is best-effort there (the `:4300` nginx path is the protected one). Rollback flag `GATEWAY_INVENTORY_ENABLED=false` → recreate the container (host dev live-reloads `appsettings.json`). Prometheus scrapes its `/metrics` as job `erp_gateway`.
+- **erp_inventory** (Stage 32 Крок 2; cutover Крок 5) — the extracted Inventory service; published on `127.0.0.1:5101` for direct probing (cutover traffic still enters via `erp_gateway`). **Conflict:** the host-dev instance (`dotnet run --project ERP.Services.Inventory`) also binds `5101` — the compose container and a host run cannot run at the same time. Runs with `Messaging__Mode=Broker` and `Catalog__BaseUrl=http://erp_api:8080`; since Stage 32 Крок 3 it owns the dedicated `erp_inventory` database (step 1's init script / manual creation for existing volumes). Prometheus scrapes its `/metrics` as job `erp_inventory`.
+- **erp_frontend** — `http://localhost:4300`: nginx serving the built SPA (Angular history fallback) with a same-origin reverse proxy `/api` → `erp_gateway:8080` (Stage 32 Крок 5 cutover — the gateway routes warehouses/stocks to the Inventory service, everything else to the monolith), so CORS is never involved. The runtime API base is injected into `config.js` from `ERP_API_URL=/api` at container start; the host-run `npm start` keeps `4200`.
+- **Prometheus** — `http://localhost:9090`: scrapes `erp_api:8080/metrics`, `erp_gateway:8080/metrics`, `erp_inventory:8080/metrics` (anonymous endpoints) and RabbitMQ queue/DLQ metrics via `erp_rabbitmq:15692` (`rabbitmq_prometheus` plugin, enabled by the wrapper image `docker/rabbitmq/Dockerfile`; internal only) over the compose network, and PostgreSQL via `postgres_exporter` (internal port `9187`, not published to the host). Scrape config: `prometheus/prometheus.yml`, 15 s interval.
 - **Grafana** — `http://localhost:3000`: sign in as `admin` / `erp_grafana_dev` (dev fallback — override via the `GRAFANA_ADMIN_PASSWORD` environment variable or a `.env` file; sign-up is disabled). The Prometheus datasource and the «ERP Monitoring» dashboard (HTTP traffic, .NET runtime, PostgreSQL) provision automatically from `grafana/provisioning/`.
 - **RabbitMQ** (Stage 30 Крок 1) — `http://localhost:15672` (Management UI): sign in as `erp` / `erp_dev_password` (dev fallback — override via the `RABBITMQ_PASSWORD` environment variable or a `.env` file; see `.env.example`). AMQP on host port `5672`. The MassTransit wiring has landed (Stage 30 Крок 3–6): `ERP.Messaging` runs the bus per `Messaging:Mode` — the default `InProcess` (and the `RabbitMq:Enabled` kill switch) keeps the MediatR-only flow untouched, while `Dual`/`Broker` add RabbitMQ publishing/consuming on top of the Stage 23 outbox journal. Queue/DLQ monitoring and dead-letter recovery are Admin-only (`/api/core/messaging/*`, Крок 7). Note (Stage 31 Крок 2): the invoice → order payment-status sync requires `Dual`/`Broker` — under the default `InProcess` the `InvoicePaid`/`InvoiceVoided` facts are journaled in the outbox but not delivered to the Sales consumers (the containerized stack runs `Dual`). Broker-only data reset: `docker compose down rabbitmq`, `docker volume rm modularerp_rabbitmqdata`, `docker compose up -d rabbitmq`; `docker compose down -v` resets every volume (PostgreSQL, RabbitMQ, Grafana and Prometheus included).
 - The API health endpoints (`/health`, `/health/ready`, `/health/live` — Admin/Manager) and `/metrics` (anonymous) are documented with examples in `ERP.API.http`.
+- **Cutover reconciliation (Stage 32 Крок 5, temporary)** — `scripts/reconcile-inventory-cutover.ps1` compares the live stock in `erp_inventory` against the Analytics `StockLevelReadModels` projection (a mismatch on a pair with inventory activity inside the `-LagSeconds` grace window counts as expected projection lag, settled mismatches are reported as divergences), checks that the legacy `modulo_erp_db.inventory` schema receives no rows after `-CutoverAt`, reports the service outbox lag and RabbitMQ queue depth/DLQ via the Management API (`-SkipRabbit` skips the broker checks). Exit code `0` = healthy, `1` = divergence — wire it to an alert/Task Scheduler run during the stabilization period. Example: `./scripts/reconcile-inventory-cutover.ps1 -CutoverAt "2026-12-31T00:00:00Z"`. The file must keep its UTF-8 BOM (Windows PowerShell 5.1).
 
 ### 8. CI: GitHub Actions (Stage 29 Крок 4)
 
-`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (the fast metadata-only `ERP.ArchitectureTests` rules run first — Stage 31 Крок 5 — then `dotnet test`, where the integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (both images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
+`.github/workflows/ci.yml` runs on pushes and pull requests to `master` (the repo's default branch): `build` (`dotnet build` + `ng build`), `test` (the fast metadata-only `ERP.ArchitectureTests` rules run first — Stage 31 Крок 5 — then `dotnet test`, where the integration tests spin up their own PostgreSQL via Testcontainers — plus `ng test`), and `docker-build` (API, gateway, inventory service, and frontend images, build only — no registry push). No GitHub secrets are required: the tests are self-contained and the compose dev fallbacks (DB password, `JWT_SECRET`, Grafana admin) are deliberate non-secrets.
 
 ## API Reference
 
@@ -589,7 +668,8 @@ Typical smoke flow in Swagger: `register` → activate the `PendingApproval` acc
 
 ## Configuration Notes
 
-- Backend ports (`ERP.API/Properties/launchSettings.json`): http `5001`, https `7001`. Frontend `ApiService` uses the https profile (`https://localhost:7001/api`).
+- Backend ports: gateway (`ERP.Gateway/Properties/launchSettings.json`) http `5001`, https `7001`; monolith (`ERP.API/Properties/launchSettings.json`) http `5100` (https profile also `https://localhost:7100`); extracted Inventory service (`ERP.Services.Inventory/Properties/launchSettings.json`) `5101` (Stage 32 Крок 2). Frontend `ApiService` targets the gateway (`https://localhost:7001/api`). Compose (Stage 32 Крок 5 cutover): `erp_gateway` published on `127.0.0.1:5010` (public entry), `erp_api` internal-only, `erp_inventory` published on `127.0.0.1:5101` for direct probing — the host-dev Inventory run on `5101` and the compose container cannot run at the same time.
+- Extracted Inventory service (Stage 32 Крок 2): shares the `ERP.API` user-secrets store (`JwtSettings:Secret` ≥ 32 bytes, `DatabaseSettings:Password` — fail-fast at startup), needs `ConnectionStrings:Inventory`, `Catalog:BaseUrl` (the monolith, for item names/codes) and the integration bus — `Messaging:Mode` ≠ `InProcess` + `RabbitMq:Enabled` (startup throw otherwise; `RabbitMq:ServiceName=erp-inventory` keeps its queues distinct from the monolith's `erp-api`). Since Stage 32 Крок 3 the monolith and the service share the dedicated `erp_inventory` database (`ConnectionStrings:Inventory`, fail-fast in `DbContextExtension`); the old `modulo_erp_db.inventory` schema stays until Stage 33/38 (rollback safety) and must stop receiving writes.
 - DI is organized via extension methods (`ConfigureDbContext`, `ConfigureSwagger`, `ConfigureIdentity`, `ConfigureInventory`, `ConfigureSales`, `ConfigureCatalog`, `ConfigureAnalytics`, `ConfigureFinance`, `ConfigureDelivery`, `ConfigurePurchasing`, `ConfigureCrm`, `ConfigureMediatR`) + global `ExceptionHandlingMiddleware` (maps `InsufficientStockException` → 409, `InvalidOrderStatusTransitionException` → 409, `DuplicateResourceException` → 409, `OperationInProgressException` → 409, `DeliveryApiException` → 502, `KeyNotFoundException` → 404, `InvalidOperationException` → 400).
 - Analytics read side (Stage 22): `Analytics:ProjectionMode` is `Background` (bounded queue + `ReadModelProjectionWorker` + `MovementPollSeconds` journal sweep) or `Inline` (project on the request path; used by tests). `Analytics:AutoBackfill` rebuilds uninitialized projections at startup and is `false` by default. `Analytics:RebuildBatchSize` (500) pages rebuilds. A rebuild holds a singleton gate and returns 409 while another is running.
 - Purchasing event flow: `PurchaseOrderReceivedEvent` is published **after** the receipt commits, so an Inventory failure is logged, not returned — `POST /api/purchasing/orders/{id}/repost` (Admin) is the repair path, and `StockMovement.Reference = "PO-{id}"` plus a filtered unique index `(Reference, ItemId)` keep reposts idempotent. The background auto-reorder worker is registered but no-ops unless `Purchasing:AutoReorderEnabled` is `true`.

@@ -11,6 +11,22 @@ styling, and HTML-`id` conventions live in `erp-frontend/AGENTS.md`.
   assemblies there. Domain exceptions are mapped to HTTP in
   `ERP.API/Middleware/ExceptionHandlingMiddleware.cs` (add a switch arm for a new
   exception type).
+- `ERP.Gateway` — YARP reverse proxy (Stage 32 Крок 1), the host-dev entry point on
+  `7001/5001`; no `ProjectReference`/DbContext/business logic (enforced by
+  `ERP.ArchitectureTests/GatewayBoundaryTests.cs`). Routing/auth/correlation/CORS/rate
+  limits live in `Program.cs` + `appsettings.json`; rollback switch
+  `Gateway:Routes:inventory:Enabled` is applied by `InventoryRouteRollbackFilter`.
+  Tests are `ERP.Gateway.Tests` (in-process, no Docker).
+- `ERP.Services.Inventory` — the extracted Inventory web service (Stage 32 Крок 2),
+  host dev on `5101` (compose-internal `8080`). References only
+  `ERP.Modules.Inventory`/`ERP.Contracts`/`ERP.Messaging` (no `CoreDbContext`, no
+  sibling modules — enforced by `ERP.ArchitectureTests/InventoryServiceBoundaryTests.cs`).
+  Shares the module DI composition point `AddInventoryModule()` with the monolith,
+  owns its stock reads (`StockReadService`) and publishes integration facts through
+  the MassTransit bus outbox on `InventoryDbContext` (`BusEventPublisher` flushes
+  `SaveChangesAsync` after publish). The bus is mandatory (`Messaging:Mode !=
+  InProcess` + `RabbitMq:Enabled`); until Крок 3 it reuses the `modulo_erp_db`
+  inventory schema.
 - `ERP.Core` — shared kernel: `CoreDbContext` (`core` schema: users + catalog
   `Items`), JWT, shared MediatR events/behaviors, DTOs, exceptions.
 - `ERP.Contracts` — integration-event contracts (Stage 30): immutable records of
@@ -62,7 +78,9 @@ dotnet user-secrets set "JwtSettings:Secret" "<32+ random chars>" --project ERP.
 from `DatabaseSettings:Password` and throws at startup if that key is missing. The README
 example that sets only `ConnectionStrings:DefaultConnection` is stale.
 Since Stage 29 Крок 4 `docker compose up -d` runs the full dev stack — `erp_db` +
-containerized `erp_api` (host port 5010) / `erp_frontend` (4300) + monitoring (9090/3000);
+containerized `erp_gateway` (host port 5010 — the public entry since the Stage 32
+Крок 5 cutover; `erp_api` is internal-only behind it) / `erp_frontend` (4300) +
+monitoring (9090/3000);
 since Stage 30 Крок 1 it also runs the RabbitMQ broker `erp_rabbitmq` (AMQP 5672,
 Management UI 15672 — the `ERP.Messaging` bus composition root landed in Stage 30
 Крок 3; the containerized API runs `Messaging__Mode=Dual`);
@@ -82,18 +100,35 @@ dotnet ef database update --context DeliveryDbContext   --project ERP.Modules.De
 dotnet ef database update --context AnalyticsDbContext  --project ERP.Modules.Analytics  --startup-project ERP.API
 ```
 
+Since Stage 32 Крок 3 the `InventoryDbContext` commands target the dedicated
+`erp_inventory` database (`ConnectionStrings:Inventory`), not `modulo_erp_db`.
+On a fresh compose volume `docker/postgres/init/01-databases.sql` creates the
+database automatically (init scripts run only on an empty `pgdata`); on an
+existing dev volume create it manually first:
+`docker exec erp_postgres_db psql -U erp_admin -d postgres -c "CREATE DATABASE erp_inventory;"`.
+Without the database, `erp_api`/`erp_inventory` crash-loop on startup.
+
 Add migrations with the same project mapping:
 `dotnet ef migrations add <Name> --context <Context> --project <module> --startup-project ERP.API --output-dir Data/Migrations`.
 
 ```bash
-dotnet run --project ERP.API --launch-profile https   # https://localhost:7001, http://localhost:5001
-cd erp-frontend && npm ci && npm start                # http://localhost:4200
+dotnet run --project ERP.API --launch-profile https       # host dev monolith: http://localhost:5100 (https profile also https://localhost:7100)
+dotnet run --project ERP.Gateway --launch-profile https   # https://localhost:7001, http://localhost:5001 (frontend target)
+dotnet run --project ERP.Services.Inventory               # extracted Inventory service: http://localhost:5101 (Stage 32 Крок 2; needs RabbitMQ + bus)
+cd erp-frontend && npm ci && npm start                    # http://localhost:4200
 ```
+
+Compose (Stage 32 Крок 5 cutover) publishes `erp_gateway` on `127.0.0.1:5010` (the
+public entry; `erp_api` is internal-only) and `erp_inventory` on `127.0.0.1:5101`
+for direct probing — the host-dev `ERP.Services.Inventory` run above also binds
+`5101`, so the compose container and a host run cannot run at the same time.
 
 `ApiService` reads the runtime API base from `window.__ERP_API_URL__` (`public/config.js`,
 rewritten at container start from `ERP_API_URL` — Stage 29 Крок 4) and falls back to the
 hard-coded `https://localhost:7001/api`; API CORS only allows `http://localhost:4200` —
-for the host dev workflow run the backend's `https` profile or the UI requests fail. The
+for the host dev workflow run gateway's `https` profile (the monolith on `http://localhost:5100`
+for the gateway monolith cluster and `ERP.Services.Inventory` on `http://localhost:5101` for
+the inventory cluster) or the UI requests fail. The
 containerized UI (`:4300`) talks same-origin `/api` through its nginx proxy, so CORS never
 applies there.
 
@@ -117,6 +152,25 @@ integration tests need Docker running. Frontend tests use Vitest through
 `ng test` (not Karma). `.github/workflows/ci.yml` (Stage 29 Крок 4) runs build/test/
 docker-build on push and pull requests to `master`; there is still no lint script.
 Run the `devops` subagent after changes to CI, containers, nginx, monitoring, or scripts.
+
+### Memory hygiene (local LLM runs on the same machine)
+
+A local LLM shares RAM with the dev stack. `dotnet build`/`dotnet test` spawn
+persistent MSBuild/VBCSCompiler servers and test hosts that keep several GB after
+the command exits, and `docker compose up` keeps `vmmemWSL` at ~7 GB. An 8.5 GB
+spike once dropped free RAM below 1 GB and the RAM guard killed a subagent.
+
+- Run heavy commands **sequentially** — build, then test, then docker build; never
+  in parallel, and never launch two build/test subagents at once.
+- After every `dotnet build`/`dotnet test` (including inside subagents) run
+  `dotnet build-server shutdown`, or pass `-p:UseSharedCompilation=false -m:1`.
+  Do not leave background `dotnet`/test-host processes running.
+- Do not run `dotnet build`/`dotnet test` while `docker compose up --build` is
+  rebuilding.
+- `docker compose stop` the stack when it is not actively needed (state persists
+  in volumes; `up -d` brings it back). On Windows use
+  `Get-CimInstance Win32_OperatingSystem` to check free RAM before heavy jobs and
+  free memory before retrying after a RAM-guard abort.
 
 ## Data and API gotchas
 

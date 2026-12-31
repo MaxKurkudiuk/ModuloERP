@@ -106,6 +106,11 @@ public class TestFixture : IAsyncLifetime
             // NOTE: ConfigureDbContext overwrites the connection-string password with
             // DatabaseSettings:Password, so the container password must be set here too.
             builder.UseSetting("ConnectionStrings:DefaultConnection", _db.GetConnectionString());
+            // Stage 32 Крок 3: the monolith's InventoryDbContext reads its own
+            // key (ConfigureDbContext throws InvalidOperationException when it
+            // is missing). The inventory schema lives in the same test
+            // database, so both keys point at the one container connection.
+            builder.UseSetting("ConnectionStrings:Inventory", _db.GetConnectionString());
             builder.UseSetting("DatabaseSettings:Password", TestDbPassword);
             builder.UseSetting("JwtSettings:Secret", "integration-test-secret-min-32-chars-000000");
             builder.UseSetting("JwtSettings:Issuer", "ModuloERP.API");

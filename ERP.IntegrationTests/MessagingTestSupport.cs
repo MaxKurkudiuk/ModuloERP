@@ -39,6 +39,9 @@ internal static class MessagingTestSupport
             // Hermetic base config — mirrors TestFixture (same database,
             // JWT settings and background-worker kill switches).
             builder.UseSetting("ConnectionStrings:DefaultConnection", fixture.ConnectionString);
+            // Stage 32 Крок 3: same dedicated key as TestFixture (the monolith
+            // fails fast without it); the inventory schema shares the test DB.
+            builder.UseSetting("ConnectionStrings:Inventory", fixture.ConnectionString);
             builder.UseSetting("DatabaseSettings:Password", TestFixture.TestDbPassword);
             builder.UseSetting("JwtSettings:Secret", "integration-test-secret-min-32-chars-000000");
             builder.UseSetting("JwtSettings:Issuer", "ModuloERP.API");

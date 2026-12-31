@@ -16,6 +16,29 @@ scrape_configs:
         labels:
           app: erp_api
 
+  - job_name: erp_gateway
+    static_configs:
+      - targets:
+          - erp_gateway:8080
+        labels:
+          app: erp_gateway
+
+  - job_name: erp_inventory
+    static_configs:
+      - targets:
+          - erp_inventory:8080
+        labels:
+          app: erp_inventory
+
+  # Stage 32 Крок 5: RabbitMQ queue depth / DLQ metrics (rabbitmq_prometheus
+  # plugin enabled in docker-compose; internal port 15692).
+  - job_name: erp_rabbitmq
+    static_configs:
+      - targets:
+          - erp_rabbitmq:15692
+        labels:
+          app: erp_rabbitmq
+
   - job_name: postgres
     static_configs:
       - targets:
