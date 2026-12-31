@@ -10,7 +10,9 @@ namespace ERP.Contracts.Inventory;
 /// Analytics projects the read model from the payload alone (no source re-read).
 /// A <c>null</c> quantity means a pre-Крок-3 journal row whose payload is
 /// insufficient — consumers must skip the projection rather than apply a wrong
-/// absolute value. Consumers: Analytics, Purchasing.
+/// absolute value. Consumer: Analytics (the only consumer — verified at
+/// Stage 32 Крок 4; Purchasing reads live stock through the IInventoryReader
+/// read contract, never through this event).
 /// OccurredAt = the adjustment moment.
 /// </summary>
 public sealed record StockLevelChangedIntegrationEvent : IntegrationEvent
