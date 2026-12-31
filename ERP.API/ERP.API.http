@@ -1,10 +1,19 @@
-# Stage 32 Крок 1: the gateway (http://localhost:5001) proxies /api/... to the
-# monolith, so the /api/... examples below go through the gateway
-# (@ERP.API_HostAddress). The monolith itself listens on
-# http://localhost:5100 (Swagger: http://localhost:5100/swagger); endpoints the
-# gateway does NOT proxy (its own /health*, /metrics) use @MonolithHostAddress.
+# Stage 32 (Крок 1 + cutover Крок 5): ERP.Gateway (YARP) is the single entry
+# point — host dev http://localhost:5001 (https profile:
+# https://localhost:7001), compose http://localhost:5010 (the published port;
+# nginx erp_frontend :4300 proxies /api/ there too). The /api/... examples
+# below go through the gateway (@ERP.API_HostAddress). The gateway routes
+# /api/warehouses|stocks (and their /api/v1/... aliases — rewritten to the
+# bare paths the service exposes) to ERP.Services.Inventory
+# (@InventoryHostAddress = http://localhost:5101, bare routes), everything
+# else to the monolith (@MonolithHostAddress = http://localhost:5100;
+# Swagger: http://localhost:5100/swagger). Endpoints the gateway does NOT
+# proxy (the hosts' own /health*, /metrics) use the direct addresses.
+# Rollback flag Gateway:Routes:inventory:Enabled=false re-points the
+# inventory routes at the monolith (same erp_inventory data).
 @ERP.API_HostAddress = http://localhost:5001
 @MonolithHostAddress = http://localhost:5100
+@InventoryHostAddress = http://localhost:5101
 # Stage 31 Крок 6: canonical routes are /api/v1/... — the examples below use
 # the compatibility alias /api/..., which ApiVersioningMiddleware rewrites to
 # /api/v1/... before routing, so they keep working unchanged during the
@@ -296,11 +305,15 @@ POST {{ERP.API_HostAddress}}/api/crm/customers/reconcile
 Authorization: Bearer {{token}}
 
 ### --- Analytics read models (Stage 22) ---
-# Dashboard, low-stock, warehouse stocks and the movement journal are served from
-# the `analytics` schema. Reads are eventually consistent: with the default
-# Analytics:ProjectionMode=Background a GET right after a write may briefly show
-# the previous projection. Use an Admin token (@token) for the operations below.
-# Replace ids with the values your create calls returned.
+# Dashboard and low-stock GETs are served from the `analytics` schema. Reads are
+# eventually consistent: with the default Analytics:ProjectionMode=Background a
+# GET right after a write may briefly show the previous projection. The
+# warehouse-stocks and movement-journal GETs below are the exception: since the
+# Stage 32 cutover the gateway serves them from ERP.Services.Inventory's own
+# read service over `erp_inventory` (same JSON semantics; see the "Inventory
+# service via the gateway" section at the end of this file). Use an Admin token
+# (@token) for the operations below. Replace ids with the values your create
+# calls returned.
 
 ### Dashboard KPIs from the read models (items, warehouses, active orders this month)
 GET {{ERP.API_HostAddress}}/api/analytics/summary
@@ -324,12 +337,16 @@ GET {{ERP.API_HostAddress}}/api/analytics/orders-by-warehouse?from=2026-01-01&to
 Accept: application/json
 Authorization: Bearer {{token}}
 
-### Warehouse stocks from the read models (snapshot item names/codes; 404 unknown warehouse)
+### Warehouse stocks (ERP.Services.Inventory read service since the Stage 32
+### cutover; snapshot item names/codes — «—» when the catalog lookup fails;
+### 404 unknown warehouse)
 GET {{ERP.API_HostAddress}}/api/stocks/1
 Accept: application/json
 Authorization: Bearer {{token}}
 
-### Movement journal from the read models (filters: warehouseId, type Inbound|Outbound|Transfer, fromDate, toDate)
+### Movement journal (ERP.Services.Inventory read service; paged, pageSize
+### clamped to 1-100; filters: warehouseId (matches both transfer sides),
+### type Inbound|Outbound|Transfer, fromDate, toDate)
 GET {{ERP.API_HostAddress}}/api/stocks/movements?warehouseId=1&type=Inbound&page=1&pageSize=20
 Accept: application/json
 Authorization: Bearer {{token}}
@@ -623,3 +640,114 @@ Authorization: Bearer {{token}}
 
 ### Scrape metrics
 GET {{MonolithHostAddress}}/metrics
+
+### --- Inventory service via the gateway (Stage 32) ---
+# Since the Крок 5 cutover the gateway routes /api/warehouses and
+# /api/stocks (and their /api/v1/... aliases — rewritten to the bare paths
+# the service exposes) to ERP.Services.Inventory; everything else stays on
+# the monolith. Role gates are enforced at the gateway and mirrored by the
+# controllers: warehouses = Admin/Manager, stocks = Admin/Manager/
+# WarehouseWorker (401 anonymous, 403 wrong role). The seeded @token above
+# is a WarehouseWorker JWT — use the Admin token for the warehouse calls.
+# Both hosts answer identically (pinned by InventoryServiceParityTests);
+# the rollback flag Gateway:Routes:inventory:Enabled=false re-points these
+# routes at the monolith, which reads the same erp_inventory database.
+
+### Create a warehouse (name 3-100 chars; empty name -> 400 ValidationProblem;
+### duplicate name -> 400; 201 + Location header on success)
+POST {{ERP.API_HostAddress}}/api/warehouses
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Склад Київ",
+  "location": "Київ"
+}
+
+### Warehouses list (unpaged) and one warehouse (unknown id -> 404)
+GET {{ERP.API_HostAddress}}/api/warehouses
+Accept: application/json
+Authorization: Bearer {{token}}
+
+GET {{ERP.API_HostAddress}}/api/warehouses/1
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Rename/relocate (unknown id -> 404; name 3-100 chars otherwise)
+PUT {{ERP.API_HostAddress}}/api/warehouses/1
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Склад Київ центральний",
+  "location": "Київ, вул. Хрещатик, 1"
+}
+
+### Delete a warehouse (unknown id -> 404; leftover stock > 0 -> 400)
+DELETE {{ERP.API_HostAddress}}/api/warehouses/1
+Authorization: Bearer {{token}}
+
+### Adjust stock (signed quantity: positive = receive, negative = write-off;
+### resulting stock below zero -> 400; answers the updated StockDto)
+POST {{ERP.API_HostAddress}}/api/stocks/adjust
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "warehouseId": 1,
+  "itemId": 1,
+  "quantity": 50
+}
+
+### Transfer between warehouses (one transaction + one Transfer journal row;
+### same source/target warehouse or non-positive quantity -> 400
+### ValidationProblem; insufficient source stock -> 400)
+POST {{ERP.API_HostAddress}}/api/stocks/transfer
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "fromWarehouseId": 1,
+  "toWarehouseId": 2,
+  "itemId": 1,
+  "quantity": 10
+}
+
+### The same surface through the canonical /api/v1/... alias with an explicit
+### correlation id: the gateway accepts values matching [A-Za-z0-9._-]{1,128},
+### forwards them downstream and echoes X-Correlation-Id on the response (a
+### fresh GUID is used when the header is absent or fails the pattern).
+GET {{ERP.API_HostAddress}}/api/v1/stocks/1
+Accept: application/json
+X-Correlation-Id: docs-demo-001
+Authorization: Bearer {{token}}
+
+### Direct probe of the extracted service (bare routes, no rewrite). Host dev
+### runs it on :5101; the compose stack publishes the same host port for
+### probing — the two cannot run at the same time. Same JWT secret/issuer/
+### audience as the monolith, so the same token works.
+GET {{InventoryHostAddress}}/api/warehouses
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Movement-journal export straight from the service (format=csv|xlsx,
+### case-insensitive; anything else -> 400). Through the gateway the same
+### call is GET /api/stocks/movements/export?format=... (see "File
+### generation" above) — paging is ignored, every matching row is exported.
+GET {{InventoryHostAddress}}/api/stocks/movements/export?format=csv
+Authorization: Bearer {{token}}
+
+### Gateway health (anonymous, never proxied to the backends): /health/live
+### (process liveness, checks nothing), /health/ready (TCP probe of both
+### clusters, cached 5 s) and /metrics. When a downstream cluster is dead the
+### proxy answers 502 with a Ukrainian ProblemDetails.
+GET {{ERP.API_HostAddress}}/health/ready
+Accept: application/json
+
+### Extracted-service health (anonymous): /health = all checks (inventory +
+### db), /health/ready = erp_inventory database + RabbitMQ connection,
+### /health/live = process liveness; /metrics is the Prometheus endpoint
+### (job erp_inventory). The monolith's own role-gated /health* endpoints
+### are in the "Health checks" section above.
+GET {{InventoryHostAddress}}/health/ready
+Accept: application/json
