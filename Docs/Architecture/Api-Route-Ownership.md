@@ -1,8 +1,9 @@
 # API Route Ownership — ModuloERP
 
-**Status:** Stage 31 Крок 6 (2026-12-25). Living document — update it when a
-route group moves to its own service (Stage 32–34) and when the compatibility
-alias is retired.
+**Status:** Stage 32 Крок 4 (2026-12-31). Living document — update it when a
+route group moves to its own service (the Inventory prefix moved in Stage 32;
+the remaining groups follow in Stage 33–34) and when the compatibility alias
+is retired.
 **Related:** `Docs/Architecture/Context-Map.md`,
 `Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md` (Крок 6),
 Stage 32/33/34 plans, `ERP.API/Middleware/ApiVersioningMiddleware.cs`,
@@ -11,9 +12,14 @@ Stage 32/33/34 plans, `ERP.API/Middleware/ApiVersioningMiddleware.cs`,
 Purpose: the «route → future service» map is the prerequisite for the physical
 service extraction (Stage 32–34): the gateway (Stage 32) routes by the
 `/api/v1` prefix, and the Stage 32/33/34 plans all list this document as a
-start-condition (Stage 32 :5, Stage 33 :5, Stage 34 :5/:46). Every route
-below is currently served by the modular monolith; an extraction only swaps
-the host behind a prefix — no client-visible route change.
+start-condition (Stage 32 :5, Stage 33 :5, Stage 34 :5/:46). The prediction
+that an extraction only swaps the host behind a prefix — no client-visible
+route change — is half-history: the Inventory prefix is the first realized
+case (Stage 32). During the transition BOTH hosts serve it and `ERP.Gateway`
+(YARP, Stage 32 Крок 1) routes `/api[/v1]/warehouses|stocks` to the
+`inventory` cluster — cutover is Stage 32 Крок 5, instant rollback via
+`Gateway:Routes:inventory:Enabled=false` (routes fall back to the monolith
+cluster without a rebuild; both hosts read the same `erp_inventory` data).
 
 ---
 
@@ -25,7 +31,7 @@ Canonical prefix `/api/v1/...` since Stage 31 Крок 6 (the compatibility alia
 | Route prefix | Future service | Current module / host | Controllers |
 |---|---|---|---|
 | `/api/v1/auth`, `/api/v1/profile`, `/api/v1/users`, `/api/v1/items`, `/api/v1/core/*` | Core | `ERP.Core` / `ERP.API/Controllers` (hosted) | `AuthController`, `ProfileController`, `UsersController`, `ItemsController`, `MessagingController` (`ERP.Messaging.Admin`), `OutboxesController` |
-| `/api/v1/warehouses`, `/api/v1/stocks` | Inventory | `ERP.Modules.Inventory` | `WarehousesController`, `StocksController`¹ |
+| `/api/v1/warehouses`, `/api/v1/stocks` | Inventory (`ERP.Services.Inventory` — extracted, Stage 32) | `ERP.Modules.Inventory` served by BOTH `ERP.API/Controllers` (legacy until Stage 33/38) and `ERP.Services.Inventory/Controllers` (thin copies, same routes/roles) | `WarehousesController`, `StocksController`¹ |
 | `/api/v1/orders` | Sales | `ERP.Modules.Sales` | `OrdersController` |
 | `/api/v1/finance`, `/api/v1/finance/invoices`, `/api/v1/finance/rates`, `/api/v1/fiscal` | Finance | `ERP.Modules.Finance` | `FinanceController`, `InvoicesController`, `RatesController`, `FiscalController` |
 | `/api/v1/analytics`, `/api/v1/analytics/read-models` | Analytics | `ERP.Modules.Analytics` | `AnalyticsController`, `ReadModelsController` |
@@ -34,13 +40,22 @@ Canonical prefix `/api/v1/...` since Stage 31 Крок 6 (the compatibility alia
 | `/api/v1/delivery` | Delivery | `ERP.Modules.Delivery` | `DeliveryController` |
 
 ¹ `StocksController` writes and exports through `ERP.Modules.Inventory`, but
-its read GETs (stock rows, movements journal) are answered by
-`ERP.Modules.Analytics` queries over the `analytics` read models (Stage 22/31
-Крок 3) — the extraction keeps that read path on Analytics until the read
-contracts are swapped to HTTP (Stage 32/34).
+the read GETs now differ per host: the extracted service answers
+`GET /api/stocks/{warehouseId}` and `GET /api/stocks/movements` with its OWN
+`StockReadService` — direct `InventoryDbContext` reads over `erp_inventory`
+(the service owns that data; no cross-service read), with an `ICatalogReader`
+HTTP client for catalog names/codes (degrading to «—»). Parity with the former
+Analytics-backed responses (ordering, clamps, Ukrainian 404 texts) is pinned
+by `InventoryReadQueryTests`/`HttpCatalogReaderDegradationTests`. The MONOLITH
+keeps the Analytics-backed path (`GetStockLevelsQuery`/`GetStockMovementsQuery`
+over the `analytics` read models) until its Inventory controllers are removed
+(Stage 33/38) — after the gateway cutover it serves rollback traffic only.
 
 Non-`/api` paths are host-level and never move with a module: `/health*`,
-`/metrics`, `/swagger`.
+`/metrics`, `/swagger`. `ERP.Services.Inventory` exposes its own anonymous
+`/health`, `/health/ready`, `/health/live`, `/metrics` and an
+`X-Service-Version` header (the gateway does not proxy `/health`); the
+role-gated `/health*` endpoints of `ERP.API` are unaffected.
 
 ---
 

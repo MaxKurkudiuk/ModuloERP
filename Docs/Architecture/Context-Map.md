@@ -1,10 +1,11 @@
 # Context Map — ModuloERP
 
-**Status:** Stage 31 Крок 5 (2026-12-25). Living document — update after each
-decoupling step (Крок 2–5) and before the Stage 32 service split.
+**Status:** Stage 32 Крок 4 (2026-12-31). Living document — update after each
+decoupling step (Крок 2–5) and as the Stage 32 service split progresses.
 **Related:** `Docs/ADR/0001-rabbitmq-masstransit.md`, `0002-database-per-service.md`,
 `0003-eventual-consistency-payment-status.md`, `0004-contracts-versioning.md`,
-`Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md`, `ARCHITECTURE.md`.
+`Docs/Stages/Stage 31_Service-Boundaries-Decoupling-Plan.md`,
+`Docs/Stages/Stage 32_Api-Gateway-Inventory-Extraction-Plan.md`, `ARCHITECTURE.md`.
 
 Purpose: one context = one data owner; every cross-context interaction goes
 through contracts + the event bus (or, after Stage 32/34, a read contract over
@@ -36,7 +37,11 @@ Notes:
   is also read through the `IIntegrationEventJournal` contract (Analytics
   replay/reconcile); the Stage 30 MassTransit bus-outbox tables (infrastructure,
   not domain data) exist in the five publishing contexts (core, sales,
-  inventory, finance, purchasing).
+  inventory, finance, purchasing). Since Stage 32 Крок 2 the `inventory` copy
+  is the extracted service's ACTIVE bus outbox (`UseBusOutbox`), while the
+  monolith's per-context scaffolding stays registered WITHOUT `UseBusOutbox`
+  (Stage 30 Крок 6 deferral — the core journal remains the monolith's single
+  durable outbox).
 - 19 bus consumers exist today (Analytics 7, CRM 2, Finance 2, Inventory 3,
   Delivery 1, Sales 4 — `InvoicePaid`/`InvoiceVoided` (Крок 2) +
   `ShipmentSynced`/`ShipmentDelivered` (Крок 4)); every consumer mirrors a
@@ -47,6 +52,27 @@ Notes:
   every mode. Stage 31 Крок 3: Analytics swapped `PurchaseOrderReceived` →
   `StockMovementRecorded` (1:1) and Inventory gained
   `InventoryOrderCommittedConsumer`.
+- Since Stage 32 Крок 2–3 the Inventory context runs on TWO hosts during the
+  transition: the monolith (`ERP.API`) and the extracted `ERP.Services.Inventory`
+  (own process). Both point at the dedicated `erp_inventory` database (Крок 3),
+  same `inventory` schema — no dual-write. The monolith keeps the Stage 23 core
+  journal (`core."OutboxMessages"`) for its contract publications; the service
+  has no access to the core DB and publishes through its OWN MassTransit bus
+  outbox on `InventoryDbContext` (`inventory."OutboxMessage"`/`"OutboxState"`,
+  `AddEntityFrameworkOutbox` + `UseBusOutbox`, local `BusEventPublisher` that
+  flushes the context after each publish).
+- Both hosts register the module's three bus consumers (`InventoryOrderCancelled`,
+  `InventoryPurchaseOrderReceived`, `InventoryOrderCommitted`) with distinct
+  queue prefixes (`RabbitMq:ServiceName`: `erp-api` vs `erp-inventory`), so
+  after the gateway cutover (Stage 32 Крок 5) the same event may be processed
+  by both hosts against the same database — business-level natural-key
+  idempotency (`ORD-{orderId}`/`PO-{id}` References + the unique
+  (Reference, ItemId) index) makes the second processing a no-op.
+  `InventoryOrderCommittedConsumer` publishes Analytics facts ONLY — it never
+  touches stock (the decrement stays in the monolith's in-transaction
+  `OrderCreatedEventHandler` until Stage 33).
+- MessageId-level inbox dedup is NOT wired in either host (deferred to
+  Stage 33+ per Stage 30 decision); idempotency is business-level by design.
 
 ### Contract status (18 events — 12 active / 2 published-no-consumer / 4 dormant)
 
