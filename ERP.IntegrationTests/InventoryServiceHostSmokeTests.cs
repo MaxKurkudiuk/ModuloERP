@@ -3,7 +3,10 @@ extern alias inventorysvc;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using ERP.Modules.Inventory.Consumers;
+using MassTransit;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace ERP.IntegrationTests;
@@ -24,9 +27,11 @@ namespace ERP.IntegrationTests;
 /// <c>/health/live</c> (200 + version/correlation headers), <c>/metrics</c>
 /// (Prometheus text), <c>/health/ready</c> (db + broker probes), 401 without
 /// a token and the Admin/Manager vs WarehouseWorker parity on
-/// <c>/api/warehouses</c> vs <c>/api/stocks/*</c>. Business parity (statuses,
-/// Ukrainian texts, DTOs) belongs to the moved suites, not here; no business
-/// rows are written by this class.
+/// <c>/api/warehouses</c> vs <c>/api/stocks/*</c>. Stage 32 Крок 4 adds one
+/// infrastructure fact: the module's three bus consumer queues are DECLAREd on
+/// the shared broker after host start (broker topology — still not business
+/// data). Business parity (statuses, Ukrainian texts, DTOs) belongs to the
+/// moved suites, not here; no business rows are written by this class.
 /// </para>
 /// </summary>
 [Collection("integration")]
@@ -177,5 +182,95 @@ public class InventoryServiceHostSmokeTests(TestFixture fixture) : IAsyncLifetim
         warehouses.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var warehousesResponse = await _client.SendAsync(warehouses);
         Assert.Equal(HttpStatusCode.Forbidden, warehousesResponse.StatusCode);
+    }
+
+    /// <summary>
+    /// Stage 32 Крок 4 (checkbox: "Зберегти наявні шинні консьюмери ... переносяться
+    /// в сервіс"): the extracted host registers the module's integration consumers
+    /// (<c>AddConsumers(typeof(AssemblyMarker).Assembly)</c>) and the bus DECLAREs
+    /// their queues on the shared broker when it connects. The expected names are
+    /// derived — never hardcoded — from the SAME formatter the production bus
+    /// registers (<c>ERP.Messaging.SetEndpointNameFormatter</c> with
+    /// <c>RabbitMq:ServiceName</c>) via the SAME call <c>ConfigureEndpoints</c>
+    /// makes for a consumer endpoint (<c>Consumer&lt;TConsumer&gt;()</c>). Queue
+    /// declaration is broker topology (infrastructure), so the class stays free
+    /// of business rows.
+    /// </summary>
+    [Fact]
+    public async Task ConsumerQueues_AreDeclaredOnTheBroker_AfterHostStart()
+    {
+        // Boot the host first: the bus is a hosted service and the consumer
+        // queues are DECLAREd when it connects. /health/live forces the host
+        // (and thus the bus) up before we poll the broker.
+        var live = await _client.GetAsync("/health/live");
+        live.EnsureSuccessStatusCode();
+
+        var formatter = new KebabCaseEndpointNameFormatter(ServiceName);
+        var expected = new[]
+        {
+            formatter.Consumer<InventoryOrderCancelledConsumer>(),
+            formatter.Consumer<InventoryPurchaseOrderReceivedConsumer>(),
+            formatter.Consumer<InventoryOrderCommittedConsumer>(),
+        };
+
+        // The RabbitMQ Management API queue list — the Крок 7 admin read shape
+        // (ERP.Messaging.Admin.MessagingAdminService): GET /api/queues/{vhost}
+        // with the AMQP credentials; the "/" vhost must be URL-escaped.
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            $"{TestFixture.RabbitMqTestUsername}:{TestFixture.RabbitMqTestPassword}"));
+        http.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Basic", credentials);
+
+        var uri = new Uri(
+            $"http://{_fixture.RabbitMqHost}:{_fixture.RabbitMqManagementPort}" +
+            $"/api/queues/{Uri.EscapeDataString("/")}");
+
+        // DECLARE is asynchronous relative to host start — poll briefly so the
+        // test is not timing-flaky.
+        var declared = new HashSet<string>();
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                var response = await http.GetAsync(uri);
+                if (!response.IsSuccessStatusCode)
+                {
+                    // A persistent auth/vhost error (401/404) must not
+                    // masquerade as "management API still warming up" —
+                    // fail immediately with the status instead of burning
+                    // the retry window (architect Low-1).
+                    throw new InvalidOperationException(
+                        $"RabbitMQ Management API returned {(int)response.StatusCode} for {uri}.");
+                }
+                var json = await response.Content.ReadAsStringAsync();
+                using var document = JsonDocument.Parse(json);
+                var polled = new HashSet<string>();
+                if (document.RootElement.ValueKind == JsonValueKind.Array)
+                    foreach (var queue in document.RootElement.EnumerateArray())
+                        if (queue.ValueKind == JsonValueKind.Object
+                            && queue.TryGetProperty("name", out var name)
+                            && name.ValueKind == JsonValueKind.String)
+                            polled.Add(name.GetString()!);
+                // Keep the last SUCCESSFUL poll as the snapshot: a transient
+                // Management API failure on the final iteration must not blank
+                // the evidence the early-return check and the failure message
+                // rely on (review Low-1).
+                declared = polled;
+            }
+            catch (HttpRequestException)
+            {
+                // Management API still warming up — keep the previous snapshot
+                // (empty on the first iterations) and retry.
+            }
+
+            if (expected.All(declared.Contains))
+                return;
+
+            await Task.Delay(250);
+        }
+
+        Assert.All(expected, name => Assert.Contains(name, declared));
     }
 }

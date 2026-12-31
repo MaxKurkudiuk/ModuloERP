@@ -62,6 +62,11 @@ public class InventoryServiceOutboxFlushTests(TestFixture fixture)
     // interference is impossible even though the container is shared.
     private static int _publisherItemIdCounter = 800_000_000;
     private static int _serviceItemIdCounter = 810_000_000;
+    // Stage 32 Крок 4: receipt/cancellation facts through the service graph.
+    // A fresh range (820M items / 830M order+PO ids) so the new movements and
+    // stocks never collide with the adjust/transfer suites above.
+    private static int _serviceGraphItemIdCounter = 820_000_000;
+    private static int _serviceGraphOrderIdCounter = 830_000_000;
 
     /// <summary>
     /// Minimal bus-configured provider on the shared container: the exact
@@ -489,6 +494,262 @@ public class InventoryServiceOutboxFlushTests(TestFixture fixture)
             await db.Warehouses
                 .Where(w => w.Id == from.Id || w.Id == to.Id)
                 .ExecuteDeleteAsync();
+            await CleanupOutboxRowsAsync(db, marker);
+        }
+    }
+
+    /// <summary>
+    /// Stage 32 Крок 4 (test plan: "StockReturnService/StockReceiptService/
+    /// adjust/transfer публікують StockLevelChangedIntegrationEvent через
+    /// сервісний outbox"): the receipt path publishes its post-commit facts
+    /// through the service graph's <c>BusEventPublisher</c>. One stock line of
+    /// 7 on an empty warehouse → exactly one absolute level fact (7) and one
+    /// movement fact keyed <c>PO-{poId}</c> (Inbound, 7).
+    /// </summary>
+    [Fact]
+    public async Task PostReceipt_ThroughServiceGraph_PersistsLevelAndMovementFacts()
+    {
+        var itemId = Interlocked.Increment(ref _serviceGraphItemIdCounter);
+        var poId = Interlocked.Increment(ref _serviceGraphOrderIdCounter);
+        var marker = $"outbox-receipt-{Guid.NewGuid():N}";
+
+        await using var provider = BuildBusProvider(s =>
+        {
+            // The same composition point the extracted service uses.
+            s.AddInventoryModule();
+            s.AddScoped<ICatalogReader, EmptyCatalogReader>();
+        });
+
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var receipts = scope.ServiceProvider.GetRequiredService<IStockReceiptService>();
+
+        var warehouse = new Warehouse
+        {
+            Name = $"Склад receipt {Guid.NewGuid():N}",
+            Location = "Тест",
+        };
+        db.Warehouses.Add(warehouse);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            // BusEventPublisher stamps the ambient correlation onto every fact;
+            // the marker doubles as the row locator.
+            CorrelationContext.CurrentCorrelationId = marker;
+            try
+            {
+                await receipts.PostReceivedAsync(
+                    poId, warehouse.Id, "Тест автор",
+                    [new StockReceiptLine(itemId, 7)]);
+
+                // The receipt committed: a new stock row at the posted quantity
+                // and one inbound journal row keyed PO-{poId}.
+                var stock = await db.Stocks.SingleAsync(
+                    s => s.WarehouseId == warehouse.Id && s.ItemId == itemId);
+                Assert.Equal(7, stock.Quantity);
+                var movement = await db.StockMovements.SingleAsync(
+                    m => m.SourceWarehouseId == warehouse.Id && m.ItemId == itemId);
+                Assert.Equal(StockMovementType.Inbound, movement.Type);
+                Assert.Equal($"PO-{poId}", movement.Reference);
+            }
+            finally
+            {
+                CorrelationContext.CurrentCorrelationId = null;
+            }
+
+            // ...and both post-commit facts reached inventory."OutboxMessage".
+            var rows = await db.Set<OutboxMessage>()
+                .Where(m => m.Body.Contains(marker))
+                .ToListAsync();
+            Assert.Equal(2, rows.Count);
+
+            var levelRows = rows.Where(r => r.MessageType.Contains(
+                MessageTypeUrn(typeof(StockLevelChangedIntegrationEvent)))).ToList();
+            var movementRows = rows.Where(r => r.MessageType.Contains(
+                MessageTypeUrn(typeof(StockMovementRecordedIntegrationEvent)))).ToList();
+            Assert.Single(levelRows);
+            Assert.Single(movementRows);
+
+            var level = ReadPayload(levelRows[0]);
+            Assert.Equal(itemId, ReadInt(level, "itemId"));
+            Assert.Equal(warehouse.Id, ReadInt(level, "warehouseId"));
+            Assert.Equal(7, ReadInt(level, "quantity")); // absolute post-change quantity
+
+            var movementPayload = ReadPayload(movementRows[0]);
+            Assert.Equal(itemId, ReadInt(movementPayload, "itemId"));
+            Assert.Equal(warehouse.Id, ReadInt(movementPayload, "sourceWarehouseId"));
+            Assert.Equal(7, ReadInt(movementPayload, "quantity"));
+            Assert.Equal("Inbound", ReadString(movementPayload, "type"));
+            Assert.Equal($"PO-{poId}", ReadString(movementPayload, "reference"));
+        }
+        finally
+        {
+            await CleanupStockRowsAsync(db, warehouse.Id, itemId);
+            await db.Warehouses.Where(w => w.Id == warehouse.Id).ExecuteDeleteAsync();
+            await CleanupOutboxRowsAsync(db, marker);
+        }
+    }
+
+    /// <summary>
+    /// Stage 32 Крок 4: the cancellation cascade runs the EXACT sequence
+    /// <see cref="ERP.Modules.Inventory.Consumers.InventoryOrderCancelledConsumer"/>
+    /// executes — <c>ReturnOrderStockAsync</c> (which does NOT publish itself,
+    /// decision D1) followed by <c>PublishCancellationFactsAsync</c>. Seeded
+    /// stock 10 + returned 5 → one absolute level fact (15) and one movement
+    /// fact keyed <c>ORD-{orderId}</c>.
+    /// </summary>
+    [Fact]
+    public async Task CancelOrderFacts_ThroughServiceGraph_PersistLevelAndMovement()
+    {
+        var itemId = Interlocked.Increment(ref _serviceGraphItemIdCounter);
+        var orderId = Interlocked.Increment(ref _serviceGraphOrderIdCounter);
+        var marker = $"outbox-cancel-{Guid.NewGuid():N}";
+
+        await using var provider = BuildBusProvider(s =>
+        {
+            s.AddInventoryModule();
+            s.AddScoped<ICatalogReader, EmptyCatalogReader>();
+        });
+
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var returns = scope.ServiceProvider.GetRequiredService<IStockReturnService>();
+        var facts = scope.ServiceProvider.GetRequiredService<IOrderStockFactsPublisher>();
+
+        var warehouse = new Warehouse
+        {
+            Name = $"Склад cancel {Guid.NewGuid():N}",
+            Location = "Тест",
+        };
+        db.Warehouses.Add(warehouse);
+        // Warehouse ids come from the database identity — save first, then seed
+        // the stock row the cancellation returns into (10 units).
+        await db.SaveChangesAsync();
+        db.Stocks.Add(new Stock { WarehouseId = warehouse.Id, ItemId = itemId, Quantity = 10 });
+        await db.SaveChangesAsync();
+
+        try
+        {
+            CorrelationContext.CurrentCorrelationId = marker;
+            try
+            {
+                // The consumer's exact post-commit sequence.
+                await returns.ReturnOrderStockAsync(
+                    orderId, warehouse.Id, [new StockReturnLine(itemId, 5)]);
+                await facts.PublishCancellationFactsAsync(
+                    orderId, warehouse.Id, [itemId]);
+
+                // 10 + 5 returned = 15 absolute, one ORD-{orderId} inbound row.
+                var stock = await db.Stocks.SingleAsync(
+                    s => s.WarehouseId == warehouse.Id && s.ItemId == itemId);
+                Assert.Equal(15, stock.Quantity);
+                var movement = await db.StockMovements.SingleAsync(
+                    m => m.Reference == $"ORD-{orderId}" && m.ItemId == itemId);
+                Assert.Equal(StockMovementType.Inbound, movement.Type);
+            }
+            finally
+            {
+                CorrelationContext.CurrentCorrelationId = null;
+            }
+
+            var rows = await db.Set<OutboxMessage>()
+                .Where(m => m.Body.Contains(marker))
+                .ToListAsync();
+            Assert.Equal(2, rows.Count);
+
+            var levelRows = rows.Where(r => r.MessageType.Contains(
+                MessageTypeUrn(typeof(StockLevelChangedIntegrationEvent)))).ToList();
+            var movementRows = rows.Where(r => r.MessageType.Contains(
+                MessageTypeUrn(typeof(StockMovementRecordedIntegrationEvent)))).ToList();
+            Assert.Single(levelRows);
+            Assert.Single(movementRows);
+
+            var level = ReadPayload(levelRows[0]);
+            Assert.Equal(itemId, ReadInt(level, "itemId"));
+            Assert.Equal(warehouse.Id, ReadInt(level, "warehouseId"));
+            Assert.Equal(15, ReadInt(level, "quantity")); // absolute post-change quantity
+
+            var movementPayload = ReadPayload(movementRows[0]);
+            Assert.Equal(itemId, ReadInt(movementPayload, "itemId"));
+            Assert.Equal(warehouse.Id, ReadInt(movementPayload, "sourceWarehouseId"));
+            Assert.Equal($"ORD-{orderId}", ReadString(movementPayload, "reference"));
+        }
+        finally
+        {
+            await CleanupStockRowsAsync(db, warehouse.Id, itemId);
+            await db.Warehouses.Where(w => w.Id == warehouse.Id).ExecuteDeleteAsync();
+            await CleanupOutboxRowsAsync(db, marker);
+        }
+    }
+
+    /// <summary>
+    /// Stage 32 Крок 4 (test plan: "повторна доставка не створює дубль"): a
+    /// redelivered cancellation re-runs the whole consumer sequence. The
+    /// <c>ORD-{orderId}</c> movement Reference makes the second return a no-op,
+    /// so the stock stays at 15 and exactly one journal row exists. The cascade
+    /// re-publishes idempotent facts by design, so the fact-row count is NOT the
+    /// invariant — the business rows are.
+    /// </summary>
+    [Fact]
+    public async Task CancelOrderFacts_Redelivery_DoesNotDuplicateStockOrMovements()
+    {
+        var itemId = Interlocked.Increment(ref _serviceGraphItemIdCounter);
+        var orderId = Interlocked.Increment(ref _serviceGraphOrderIdCounter);
+        var marker = $"outbox-cancel-redelivery-{Guid.NewGuid():N}";
+
+        await using var provider = BuildBusProvider(s =>
+        {
+            s.AddInventoryModule();
+            s.AddScoped<ICatalogReader, EmptyCatalogReader>();
+        });
+
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var returns = scope.ServiceProvider.GetRequiredService<IStockReturnService>();
+        var facts = scope.ServiceProvider.GetRequiredService<IOrderStockFactsPublisher>();
+
+        var warehouse = new Warehouse
+        {
+            Name = $"Склад cancel-retry {Guid.NewGuid():N}",
+            Location = "Тест",
+        };
+        db.Warehouses.Add(warehouse);
+        await db.SaveChangesAsync();
+        db.Stocks.Add(new Stock { WarehouseId = warehouse.Id, ItemId = itemId, Quantity = 10 });
+        await db.SaveChangesAsync();
+
+        try
+        {
+            CorrelationContext.CurrentCorrelationId = marker;
+            try
+            {
+                // A redelivered cancellation re-runs the consumer sequence twice.
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    await returns.ReturnOrderStockAsync(
+                        orderId, warehouse.Id, [new StockReturnLine(itemId, 5)]);
+                    await facts.PublishCancellationFactsAsync(
+                        orderId, warehouse.Id, [itemId]);
+                }
+
+                var stock = await db.Stocks.SingleAsync(
+                    s => s.WarehouseId == warehouse.Id && s.ItemId == itemId);
+                Assert.Equal(15, stock.Quantity);
+                var movements = await db.StockMovements
+                    .Where(m => m.Reference == $"ORD-{orderId}" && m.ItemId == itemId)
+                    .ToListAsync();
+                Assert.Single(movements);
+            }
+            finally
+            {
+                CorrelationContext.CurrentCorrelationId = null;
+            }
+        }
+        finally
+        {
+            await CleanupStockRowsAsync(db, warehouse.Id, itemId);
+            await db.Warehouses.Where(w => w.Id == warehouse.Id).ExecuteDeleteAsync();
             await CleanupOutboxRowsAsync(db, marker);
         }
     }
