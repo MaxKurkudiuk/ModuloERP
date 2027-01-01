@@ -4,7 +4,12 @@ services:
     container_name: erp_postgres_db
     environment:
       POSTGRES_USER: erp_admin
-      POSTGRES_PASSWORD: erp_secure_password123
+      # Single source for every DB credential in this file (apps inject the
+      # same value as DatabaseSettings__Password, postgres_exporter embeds it
+      # in its DSN). Dev fallback — override via POSTGRES_PASSWORD (or .env);
+      # postgres applies it only at initdb, so an existing volume keeps the
+      # password it was created with.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erp_secure_password123}
       POSTGRES_DB: modulo_erp_db
     ports:
       # Loopback-only binding: dev stack — nothing here should be reachable
@@ -73,13 +78,14 @@ services:
     # erp_inventory and the rest to this container.
     environment:
       # Connection template aimed at the erp_db service; the password is
-      # injected separately (DatabaseSettings__Password) — keep in sync with
-      # erp_db.POSTGRES_PASSWORD above (dev-only, deliberate non-secret).
+      # injected separately (DatabaseSettings__Password below) — the same
+      # POSTGRES_PASSWORD variable as erp_db above (dev-only, deliberate
+      # non-secret).
       ConnectionStrings__DefaultConnection: "Host=erp_db;Port=5432;Database=modulo_erp_db;Username=erp_admin;Password="
       # Stage 32 Крок 3: the monolith's InventoryDbContext reads the dedicated
       # erp_inventory database (shared with the erp_inventory service below).
       ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
-      DatabaseSettings__Password: "erp_secure_password123"
+      DatabaseSettings__Password: ${POSTGRES_PASSWORD:-erp_secure_password123}
       # Dev fallback — override via JWT_SECRET (or .env) for anything else.
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
       # Stage 30 Крок 7: broker endpoint for the Admin queue/DLQ endpoints
@@ -147,7 +153,7 @@ services:
       - "127.0.0.1:5101:8080"
     environment:
       ConnectionStrings__Inventory: "Host=erp_db;Port=5432;Database=erp_inventory;Username=erp_admin;Password="
-      DatabaseSettings__Password: "erp_secure_password123"
+      DatabaseSettings__Password: ${POSTGRES_PASSWORD:-erp_secure_password123}
       JwtSettings__Secret: ${JWT_SECRET:-dev_only_jwt_secret_change_me_0123456789abcdef}
       Catalog__BaseUrl: "http://erp_api:8080"
       RabbitMq__Host: "erp_rabbitmq"
@@ -213,9 +219,11 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.21.1
     container_name: erp_postgres_exporter
     environment:
-      # Dev credentials — keep in sync with erp_db.POSTGRES_PASSWORD above
-      # (both are deliberate non-secrets for the local stack).
-      DATA_SOURCE_NAME: postgresql://erp_admin:erp_secure_password123@erp_db:5432/modulo_erp_db?sslmode=disable
+      # Dev credentials — the DSN embeds the same POSTGRES_PASSWORD variable
+      # as erp_db above (deliberate non-secret for the local stack). A
+      # URL-unsafe override (special characters) would need encoding here or
+      # the separate DATA_SOURCE_URI/USER/PASS keys (Stage 35 Крок 7).
+      DATA_SOURCE_NAME: postgresql://erp_admin:${POSTGRES_PASSWORD:-erp_secure_password123}@erp_db:5432/modulo_erp_db?sslmode=disable
     depends_on:
       erp_db:
         condition: service_healthy
