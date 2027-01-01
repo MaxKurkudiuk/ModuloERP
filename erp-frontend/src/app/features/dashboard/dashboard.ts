@@ -131,12 +131,15 @@ export class Dashboard implements OnInit {
   // Each chart loads independently, so one failing endpoint never blanks the
   // other chart or the KPI cards.
   loadCharts(): void {
-    this.loadSalesDynamics();
-    this.loadOrdersByWarehouse();
+    // Compute the window once: both charts must query the identical range,
+    // and two separate window() calls could straddle a millisecond tick.
+    const window = this.window();
+    this.loadSalesDynamics(window);
+    this.loadOrdersByWarehouse(window);
   }
 
-  loadSalesDynamics(): void {
-    const { from, to } = this.window();
+  loadSalesDynamics(window: { from: string; to: string } = this.window()): void {
+    const { from, to } = window;
     this.isLoadingSalesDynamics.set(true);
     this.salesDynamicsError.set(null);
     this.analytics.getSalesDynamics(from, to, this.salesGrouping()).subscribe({
@@ -152,8 +155,8 @@ export class Dashboard implements OnInit {
     });
   }
 
-  loadOrdersByWarehouse(): void {
-    const { from, to } = this.window();
+  loadOrdersByWarehouse(window: { from: string; to: string } = this.window()): void {
+    const { from, to } = window;
     this.isLoadingOrdersByWarehouse.set(true);
     this.ordersByWarehouseError.set(null);
     this.analytics.getOrdersByWarehouse(from, to).subscribe({
