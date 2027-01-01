@@ -139,8 +139,10 @@ describe('CustomerDetails', () => {
       appliesToTier: LoyaltyTier.Silver,
       appliesToSegment: 'Loyal',
       minOrderAmount: 500,
-      validFrom: '2026-01-01T00:00:00Z',
-      validTo: '2027-01-01T00:00:00Z',
+      // Far-future window: keeps the rule "currently applicable" on any run
+      // date (a 2026/2027 window would expire at the year boundary).
+      validFrom: '2020-01-01T00:00:00Z',
+      validTo: '2099-12-31T00:00:00Z',
       priority: 10,
       isActive: true,
       createdAt: '2026-01-01T00:00:00Z',
